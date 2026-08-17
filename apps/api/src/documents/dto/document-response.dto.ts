@@ -1,10 +1,12 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { DocumentStatus } from "@edubell/shared-types";
 
-/// Response shape only — never the raw Prisma entity (spec §51). Filled in
-/// for real in Part 15.
+/// Response shape only — never the raw Prisma entity (spec §51). No
+/// storage keys are ever included (they're internal R2 object paths, not
+/// something a client should see — access is always via a signed URL,
+/// added once a "view document" flow needs one).
 export class DocumentResponseDto {
-  @ApiProperty()
+  @ApiProperty({ format: "uuid" })
   id!: string;
 
   @ApiProperty()
@@ -13,6 +15,9 @@ export class DocumentResponseDto {
   @ApiProperty({ enum: DocumentStatus })
   status!: DocumentStatus;
 
+  @ApiPropertyOptional({ nullable: true })
+  rejectionReason!: string | null;
+
   @ApiProperty()
-  createdAt!: string;
+  createdAt!: Date;
 }

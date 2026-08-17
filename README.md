@@ -483,5 +483,22 @@ picker. Verified via a full Metro bundle fetch confirming every new
 screen's strings resolve through the whole workspace dependency graph
 (this state of the repo).
 
-**Next**: Part 15 — Documents Module: Upload API (validation, magic-byte
-check, quarantine write, enqueue scan).
+Part 15 — Documents Module: Upload API: implements the
+"Client → Upload API → Validation → Quarantine Storage" half of the spec
+§20 pipeline. `DocumentValidationService` never trusts the client-supplied
+MIME type or filename extension (spec §19) — a hand-rolled magic-byte
+detector (`magic-byte-detector.ts`, deliberately not a third-party sniffing
+library — see its doc comment for why) identifies the real file type from
+its bytes; PDFs are page-counted via `pdf-lib` and images dimension-checked
+via `image-size`, both against configurable limits. A file that fails any
+check is rejected before it ever touches storage or the database. Re-uploads
+of identical bytes from the same account are idempotent (returns the
+existing document, writes to storage only once); different accounts never
+dedupe against each other. On success, the file is written to quarantine
+storage (keyed by content hash) and `document.scan.requested` is enqueued
+for Part 18's malware scan to consume later. Verified end-to-end against a
+live Postgres + local disk storage: a genuine PDF uploads and lands on
+disk, a disguised executable is rejected with `Unrecognized or unsupported
+file format`, and identical re-uploads return the same document id.
+
+**Next**: Part 16 — Mobile: Upload Document & Processing Status screens.
