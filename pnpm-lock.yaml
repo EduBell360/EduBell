@@ -315,6 +315,9 @@ importers:
 
   packages/ui:
     dependencies:
+      '@babel/runtime':
+        specifier: ^7.25.6
+        version: 7.29.7
       react:
         specifier: '*'
         version: 18.3.1
