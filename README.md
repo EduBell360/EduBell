@@ -501,4 +501,20 @@ live Postgres + local disk storage: a genuine PDF uploads and lands on
 disk, a disguised executable is rejected with `Unrecognized or unsupported
 file format`, and identical re-uploads return the same document id.
 
-**Next**: Part 16 — Mobile: Upload Document & Processing Status screens.
+Part 16 — Mobile: Upload Document & Processing Status screens: three
+capture paths (pick a file, take a photo, choose from gallery — covering
+the "screenshot forwarded via WhatsApp" case, spec §1/§19) all funnel
+through `uploadDocument()`, the one deliberate exception to "ApiClient is
+the only way to talk to the API" (`src/api/upload-document.ts` — a raw
+multipart/form-data `fetch`, since ApiClient is JSON-only by design). The
+file itself is never inspected client-side; Part 15's
+`DocumentValidationService` is the sole authority on whether it's
+acceptable. Processing Status polls `GET /documents/:id` every 3s until a
+terminal status, never holding an HTTP request open (spec §23) — this
+environment has no Part 18+ consumer yet, so a real upload stays
+`QUARANTINED` indefinitely, which the screen shows correctly as
+"waiting for the security scan." Verified via typecheck and a full Metro
+bundle fetch (this state of the repo).
+
+**Next**: Part 17 — Python Worker Skeleton & Queue Plumbing (prove the
+Node ↔ Queue ↔ Python round trip with a no-op handler).

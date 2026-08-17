@@ -25,7 +25,7 @@ export const tokenStorage = {
   },
 };
 
-const apiBaseUrl = (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ?? "http://localhost:3000";
+export const apiBaseUrl = (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ?? "http://localhost:3000";
 
 /// Single shared client for every screen — always resolves the current
 /// access token lazily (never cached in a variable) so a token refresh

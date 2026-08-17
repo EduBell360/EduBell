@@ -83,14 +83,14 @@ export interface EventChangeHistoryEntry {
   changedAt: string;
 }
 
+/// Mirrors apps/api/src/documents/dto/document-response.dto.ts exactly
+/// (Part 15) — no accountId/mimeType/sizeBytes/storage keys, since those
+/// are either implicit (every document the client sees is its own) or
+/// internal (spec §51).
 export interface AcademicDocument {
   id: string;
-  accountId: string;
   originalFilename: string;
-  mimeType: string;
-  sizeBytes: number;
   status: DocumentStatus;
   rejectionReason: string | null;
   createdAt: string;
-  updatedAt: string;
 }
