@@ -1,30 +1,210 @@
-import { Injectable, NotImplementedException } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { ChangeType, CreatedByType } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
+import { EventHistoryService } from "../event-history/event-history.service";
 import type { CreateEventDto } from "./dto/create-event.dto";
 import type { UpdateEventDto } from "./dto/update-event.dto";
+import type { EventResponseDto } from "./dto/event-response.dto";
 
-/// Part 1: wiring only. Real implementation (Part 9) sets provenance fields
-/// itself — createdBy=PARENT, inputSource=MANUAL_ENTRY, processingMethod=MANUAL
-/// for this path (spec §17, §36) — a parent never sets these directly
-/// (Business Rule 12), and every update is recorded via EventChangeHistoryService
-/// (Part 10, Business Rule 7).
+interface EventRow {
+  id: string;
+  childId: string;
+  title: string;
+  eventType: string;
+  startDateTime: Date | null;
+  endDateTime: Date | null;
+  deadline: Date | null;
+  description: string | null;
+  location: string | null;
+  sourceDocumentId: string | null;
+  // Prisma returns a Decimal instance for this field; kept as `unknown` here
+  // rather than pulled in as a hard dependency on @prisma/client's Decimal
+  // type, and converted to a plain number only where a response DTO needs it.
+  extractionConfidence: unknown;
+  confidenceOutcome: string | null;
+  createdBy: string;
+  inputSource: string;
+  origin: string;
+  processingMethod: string;
+  updatedBy: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/// Backs the "Add Academic Event" manual path (spec §4, §17, §36). Sets the
+/// full provenance quartet itself — a parent never sets createdBy/inputSource/
+/// origin/processingMethod directly (Business Rule 12) — and records every
+/// mutation via EventHistoryService (Business Rule 7). AI/document-derived
+/// events (Part 20+) go through a different creation path with different
+/// provenance, but land in the same table and are edited via this same
+/// update()/remove() — which is why updatedBy always flips to PARENT here
+/// regardless of who originally created the event.
+const DIFFABLE_FIELDS = ["title", "eventType", "startDateTime", "endDateTime", "deadline", "description", "location"] as const;
+
 @Injectable()
 export class EventsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly eventHistory: EventHistoryService,
+  ) {}
 
-  async findAllForAccount(_accountId: string) {
-    throw new NotImplementedException("Event listing lands in Part 9.");
+  async findAllForAccount(accountId: string): Promise<EventResponseDto[]> {
+    const children = await this.prisma.child.findMany({ where: { accountId } });
+    const childIds = children.map((c) => c.id);
+    if (childIds.length === 0) return [];
+
+    const events = await this.prisma.event.findMany({ where: { childId: { in: childIds }, deletedAt: null } });
+    return events.map((e) => this.toResponseDto(e)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  async create(_accountId: string, _dto: CreateEventDto) {
-    throw new NotImplementedException("Manual event creation lands in Part 9.");
+  async findOneForAccount(accountId: string, eventId: string): Promise<EventResponseDto> {
+    const event = await this.findOwned(accountId, eventId);
+    return this.toResponseDto(event);
   }
 
-  async update(_accountId: string, _eventId: string, _dto: UpdateEventDto) {
-    throw new NotImplementedException("Event update lands in Part 9.");
+  async create(accountId: string, dto: CreateEventDto): Promise<EventResponseDto> {
+    await this.assertChildOwnedByAccount(accountId, dto.childId);
+
+    const event = await this.prisma.event.create({
+      data: {
+        childId: dto.childId,
+        title: dto.title,
+        eventType: dto.eventType,
+        startDateTime: dto.startDateTime ? new Date(dto.startDateTime) : null,
+        endDateTime: dto.endDateTime ? new Date(dto.endDateTime) : null,
+        deadline: dto.deadline ? new Date(dto.deadline) : null,
+        description: dto.description ?? null,
+        location: dto.location ?? null,
+        sourceDocumentId: null,
+        sourcePageNumber: null,
+        extractionConfidence: null,
+        confidenceOutcome: null,
+        // confidenceReasons intentionally omitted (not set) rather than
+        // passed as `null` — it's an optional Json column with no default,
+        // and Prisma's Json-field typing distinguishes "not provided" from
+        // an explicit JSON null.
+        // Provenance quartet — deterministic for this manual path, never
+        // taken from the client (Business Rule 12).
+        createdBy: "PARENT",
+        inputSource: "MANUAL_ENTRY",
+        origin: "PARENT",
+        processingMethod: "MANUAL",
+        updatedBy: "PARENT",
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+    });
+
+    await this.eventHistory.record(event.id, CreatedByType.PARENT, ChangeType.CREATE, []);
+    return this.toResponseDto(event);
   }
 
-  async remove(_accountId: string, _eventId: string) {
-    throw new NotImplementedException("Event deletion lands in Part 9.");
+  async update(accountId: string, eventId: string, dto: UpdateEventDto): Promise<EventResponseDto> {
+    const existing = await this.findOwned(accountId, eventId);
+
+    // Reassigning to a different child is a distinct, auditable change
+    // (ChangeType.CHILD_REASSIGN) — the new child must belong to the same
+    // account (never move an event into someone else's child, and never
+    // out of the account entirely).
+    if (dto.childId !== undefined && dto.childId !== existing.childId) {
+      await this.assertChildOwnedByAccount(accountId, dto.childId);
+      await this.eventHistory.record(eventId, CreatedByType.PARENT, ChangeType.CHILD_REASSIGN, [
+        { fieldName: "childId", oldValue: existing.childId, newValue: dto.childId },
+      ]);
+    }
+
+    const data: Record<string, unknown> = { updatedBy: "PARENT" };
+    if (dto.childId !== undefined) data.childId = dto.childId;
+    if (dto.startDateTime !== undefined) data.startDateTime = dto.startDateTime ? new Date(dto.startDateTime) : null;
+    if (dto.endDateTime !== undefined) data.endDateTime = dto.endDateTime ? new Date(dto.endDateTime) : null;
+    if (dto.deadline !== undefined) data.deadline = dto.deadline ? new Date(dto.deadline) : null;
+    for (const field of ["title", "eventType", "description", "location"] as const) {
+      if (dto[field] !== undefined) data[field] = dto[field];
+    }
+
+    const updated = await this.prisma.event.update({ where: { id: existing.id }, data });
+
+    const fieldChanges = this.diffFields(existing, updated);
+    if (fieldChanges.length > 0) {
+      await this.eventHistory.record(eventId, CreatedByType.PARENT, ChangeType.UPDATE, fieldChanges);
+    }
+
+    return this.toResponseDto(updated);
+  }
+
+  /// Soft delete only (status=DELETED + deletedAt) — matches the pattern
+  /// used for Child/Document/Account so a document's or child's full event
+  /// history remains reconstructable even after an individual event is
+  /// "deleted" by its parent.
+  async remove(accountId: string, eventId: string): Promise<void> {
+    const existing = await this.findOwned(accountId, eventId);
+    await this.prisma.event.update({
+      where: { id: existing.id },
+      data: { status: "DELETED", deletedAt: new Date(), updatedBy: "PARENT" },
+    });
+    await this.eventHistory.record(eventId, CreatedByType.PARENT, ChangeType.DELETE, []);
+  }
+
+  private diffFields(before: EventRow, after: EventRow): Array<{ fieldName: string; oldValue: string | null; newValue: string | null }> {
+    const changes: Array<{ fieldName: string; oldValue: string | null; newValue: string | null }> = [];
+    for (const field of DIFFABLE_FIELDS) {
+      const oldValue = this.serialize(before[field as keyof EventRow]);
+      const newValue = this.serialize(after[field as keyof EventRow]);
+      if (oldValue !== newValue) {
+        changes.push({ fieldName: field, oldValue, newValue });
+      }
+    }
+    return changes;
+  }
+
+  private serialize(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    if (value instanceof Date) return value.toISOString();
+    return String(value);
+  }
+
+  private async findOwned(accountId: string, eventId: string): Promise<EventRow> {
+    const event = await this.prisma.event.findUnique({ where: { id: eventId } });
+    if (!event || event.deletedAt) {
+      throw new NotFoundException("Event not found.");
+    }
+    const child = await this.prisma.child.findUnique({ where: { id: event.childId } });
+    if (!child || child.accountId !== accountId) {
+      throw new NotFoundException("Event not found.");
+    }
+    return event;
+  }
+
+  private async assertChildOwnedByAccount(accountId: string, childId: string): Promise<void> {
+    const child = await this.prisma.child.findUnique({ where: { id: childId } });
+    if (!child || child.accountId !== accountId || child.deletedAt) {
+      throw new NotFoundException("childId does not reference a child you own.");
+    }
+  }
+
+  private toResponseDto(event: EventRow): EventResponseDto {
+    return {
+      id: event.id,
+      childId: event.childId,
+      title: event.title,
+      eventType: event.eventType as EventResponseDto["eventType"],
+      startDateTime: event.startDateTime,
+      endDateTime: event.endDateTime,
+      deadline: event.deadline,
+      description: event.description,
+      location: event.location,
+      sourceDocumentId: event.sourceDocumentId,
+      extractionConfidence: event.extractionConfidence == null ? null : Number(event.extractionConfidence),
+      confidenceOutcome: event.confidenceOutcome as EventResponseDto["confidenceOutcome"],
+      createdBy: event.createdBy as EventResponseDto["createdBy"],
+      inputSource: event.inputSource as EventResponseDto["inputSource"],
+      origin: event.origin as EventResponseDto["origin"],
+      processingMethod: event.processingMethod as EventResponseDto["processingMethod"],
+      updatedBy: event.updatedBy as EventResponseDto["updatedBy"],
+      status: event.status as EventResponseDto["status"],
+      createdAt: event.createdAt,
+      updatedAt: event.updatedAt,
+    };
   }
 }
