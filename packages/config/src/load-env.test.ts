@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { loadEnv } from "./load-env";
+
+/// The env schema is the fail-fast gate for the whole app (a misconfigured
+/// deployment should error at startup, not deep inside a provider) — see
+/// AppConfigService (apps/api/src/config/app-config.service.ts).
+describe("loadEnv", () => {
+  it("throws a readable error when a required variable is missing", () => {
+    expect(() => loadEnv({})).toThrowError(/DATABASE_URL/);
+  });
+
+  it("applies dev-safe defaults for every optional provider switch", () => {
+    const env = loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test" });
+    expect(env.OTP_PROVIDER).toBe("mock");
+    expect(env.STORAGE_PROVIDER).toBe("local");
+    expect(env.QUEUE_PROVIDER).toBe("local");
+    expect(env.WHATSAPP_PROVIDER).toBe("console");
+    expect(env.PUSH_PROVIDER).toBe("console");
+    expect(env.NODE_ENV).toBe("development");
+  });
+
+  it("coerces numeric env vars from strings", () => {
+    const env = loadEnv({
+      DATABASE_URL: "postgresql://localhost:5432/test",
+      API_PORT: "4000",
+      OTP_TTL_SECONDS: "600",
+    });
+    expect(env.API_PORT).toBe(4000);
+    expect(env.OTP_TTL_SECONDS).toBe(600);
+  });
+
+  it("rejects an invalid enum-like provider value", () => {
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", OTP_PROVIDER: "carrier-pigeon" }),
+    ).toThrowError(/OTP_PROVIDER/);
+  });
+});

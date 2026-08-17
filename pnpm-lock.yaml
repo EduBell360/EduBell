@@ -249,6 +249,9 @@ importers:
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.2
+        version: 2.1.9(@types/node@22.20.1)(terser@5.50.0)
 
   packages/config:
     dependencies:
@@ -262,6 +265,9 @@ importers:
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.2
+        version: 2.1.9(@types/node@22.20.1)(terser@5.50.0)
 
   packages/database:
     dependencies:
@@ -335,9 +341,15 @@ importers:
         specifier: ^0.14.1
         version: 0.14.4
     devDependencies:
+      reflect-metadata:
+        specifier: ^0.2.2
+        version: 0.2.2
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.2
+        version: 2.1.9(@types/node@22.20.1)(terser@5.50.0)
 
 packages:
 
