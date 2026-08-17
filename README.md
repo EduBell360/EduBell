@@ -391,6 +391,13 @@ coverage (the academic-category gate, env fail-fast behavior, and the HTTP
 client's error/auth handling), and `@edubell/ui` gained `Button`/`TextField`
 primitives ahead of Part 11's auth screens (this state of the repo).
 
-**Next**: Part 4 — Provider Abstractions: full implementations & unit tests
-(making every dev/mock provider's behavior test-verified, not just
-manually curl-tested).
+Part 4 — Provider Abstractions: the six Node-side provider interfaces
+(`StorageProvider`, `QueueProvider`, `OTPProvider`, `WhatsAppProvider`,
+`PushNotificationProvider`, `AIProvider`) each now have real unit tests for
+their dev/mock implementation, a representative "fails loudly when
+misconfigured" test for the credential-gated real-vendor stubs, and a
+`ProvidersModule` DI-resolution test proving the `*_PROVIDER` env switches
+correctly select between them (this state of the repo).
+
+**Next**: Part 5 — Auth Module (Auth0 + OTP), resolving Decision D1's
+Auth0-vs-OTPProvider approach for real.
