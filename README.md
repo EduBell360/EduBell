@@ -312,6 +312,12 @@ pnpm --filter @edubell/api test            # API unit tests only
 cd apps/document-worker && pytest          # worker unit tests
 ```
 
+Current coverage (Part 3): `@edubell/validation` (the academic-event-category
+gate and phone-number validator), `@edubell/config` (env schema fail-fast
+behavior), `@edubell/logging` (mandatory OTP/phone redaction), and
+`@edubell/api-client` (auth header attachment, error handling). API/mobile/
+worker test coverage grows alongside each feature part.
+
 End-to-end tests covering the 19 critical flows (spec §61) land in Part 31.
 
 ## 28. CI/CD Pipeline
@@ -379,7 +385,12 @@ detailed Part 1 design, and flagged architectural decisions (D1–D9) live in
 the approved build plan.
 
 **Completed**: Part 1 — Monorepo & Infra Scaffold. Part 2 — Database Schema
-& Migrations (this state of the repo).
+& Migrations. Part 3 — Shared Packages: `@edubell/validation`,
+`@edubell/config`, and `@edubell/api-client` now have real unit test
+coverage (the academic-category gate, env fail-fast behavior, and the HTTP
+client's error/auth handling), and `@edubell/ui` gained `Button`/`TextField`
+primitives ahead of Part 11's auth screens (this state of the repo).
 
-**Next**: Part 3 — Shared Packages (fleshing out `shared-types`/`validation`/
-`config`/`logging`/`api-client`/`ui` beyond their Part 1 scaffolding).
+**Next**: Part 4 — Provider Abstractions: full implementations & unit tests
+(making every dev/mock provider's behavior test-verified, not just
+manually curl-tested).
