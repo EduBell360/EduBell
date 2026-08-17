@@ -6,13 +6,24 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#FDE9A0",
     "assetBundlePatterns": ["**/*"],
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FDE9A0"
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.edubell.app"
     },
     "android": {
-      "package": "com.edubell.app"
+      "package": "com.edubell.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FDE9A0"
+      }
     },
     "plugins": ["expo-router", "expo-secure-store"],
     "extra": {

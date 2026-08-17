@@ -1,16 +1,21 @@
-/// Minimal design tokens shared across mobile screens. Kept intentionally small in
-/// Part 1 — expand alongside real screens rather than speculatively up front.
+/// Design tokens matching the EduBell logo (yellow bell + green graduation
+/// cap on a warm cream background). Brand colors (primary green, accentYellow)
+/// drive actions/highlights; content screens stay on a neutral white/cream
+/// background so dense lists and forms stay readable — the brand palette is
+/// an accent, not a wash over every screen.
 export const colors = {
   background: "#FFFFFF",
-  surface: "#F5F6FA",
-  primary: "#2F6FED",
+  surface: "#FFF8E1",
+  primary: "#2E7D32",
   primaryText: "#FFFFFF",
-  text: "#1A1D29",
+  accentYellow: "#FFC531",
+  brandBackground: "#FDE9A0",
+  text: "#1C2B1E",
   textMuted: "#6B7280",
   border: "#E5E7EB",
   danger: "#DC2626",
-  success: "#16A34A",
-  warning: "#D97706",
+  success: "#2E7D32",
+  warning: "#F59E0B",
 };
 
 export const spacing = {
