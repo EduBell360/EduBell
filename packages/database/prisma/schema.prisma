@@ -1,7 +1,9 @@
-// EduBell — Prisma schema
-// Part 1 (this file): scaffold only, enough for `prisma generate`/`migrate dev` to run.
-// Part 2 fleshes out the full domain model (accounts, children, events, documents,
-// notification_preferences, consent_records, audit_logs, etc.) per docs/database/database-schema.md.
+// EduBell — Prisma schema (Part 2: full domain model)
+//
+// Reflects docs/database/database-schema.md and the master spec's data
+// model (§13-17, §20, §32, §37, §43-45, §47, §49-50). Enum names/values are
+// kept identical to packages/shared-types/src/enums.ts so the TS and DB
+// vocabularies never drift.
 
 generator client {
   provider = "prisma-client-js"
@@ -12,8 +14,422 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// Placeholder model so the initial migration has something to create.
-/// Superseded by the full schema in Part 2 — do not build business logic against this.
+// ── Enums ──────────────────────────────────────────────────────────────
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum ChildStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// Extensible academic-event taxonomy (spec §15) — deliberately NOT a
+/// schoolEvent boolean; external academic events (Olympiads, coaching, etc.)
+/// are equally valid (Business Rule 10).
+enum EventType {
+  EXAM
+  OLYMPIAD
+  COMPETITIVE_EXAM
+  ASSIGNMENT
+  HOMEWORK
+  PROJECT
+  COMPETITION
+  PTM
+  SCHOOL_EVENT
+  SPORTS
+  FIELD_TRIP
+  DEADLINE
+  HOLIDAY
+  STUDY_ACTIVITY
+  OTHER_ACADEMIC
+}
+
+/// AI is never a business actor (spec §16) — only SYSTEM or PARENT.
+enum CreatedByType {
+  SYSTEM
+  PARENT
+}
+
+enum InputSourceType {
+  DOCUMENT_UPLOAD
+  MANUAL_ENTRY
+}
+
+enum OriginType {
+  SCHOOL
+  EXTERNAL_ACADEMIC
+  PARENT
+  UNKNOWN
+}
+
+enum ProcessingMethodType {
+  RULE
+  AI
+  HYBRID
+  MANUAL
+}
+
+enum EventStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum ChangeType {
+  CREATE
+  UPDATE
+  DELETE
+  CHILD_REASSIGN
+}
+
+/// Document lifecycle (spec §20).
+enum DocumentStatus {
+  UPLOADED
+  QUARANTINED
+  SCANNING
+  REJECTED
+  READY_FOR_PROCESSING
+  PROCESSING
+  REVIEW_REQUIRED
+  COMPLETED
+  FAILED
+  DELETED
+}
+
+enum ConfidenceOutcome {
+  AUTO_ACCEPT
+  REVIEW_REQUIRED
+  FAILED
+}
+
+enum NotificationChannel {
+  PUSH
+  WHATSAPP
+}
+
+enum NotificationJobStatus {
+  SCHEDULED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum ConsentStatus {
+  GRANTED
+  WITHDRAWN
+}
+
+// ── Core account/child/school model (spec §12-14) ────────────────────
+
+model Account {
+  id          String        @id @default(uuid()) @db.Uuid
+  auth0UserId String        @unique @map("auth0_user_id")
+  phoneNumber String        @unique @map("phone_number")
+  displayName String?       @map("display_name")
+  status      AccountStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt   DateTime?     @map("deleted_at")
+
+  members                  AccountMember[]
+  children                 Child[]
+  documents                Document[]
+  notificationPreferences  NotificationPreference[]
+  notificationJobs         NotificationJob[]
+  consentRecords           ConsentRecord[]
+
+  @@map("accounts")
+}
+
+/// MVP: exactly one member per account (spec §12). Modeled as its own table
+/// now so multi-guardian support (Phase 2, spec §67) needs no migration
+/// beyond dropping the current @@unique constraint.
+model AccountMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  role      String   @default("PRIMARY_GUARDIAN")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, role])
+  @@map("account_members")
+}
+
+/// Deliberately minimal (spec §14) — no school search/verification/portal/
+/// teacher accounts/integrations in MVP. School data never drives business
+/// logic.
+model School {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  address   String?
+  city      String?
+  state     String?
+  board     String?
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  children Child[]
+
+  @@map("schools")
+}
+
+/// Avoid unnecessary child PII (spec §13). Every Event MUST reference
+/// exactly one Child — enforced below via the required, cascading FK.
+model Child {
+  id          String      @id @default(uuid()) @db.Uuid
+  accountId   String      @map("account_id") @db.Uuid
+  firstName   String      @map("first_name")
+  lastName    String?     @map("last_name")
+  dateOfBirth DateTime?   @map("date_of_birth") @db.Date
+  grade       String?
+  schoolId    String?     @map("school_id") @db.Uuid
+  status      ChildStatus @default(ACTIVE)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  deletedAt   DateTime?   @map("deleted_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  school  School? @relation(fields: [schoolId], references: [id])
+  events  Event[]
+
+  @@index([accountId])
+  @@index([schoolId])
+  @@map("children")
+}
+
+// ── Document pipeline (spec §19-24, §55) ──────────────────────────────
+
+/// Binaries live in Cloudflare R2 (spec §21) — only storage keys/metadata
+/// here, never document bytes in Postgres. contentHash + the per-account
+/// unique constraint implement the duplicate-upload detection (spec §55).
+model Document {
+  id                   String         @id @default(uuid()) @db.Uuid
+  accountId            String         @map("account_id") @db.Uuid
+  originalFilename     String         @map("original_filename")
+  mimeType             String         @map("mime_type")
+  sizeBytes            BigInt         @map("size_bytes")
+  contentHash          String         @map("content_hash")
+  storageKeyQuarantine String?        @map("storage_key_quarantine")
+  storageKeyProcessing String?        @map("storage_key_processing")
+  storageKeyCanonical  String?        @map("storage_key_canonical")
+  status               DocumentStatus @default(UPLOADED)
+  rejectionReason      String?        @map("rejection_reason")
+  pageCount            Int?           @map("page_count")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+  deletedAt            DateTime?      @map("deleted_at")
+
+  account        Account                 @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  processingJobs DocumentProcessingJob[]
+  events         Event[]
+
+  @@index([accountId])
+  @@index([status])
+  // Duplicate-upload detection is scoped per account — never cross-account
+  // (Business Rule 14: never expose one parent's documents to another).
+  @@unique([accountId, contentHash])
+  @@map("documents")
+}
+
+/// One row per pipeline stage attempt (SCAN / OCR / AI_EXTRACT /
+/// BUSINESS_RULES) — attemptCount + idempotent design supports safe retries
+/// (spec §54) without duplicating events.
+model DocumentProcessingJob {
+  id              String    @id @default(uuid()) @db.Uuid
+  documentId      String    @map("document_id") @db.Uuid
+  stage           String
+  attemptCount    Int       @default(0) @map("attempt_count")
+  status          String    @default("PENDING")
+  errorMessage    String?   @map("error_message")
+  ocrConfidence   Decimal?  @map("ocr_confidence") @db.Decimal(4, 3)
+  aiModel         String?   @map("ai_model")
+  aiPromptVersion String?   @map("ai_prompt_version")
+  aiSchemaVersion String?   @map("ai_schema_version")
+  startedAt       DateTime? @map("started_at")
+  completedAt     DateTime? @map("completed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("document_processing_jobs")
+}
+
+// ── Events (spec §16-18, §30-37, Business Rules 1-15) ─────────────────
+
+/// The authoritative structured record (spec §50 — never the raw AI
+/// response). childId is required and cascades from Child, enforcing
+/// Business Rule 1 (every event belongs to exactly one child) at the DB
+/// level, not just in application code.
+model Event {
+  id                   String             @id @default(uuid()) @db.Uuid
+  childId              String             @map("child_id") @db.Uuid
+  title                String
+  eventType            EventType          @map("event_type")
+  startDateTime        DateTime?          @map("start_datetime")
+  endDateTime          DateTime?          @map("end_datetime")
+  deadline             DateTime?
+  description          String?
+  location             String?
+  sourceDocumentId     String?            @map("source_document_id") @db.Uuid
+  sourcePageNumber     Int?               @map("source_page_number")
+  extractionConfidence Decimal?           @map("extraction_confidence") @db.Decimal(4, 3)
+  confidenceOutcome    ConfidenceOutcome? @map("confidence_outcome")
+  /// Human-readable reasons behind the confidence score (spec §32) — e.g.
+  /// ["low OCR confidence", "no explicit child name found"].
+  confidenceReasons    Json?              @map("confidence_reasons")
+  // Provenance quartet (spec §17, §69) — four separate concerns, never
+  // conflated, and never directly settable by a parent (Business Rule 12).
+  createdBy            CreatedByType      @map("created_by")
+  inputSource          InputSourceType    @map("input_source")
+  origin               OriginType         @default(UNKNOWN)
+  processingMethod     ProcessingMethodType @map("processing_method")
+  updatedBy            CreatedByType      @map("updated_by")
+  status               EventStatus        @default(ACTIVE)
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  deletedAt            DateTime?          @map("deleted_at")
+
+  child            Child                @relation(fields: [childId], references: [id], onDelete: Cascade)
+  sourceDocument   Document?            @relation(fields: [sourceDocumentId], references: [id])
+  changeHistory    EventChangeHistory[]
+  notificationJobs NotificationJob[]
+
+  @@index([childId])
+  @@index([startDateTime])
+  @@index([eventType])
+  @@index([sourceDocumentId])
+  @@map("events")
+}
+
+/// Append-only audit trail (spec §37, Business Rule 7) — rows are never
+/// updated or deleted by application code.
+model EventChangeHistory {
+  id         String        @id @default(uuid()) @db.Uuid
+  eventId    String        @map("event_id") @db.Uuid
+  changedBy  CreatedByType @map("changed_by")
+  changeType ChangeType    @map("change_type")
+  fieldName  String?       @map("field_name")
+  oldValue   String?       @map("old_value")
+  newValue   String?       @map("new_value")
+  changedAt  DateTime      @default(now()) @map("changed_at")
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@map("event_change_history")
+}
+
+// ── Auth (spec §11, Decision D1, D7) ──────────────────────────────────
+
+/// Only a hash + TTL is ever stored (never the raw OTP, spec §11/§52).
+/// Lives in Postgres rather than Redis per Decision D7 — no cache layer
+/// exists in the mandated MVP infra stack.
+model OtpChallenge {
+  id           String    @id @default(uuid()) @db.Uuid
+  phoneNumber  String    @map("phone_number")
+  codeHash     String    @map("code_hash")
+  attemptCount Int       @default(0) @map("attempt_count")
+  expiresAt    DateTime  @map("expires_at")
+  consumedAt   DateTime? @map("consumed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([phoneNumber])
+  @@map("otp_challenges")
+}
+
+// ── Notifications (spec §41-43) ───────────────────────────────────────
+
+/// Supports both category-level (eventType = null) and event-type-level
+/// granularity (spec §43) from a single table.
+model NotificationPreference {
+  id                 String              @id @default(uuid()) @db.Uuid
+  accountId          String              @map("account_id") @db.Uuid
+  channel            NotificationChannel
+  eventType          EventType?          @map("event_type")
+  enabled            Boolean             @default(true)
+  frequency          String?
+  weeklySummaryOptIn Boolean             @default(true) @map("weekly_summary_opt_in")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, channel, eventType])
+  @@map("notification_preferences")
+}
+
+/// One row per scheduled/sent notification (push reminder or WhatsApp
+/// weekly summary) — payloadSnapshot captures exactly what was (or will be)
+/// sent, for idempotency (spec §54: duplicate WhatsApp messages must never
+/// be sent) and auditability.
+model NotificationJob {
+  id                String                @id @default(uuid()) @db.Uuid
+  accountId         String                @map("account_id") @db.Uuid
+  channel           NotificationChannel
+  relatedEventId    String?               @map("related_event_id") @db.Uuid
+  payloadSnapshot   Json                  @map("payload_snapshot")
+  status            NotificationJobStatus @default(SCHEDULED)
+  providerMessageId String?               @map("provider_message_id")
+  scheduledFor      DateTime              @map("scheduled_for")
+  sentAt            DateTime?             @map("sent_at")
+  errorMessage      String?               @map("error_message")
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  account      Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  relatedEvent Event?  @relation(fields: [relatedEventId], references: [id])
+
+  @@index([accountId])
+  @@index([scheduledFor])
+  @@map("notification_jobs")
+}
+
+// ── Privacy (spec §47) ─────────────────────────────────────────────────
+
+/// Technical foundation for consent tracking — version/purpose/timestamp/
+/// status/withdrawal (spec §47). Does not encode legal policy itself.
+model ConsentRecord {
+  id          String        @id @default(uuid()) @db.Uuid
+  accountId   String        @map("account_id") @db.Uuid
+  consentType String        @map("consent_type")
+  version     String
+  purpose     String
+  status      ConsentStatus @default(GRANTED)
+  grantedAt   DateTime      @default(now()) @map("granted_at")
+  withdrawnAt DateTime?     @map("withdrawn_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("consent_records")
+}
+
+// ── Cross-cutting (spec §49, §53) ─────────────────────────────────────
+
+/// Structured audit trail for security-relevant actions (spec §52-53).
+/// Deliberately generic/polymorphic (entityType + entityId) rather than one
+/// table per entity, since audit needs cut across every module.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorType  String   @map("actor_type") // PARENT | SYSTEM | ADMIN
+  actorId    String?  @map("actor_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+/// Provider/configuration metadata that doesn't warrant its own env var
+/// (e.g. feature flags, runtime-tunable thresholds) — spec §49.
 model SystemConfig {
   key       String   @id
   value     Json
@@ -21,4 +437,15 @@ model SystemConfig {
   updatedAt DateTime @default(now()) @map("updated_at")
 
   @@map("system_config")
+}
+
+/// Pre-aggregated, de-identified daily metrics backing the admin dashboard
+/// (spec §44-45) — populated by a Part 29 job, never queried alongside raw
+/// PII tables.
+model AnalyticsDailySnapshot {
+  snapshotDate DateTime @id @map("snapshot_date") @db.Date
+  metrics      Json
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("analytics_daily_snapshots")
 }

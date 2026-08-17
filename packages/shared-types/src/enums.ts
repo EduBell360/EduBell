@@ -97,3 +97,21 @@ export enum ChildStatus {
   ACTIVE = "ACTIVE",
   ARCHIVED = "ARCHIVED",
 }
+
+export enum AccountStatus {
+  ACTIVE = "ACTIVE",
+  SUSPENDED = "SUSPENDED",
+  DELETED = "DELETED",
+}
+
+export enum NotificationJobStatus {
+  SCHEDULED = "SCHEDULED",
+  SENT = "SENT",
+  FAILED = "FAILED",
+  SKIPPED = "SKIPPED",
+}
+
+export enum ConsentStatus {
+  GRANTED = "GRANTED",
+  WITHDRAWN = "WITHDRAWN",
+}
