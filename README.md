@@ -451,5 +451,37 @@ academic-category gate rejects `SPORTS`, field-level history is queryable
 per event, soft-deleted events 404 on every read path (this state of the
 repo).
 
-**Next**: Part 11 — Mobile: Auth screens (Splash → Login → OTP wired to the
-real API).
+Part 11 — Mobile: Auth screens: `AuthProvider` (`src/store/auth-context.tsx`)
+persists session tokens in `expo-secure-store` (never plain storage — these
+are bearer credentials, spec §52) and is the single source of truth every
+screen reads via `useAuth()`. Splash/`(auth)`/`(app)` layouts all redirect
+based on that one status, so a signed-out parent hitting any `(app)` route
+directly bounces to login instead of seeing a 401 from its first API call.
+Login collects a bare 10-digit Indian mobile number and converts it to
+E.164; Settings gained a real profile view (`GET /parents/me`) and the
+app's one logout button.
+
+Part 12 — Mobile: Child Management & Add Child: the first real CRUD screen
+— list (re-fetches on every focus), remove, and a create form. `schoolId`
+is deliberately not collected yet (no school-picker UI exists — spec §14
+already treats school data as optional and non-load-bearing).
+
+Part 13 — Mobile: Dashboard/Calendar/Event List/Details (read side):
+Dashboard surfaces the soonest few events across every child (`startDateTime
+?? deadline`, events with neither sort last); Calendar groups events by
+date as an agenda list (no native month-grid dependency in this MVP —
+documented simplification); Event Details deliberately omits the
+provenance quartet (spec §35: "Do not expose technical provenance fields
+to parents").
+
+Part 14 — Mobile: Add/Edit Academic Event: a shared `EventForm` component
+(one place the constrained category picker lives, Business Rule 9) backs
+both create and edit via a new `ChipSelect` UI primitive — no native
+picker/date-picker dependency; date/time fields are plain text
+(`YYYY-MM-DD[ HH:mm]`), a documented simplification pending a real date
+picker. Verified via a full Metro bundle fetch confirming every new
+screen's strings resolve through the whole workspace dependency graph
+(this state of the repo).
+
+**Next**: Part 15 — Documents Module: Upload API (validation, magic-byte
+check, quarantine write, enqueue scan).

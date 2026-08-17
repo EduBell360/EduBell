@@ -1,0 +1,99 @@
+import { useState } from "react";
+import { ScrollView, StyleSheet, Text } from "react-native";
+import { Button, ChipSelect, TextField, colors, spacing, typography } from "@edubell/ui";
+import type { Child } from "@edubell/shared-types";
+import { MANUAL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
+
+export interface EventFormValues {
+  childId: string;
+  title: string;
+  eventType: string;
+  startDateTime: string;
+  deadline: string;
+  description: string;
+  location: string;
+}
+
+interface EventFormProps {
+  children: Child[];
+  initialValues?: Partial<EventFormValues>;
+  submitLabel: string;
+  submitting: boolean;
+  error?: string;
+  onSubmit: (values: EventFormValues) => void;
+}
+
+/// Shared by "Add Academic Event" and "Edit Event" (Part 14) — the
+/// constrained category picker (Business Rule 9) is the one thing that must
+/// never drift between create and edit, so it lives here once. Date/time
+/// fields are plain text (no native date-picker dependency in this MVP) —
+/// documented simplification, not an oversight.
+export function EventForm({ children, initialValues, submitLabel, submitting, error, onSubmit }: EventFormProps) {
+  const [childId, setChildId] = useState(initialValues?.childId ?? children[0]?.id ?? "");
+  const [title, setTitle] = useState(initialValues?.title ?? "");
+  const [eventType, setEventType] = useState(initialValues?.eventType ?? "");
+  const [startDateTime, setStartDateTime] = useState(initialValues?.startDateTime ?? "");
+  const [deadline, setDeadline] = useState(initialValues?.deadline ?? "");
+  const [description, setDescription] = useState(initialValues?.description ?? "");
+  const [location, setLocation] = useState(initialValues?.location ?? "");
+  const [validationError, setValidationError] = useState<string | undefined>();
+
+  function handleSubmit() {
+    if (!childId) {
+      setValidationError("Add a child before creating an event.");
+      return;
+    }
+    if (!title.trim()) {
+      setValidationError("Title is required.");
+      return;
+    }
+    if (!eventType) {
+      setValidationError("Choose a category.");
+      return;
+    }
+    setValidationError(undefined);
+    onSubmit({ childId, title: title.trim(), eventType, startDateTime, deadline, description, location });
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <ChipSelect
+        label="Child"
+        options={children.map((c) => ({ value: c.id, label: c.firstName }))}
+        value={childId || null}
+        onChange={setChildId}
+      />
+      <TextField label="Title" value={title} onChangeText={setTitle} placeholder="Mathematics Examination" />
+      <ChipSelect label="Category" options={MANUAL_EVENT_CATEGORY_OPTIONS} value={eventType || null} onChange={setEventType} />
+      <TextField
+        label="Start date/time (optional)"
+        value={startDateTime}
+        onChangeText={setStartDateTime}
+        placeholder="2026-09-01 09:00"
+      />
+      <TextField label="Deadline (optional)" value={deadline} onChangeText={setDeadline} placeholder="2026-08-30 18:00" />
+      <TextField
+        label="Description (optional)"
+        value={description}
+        onChangeText={setDescription}
+        placeholder="Chapters: Fractions, Decimals and Geometry"
+        multiline
+      />
+      <TextField label="Location (optional)" value={location} onChangeText={setLocation} placeholder="Room 4" />
+
+      {(validationError ?? error) ? <Text style={styles.error}>{validationError ?? error}</Text> : null}
+      <Button label={submitLabel} onPress={handleSubmit} loading={submitting} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    padding: spacing.lg,
+  },
+  error: {
+    ...typography.caption,
+    color: colors.danger,
+    marginBottom: spacing.sm,
+  },
+});

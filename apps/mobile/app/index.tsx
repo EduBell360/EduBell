@@ -1,11 +1,24 @@
+import { useEffect } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
 import { colors, typography } from "@edubell/ui";
+import { useAuth } from "../src/store/auth-context";
 
-/// Splash screen (spec §39, screen 1). Uses the brand's warm-yellow
-/// background (matching the EduBell logo) — see assets/icon.png /
-/// assets/splash-icon.png once the logo asset is dropped in. Part 11 adds
-/// the real auth-state check and redirect to (auth)/login or (app)/dashboard.
+/// Splash screen (spec §39, screen 1). Redirects as soon as AuthProvider
+/// resolves whether a session already exists — "loading" briefly shows this
+/// screen, then either (auth)/login or (app)/dashboard replaces it (never
+/// pushes, so the back button can't return here).
 export default function SplashScreen() {
+  const { status } = useAuth();
+
+  useEffect(() => {
+    if (status === "authenticated") {
+      router.replace("/(app)/dashboard");
+    } else if (status === "unauthenticated") {
+      router.replace("/(auth)/login");
+    }
+  }, [status]);
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>EduBell</Text>

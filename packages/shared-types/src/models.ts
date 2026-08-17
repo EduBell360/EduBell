@@ -1,4 +1,5 @@
 import {
+  AccountStatus,
   ChildStatus,
   ConfidenceOutcome,
   CreatedByType,
@@ -12,14 +13,16 @@ import {
 
 /// API-facing shapes (DTO-level, not Prisma entities — see Decision D2).
 /// These are intentionally hand-authored rather than generated in Part 1;
-/// Part 2 may add a generation step once the Prisma schema stabilizes.
+/// mirrors apps/api/src/parents/dto/parent-profile.dto.ts exactly (Part 6)
+/// so mobile has no reason to drift from what GET/PATCH /parents/me
+/// actually returns.
 
 export interface Account {
   id: string;
   phoneNumber: string;
   displayName: string | null;
+  status: AccountStatus;
   createdAt: string;
-  updatedAt: string;
 }
 
 export interface Child {

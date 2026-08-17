@@ -1,9 +1,99 @@
-import { ScreenPlaceholder } from "@edubell/ui";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import { colors, spacing, typography } from "@edubell/ui";
+import { ApiError } from "@edubell/api-client";
+import type { Child } from "@edubell/shared-types";
+import { apiClient } from "../../../src/api/client";
+import { EventForm, type EventFormValues } from "../../../src/components/EventForm";
+import { parseLocalDateTimeInput } from "../../../src/utils/datetime";
 
-/// Add Academic Event (spec §4, §39, screen 9). NOT a generic calendar-event
-/// form — category picker restricted to the academic allowlist
-/// (@edubell/shared-types MANUAL_EVENT_CATEGORIES), wired to
-/// POST /api/v1/events in Part 14.
-export default function AddAcademicEventScreen() {
-  return <ScreenPlaceholder title="Add Academic Event" note="Academic-category form — wired in Part 14." />;
+/// Add Academic Event (spec §39, screen 7; spec §4). The category picker is
+/// constrained to MANUAL_EVENT_CATEGORIES client-side (Business Rule 9) —
+/// the API's @IsAcademicEventType validator is the authoritative,
+/// server-side enforcement of the same rule; a 400 from it (defense in
+/// depth, shouldn't normally trigger) surfaces via `error` below.
+export default function AddEventScreen() {
+  const [children, setChildren] = useState<Child[]>([]);
+  const [loadingChildren, setLoadingChildren] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+
+  useEffect(() => {
+    apiClient
+      .get<Child[]>("/children")
+      .then(setChildren)
+      .finally(() => setLoadingChildren(false));
+  }, []);
+
+  async function handleSubmit(values: EventFormValues) {
+    const startDateTime = parseLocalDateTimeInput(values.startDateTime);
+    const deadline = parseLocalDateTimeInput(values.deadline);
+    if (startDateTime === null || deadline === null) {
+      setError("Dates must be in YYYY-MM-DD or YYYY-MM-DD HH:mm format.");
+      return;
+    }
+
+    setError(undefined);
+    setSubmitting(true);
+    try {
+      await apiClient.post("/events", {
+        childId: values.childId,
+        title: values.title,
+        eventType: values.eventType,
+        startDateTime,
+        deadline,
+        description: values.description.trim() || undefined,
+        location: values.location.trim() || undefined,
+      });
+      router.back();
+    } catch (err) {
+      if (err instanceof ApiError && Array.isArray((err.body as { message?: unknown })?.message)) {
+        setError(((err.body as { message: string[] }).message)[0]);
+      } else {
+        setError("Couldn't save this event. Please check the details and try again.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loadingChildren) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (children.length === 0) {
+    return (
+      <View style={styles.centered}>
+        <Text style={styles.emptyTitle}>Add a child first</Text>
+        <Text style={styles.emptyNote}>Every event needs a child to belong to.</Text>
+      </View>
+    );
+  }
+
+  return <EventForm children={children} submitLabel="Save Event" submitting={submitting} error={error} onSubmit={handleSubmit} />;
 }
+
+const styles = StyleSheet.create({
+  centered: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.background,
+    padding: spacing.lg,
+  },
+  emptyTitle: {
+    ...typography.heading,
+    color: colors.text,
+  },
+  emptyNote: {
+    ...typography.body,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
+    textAlign: "center",
+  },
+});
