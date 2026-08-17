@@ -17,6 +17,7 @@ describe("loadEnv", () => {
     expect(env.WHATSAPP_PROVIDER).toBe("console");
     expect(env.PUSH_PROVIDER).toBe("console");
     expect(env.NODE_ENV).toBe("development");
+    expect(env.AUTH_MODE).toBe("local");
   });
 
   it("coerces numeric env vars from strings", () => {
@@ -33,5 +34,23 @@ describe("loadEnv", () => {
     expect(() =>
       loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", OTP_PROVIDER: "carrier-pigeon" }),
     ).toThrowError(/OTP_PROVIDER/);
+  });
+
+  it("refuses to boot in production with AUTH_MODE=local (dev-only escape hatch)", () => {
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "production", AUTH_MODE: "local" }),
+    ).toThrowError(/AUTH_MODE.*production/s);
+  });
+
+  it("refuses to boot in production with OTP_PROVIDER=mock", () => {
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "production", OTP_PROVIDER: "mock" }),
+    ).toThrowError(/OTP_PROVIDER.*production/s);
+  });
+
+  it("allows AUTH_MODE=local and OTP_PROVIDER=mock outside production", () => {
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "development", AUTH_MODE: "local", OTP_PROVIDER: "mock" }),
+    ).not.toThrow();
   });
 });

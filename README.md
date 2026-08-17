@@ -115,9 +115,15 @@ implemented.
 
 ## 8. Auth Flow
 
-See `docs/architecture/security.md` and Decision D1 in the build plan
-(Auth0-issued sessions + a code-level, vendor-swappable `OTPProvider` for the
-challenge/response step). Diagram added once Part 5 lands.
+Full sequence diagram and the Auth0 Resource-Owner-Password-Grant mechanism
+(and the one manual Auth0 dashboard step it requires) are in
+`docs/architecture/security.md`. Summary: our own `OtpChallengeService` owns
+OTP generation/hashing/verification (bcrypt hash + TTL in `otp_challenges`,
+never the raw code); Auth0 (via `AuthTokenService`) is the sole session-token
+issuer/verifier once OTP verification succeeds. `AUTH_MODE=local` (dev
+default) signs its own HS256 tokens so the whole flow works with zero Auth0
+setup — enforced (by the env schema, not just convention) to never run in
+`NODE_ENV=production`.
 
 ## 9. Notification Flow
 
@@ -399,5 +405,13 @@ misconfigured" test for the credential-gated real-vendor stubs, and a
 `ProvidersModule` DI-resolution test proving the `*_PROVIDER` env switches
 correctly select between them (this state of the repo).
 
-**Next**: Part 5 — Auth Module (Auth0 + OTP), resolving Decision D1's
-Auth0-vs-OTPProvider approach for real.
+Part 5 — Auth Module: the full phone+OTP flow is real and verified
+end-to-end against a live Postgres — OTP request/verify, account +
+account_member auto-provisioning, JWT issuance/verification, a global
+secure-by-default auth guard, and refresh tokens. `AUTH_MODE=auth0`
+(the spec-mandated real path, using Resource-Owner-Password-Grant — see
+`docs/architecture/security.md`) is code-complete but untested without a
+live Auth0 tenant (this state of the repo).
+
+**Next**: Part 6 — Parents/Accounts Module (profile CRUD, strict
+self-scoping) — the first module built on top of the now-real auth guard.

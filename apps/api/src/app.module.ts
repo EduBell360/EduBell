@@ -10,6 +10,7 @@ import { ProvidersModule } from "./providers/providers.module";
 import { RequestContextInterceptor } from "./common/interceptors/request-context.interceptor";
 
 import { AuthModule } from "./auth/auth.module";
+import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
 import { ParentsModule } from "./parents/parents.module";
 import { ChildrenModule } from "./children/children.module";
 import { SchoolsModule } from "./schools/schools.module";
@@ -53,6 +54,12 @@ import { AnalyticsModule } from "./analytics/analytics.module";
     // Global rate limiting (spec §52). Real per-route overrides (e.g. tighter
     // limits on /auth/otp/*) are tuned in Part 30's hardening pass.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Secure by default: every route requires a valid session unless marked
+    // @Public() (spec §48/§51 — never expose an endpoint without deciding
+    // its auth requirement explicitly). AuthModule provides JwtAuthGuard's
+    // own dependencies (AuthTokenService, PrismaService via the global
+    // DatabaseModule).
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
 })
 export class AppModule {}

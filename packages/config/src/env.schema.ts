@@ -3,7 +3,7 @@ import { z } from "zod";
 /// Single source of truth for every environment variable the API/worker rely on.
 /// Mirrors .env.example — keep the two in sync. Validated once at process startup
 /// (see loadEnv()) so a misconfigured deployment fails fast instead of at first use.
-export const envSchema = z.object({
+const baseEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
   API_PORT: z.coerce.number().default(3000),
   API_BASE_URL: z.string().url().default("http://localhost:3000"),
@@ -19,6 +19,16 @@ export const envSchema = z.object({
   AUTH0_CLIENT_SECRET: z.string().optional(),
   AUTH0_M2M_CLIENT_ID: z.string().optional(),
   AUTH0_M2M_CLIENT_SECRET: z.string().optional(),
+  AUTH0_DB_CONNECTION: z.string().default("Username-Password-Authentication"),
+
+  // AUTH_MODE gates which AuthTokenService path issues/verifies session
+  // tokens (see Decision D1 / docs/architecture/security.md). "local" signs
+  // its own HS256 JWTs and must never run in production — same dev-only
+  // contract as OTP_PROVIDER=mock. "auth0" is the spec-mandated real path.
+  AUTH_MODE: z.enum(["local", "auth0"]).default("local"),
+  JWT_DEV_SECRET: z.string().default("edubell-dev-secret-change-me"),
+  JWT_ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().default(3600),
+  JWT_REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().default(2592000), // 30 days
 
   OTP_PROVIDER: z.enum(["mock", "http"]).default("mock"),
   OTP_HTTP_ENDPOINT: z.string().optional(),
@@ -76,4 +86,27 @@ export const envSchema = z.object({
   ADMIN_ALLOWED_EMAILS: z.string().optional(),
 });
 
-export type Env = z.infer<typeof envSchema>;
+/// Dev-only escape hatches (AUTH_MODE=local, OTP_PROVIDER=mock) must never
+/// reach production — this is the one place that's enforced regardless of
+/// whether a call site remembers its own NODE_ENV check (defense in depth
+/// alongside MockOTPProvider's/LocalTokenService's own guards).
+export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
+  if (env.NODE_ENV === "production") {
+    if (env.AUTH_MODE === "local") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AUTH_MODE"],
+        message: "AUTH_MODE=local must never be used in production. Set AUTH_MODE=auth0.",
+      });
+    }
+    if (env.OTP_PROVIDER === "mock") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OTP_PROVIDER"],
+        message: "OTP_PROVIDER=mock must never be used in production. Configure a real OTP vendor.",
+      });
+    }
+  }
+});
+
+export type Env = z.infer<typeof baseEnvSchema>;
