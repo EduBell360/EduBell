@@ -1,0 +1,120 @@
+import * as os from "node:os";
+import { Test } from "@nestjs/testing";
+import { AppConfigService } from "../config/app-config.service";
+import { fakeAppConfigService } from "../config/test-config.helper";
+import { ProvidersModule } from "./providers.module";
+
+import { STORAGE_PROVIDER } from "./storage/storage-provider.interface";
+import { LocalDiskStorageProvider } from "./storage/local-disk-storage.provider";
+import { CloudflareR2Provider } from "./storage/cloudflare-r2.provider";
+
+import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
+import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
+import { AzureServiceBusProvider } from "./queue/azure-service-bus.provider";
+
+import { OTP_PROVIDER } from "./otp/otp-provider.interface";
+import { MockOTPProvider } from "./otp/mock-otp.provider";
+import { ConfigurableHttpOTPProvider } from "./otp/configurable-http-otp.provider";
+
+import { WHATSAPP_PROVIDER } from "./whatsapp/whatsapp-provider.interface";
+import { ConsoleWhatsAppProvider } from "./whatsapp/console-whatsapp.provider";
+import { ConfigurableHttpWhatsAppProvider } from "./whatsapp/configurable-http-whatsapp.provider";
+
+import { PUSH_PROVIDER } from "./push/push-provider.interface";
+import { ConsolePushNotificationProvider } from "./push/console-push.provider";
+import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
+
+import { AI_PROVIDER } from "./ai/ai-provider.interface";
+import { NullAIProvider } from "./ai/null-ai.provider";
+import { ClaudeProvider } from "./ai/claude.provider";
+
+/// Proves the whole point of the provider-abstraction layer (spec §7):
+/// business code depends only on the interface token; which concrete class
+/// backs it is decided purely by the *_PROVIDER env switches, resolved once
+/// here rather than scattered across every consumer.
+describe("ProvidersModule", () => {
+  async function buildModule(envOverrides: Record<string, string>) {
+    const moduleRef = await Test.createTestingModule({
+      imports: [ProvidersModule],
+    })
+      .overrideProvider(AppConfigService)
+      .useValue(fakeAppConfigService(envOverrides as never))
+      .compile();
+    return moduleRef.init();
+  }
+
+  it("resolves every interface token to its dev/mock implementation by default", async () => {
+    const moduleRef = await buildModule({
+      STORAGE_PROVIDER: "local",
+      QUEUE_PROVIDER: "local",
+      OTP_PROVIDER: "mock",
+      WHATSAPP_PROVIDER: "console",
+      PUSH_PROVIDER: "console",
+      AI_PROVIDER: "null",
+    });
+
+    expect(moduleRef.get(STORAGE_PROVIDER)).toBeInstanceOf(LocalDiskStorageProvider);
+    expect(moduleRef.get(QUEUE_PROVIDER)).toBeInstanceOf(LocalInProcessQueueProvider);
+    expect(moduleRef.get(OTP_PROVIDER)).toBeInstanceOf(MockOTPProvider);
+    expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConsoleWhatsAppProvider);
+    expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(ConsolePushNotificationProvider);
+    expect(moduleRef.get(AI_PROVIDER)).toBeInstanceOf(NullAIProvider);
+
+    await moduleRef.close();
+  });
+
+  it("resolves every interface token to its real-vendor implementation once the env switch says so", async () => {
+    const moduleRef = await buildModule({
+      STORAGE_PROVIDER: "r2",
+      QUEUE_PROVIDER: "azure-service-bus",
+      OTP_PROVIDER: "http",
+      WHATSAPP_PROVIDER: "http",
+      PUSH_PROVIDER: "fcm-apns",
+      AI_PROVIDER: "claude",
+    });
+
+    expect(moduleRef.get(STORAGE_PROVIDER)).toBeInstanceOf(CloudflareR2Provider);
+    expect(moduleRef.get(QUEUE_PROVIDER)).toBeInstanceOf(AzureServiceBusProvider);
+    expect(moduleRef.get(OTP_PROVIDER)).toBeInstanceOf(ConfigurableHttpOTPProvider);
+    expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConfigurableHttpWhatsAppProvider);
+    expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(FcmApnsPushProvider);
+    expect(moduleRef.get(AI_PROVIDER)).toBeInstanceOf(ClaudeProvider);
+
+    await moduleRef.close();
+  });
+
+  it("smoke-tests each dev provider through the resolved token end-to-end", async () => {
+    const moduleRef = await buildModule({
+      STORAGE_PROVIDER: "local",
+      QUEUE_PROVIDER: "local",
+      OTP_PROVIDER: "mock",
+      WHATSAPP_PROVIDER: "console",
+      PUSH_PROVIDER: "console",
+      AI_PROVIDER: "null",
+      LOCAL_STORAGE_ROOT: os.tmpdir(),
+      NODE_ENV: "development",
+    });
+
+    // Each call below exercises the real dev implementation once, through
+    // the same DI token business code would inject — not the concrete class
+    // imported directly, closing the loop on "the abstraction actually works".
+    await expect(
+      moduleRef.get(STORAGE_PROVIDER).upload({ key: `smoke-${Date.now()}.txt`, body: Buffer.from("x"), contentType: "text/plain" }),
+    ).resolves.toBeDefined();
+    await expect(moduleRef.get(QUEUE_PROVIDER).enqueue("smoke.topic", { ok: true })).resolves.toBeUndefined();
+
+    const consoleSpy = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    await expect(moduleRef.get(OTP_PROVIDER).sendOTP("+919876543210", "000000")).resolves.toBeUndefined();
+    consoleSpy.mockRestore();
+
+    await expect(moduleRef.get(WHATSAPP_PROVIDER).sendMessage({ to: "+919876543210", text: "hi" })).resolves.toBeDefined();
+    await expect(
+      moduleRef.get(PUSH_PROVIDER).send({ deviceToken: "t", platform: "ios", title: "t", body: "b" }),
+    ).resolves.toMatchObject({ success: true });
+    await expect(moduleRef.get(AI_PROVIDER).classify({ promptVersion: "v1", input: {} })).resolves.toMatchObject({
+      model: "null",
+    });
+
+    await moduleRef.close();
+  });
+});
