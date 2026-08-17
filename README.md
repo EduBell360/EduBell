@@ -131,8 +131,7 @@ Part 29).
 
 ## 11. Database ER Diagram
 
-See `docs/database/erd.md` (placeholder — added once the full schema lands
-in Part 2).
+See `docs/database/erd.md` for the full Mermaid ER diagram (Part 2).
 
 ## 12. Data Flow Overview
 
@@ -200,8 +199,14 @@ scripts/             Local dev / seeding helper scripts
 
 ## 16. Database Architecture
 
-See `docs/database/database-schema.md` (placeholder, Part 34; schema built
-out in Part 2).
+Supabase PostgreSQL, schema managed via Prisma migrations
+(`packages/database/prisma/schema.prisma`). 15 tables covering accounts,
+children, schools, documents/processing jobs, events/change history, OTP
+challenges, notification preferences/jobs, consent records, and audit/config/
+analytics. Full reference: `docs/database/database-schema.md`; diagram:
+`docs/database/erd.md`. Every event's `childId` FK is `NOT NULL` and
+cascades from `children` — Business Rule 1 ("every event belongs to exactly
+one child") is enforced at the database level, not just in application code.
 
 ## 17. Storage Architecture
 
@@ -250,7 +255,7 @@ Prerequisites: Node ≥20, pnpm 9 (`npm install -g pnpm`), Docker, Python ≥3.1
 cp .env.example .env
 pnpm install
 docker compose up -d          # Postgres + ClamAV
-pnpm prisma:migrate           # once packages/database has a real schema (Part 2)
+pnpm prisma:migrate           # applies the full schema (see docs/database/)
 pnpm dev                      # runs every app's dev script via Turborepo
 ```
 
@@ -265,7 +270,7 @@ a Claude API key (needed once AI classification/extraction lands in Part 4/20).
 ```bash
 pnpm prisma:migrate     # apply migrations to your local dev DB
 pnpm prisma:studio      # browse data
-pnpm prisma:seed        # load reference data (e.g. school boards, once seeded — Part 2)
+pnpm prisma:seed        # loads reference data (a handful of illustrative schools/boards)
 ```
 
 ## 24. Running the Mobile App
@@ -373,6 +378,8 @@ admin/analytics → hardening → CI/CD → deployment → docs). The full roadm
 detailed Part 1 design, and flagged architectural decisions (D1–D9) live in
 the approved build plan.
 
-**Completed**: Part 1 — Monorepo & Infra Scaffold (this state of the repo).
+**Completed**: Part 1 — Monorepo & Infra Scaffold. Part 2 — Database Schema
+& Migrations (this state of the repo).
 
-**Next**: Part 2 — Database Schema & Migrations.
+**Next**: Part 3 — Shared Packages (fleshing out `shared-types`/`validation`/
+`config`/`logging`/`api-client`/`ui` beyond their Part 1 scaffolding).
