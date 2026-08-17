@@ -413,5 +413,16 @@ secure-by-default auth guard, and refresh tokens. `AUTH_MODE=auth0`
 `docs/architecture/security.md`) is code-complete but untested without a
 live Auth0 tenant (this state of the repo).
 
-**Next**: Part 6 — Parents/Accounts Module (profile CRUD, strict
-self-scoping) — the first module built on top of the now-real auth guard.
+Part 6 — Parents/Accounts Module: `GET /parents/me` and `PATCH /parents/me`
+are now real — the first module built on top of Part 5's auth guard. Both
+resolve the account exclusively from the server-verified token (never a
+client-supplied id, Business Rule 14); the update path only ever writes
+`displayName` (phone number/status/Auth0 identity are not client-settable),
+and a `ParentProfileDto` keeps `auth0UserId` and other internal fields off
+the wire (spec §51 — no raw entities in responses). Verified end-to-end
+against a live Postgres: OTP login → GET/PATCH `/parents/me` →
+unauthenticated request correctly rejected (401) → attempt to set a
+disallowed field correctly rejected (400, global whitelist validation)
+(this state of the repo).
+
+**Next**: Part 7 — Children Module (CRUD, ownership-enforced).
