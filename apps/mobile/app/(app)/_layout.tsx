@@ -1,9 +1,25 @@
-import { Stack } from "expo-router";
+import { useEffect } from "react";
+import { Stack, router } from "expo-router";
+import { useAuth } from "../../src/store/auth-context";
 
-/// Part 1: a plain stack so every screen is reachable/testable. Part 13
-/// likely upgrades this to a bottom-tab shell (Dashboard/Calendar/Upload/
-/// Settings) once the read-side dashboard screens exist for real.
+/// Guards the entire authenticated area — a signed-out parent hitting any
+/// (app) route directly (deep link, stale bookmark, cold start after
+/// logout) is bounced to login rather than seeing a 401 from every screen's
+/// first API call. Still a plain stack (Part 1's note about a bottom-tab
+/// shell stands — deferred past MVP scope for now).
 export default function AppLayout() {
+  const { status } = useAuth();
+
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      router.replace("/(auth)/login");
+    }
+  }, [status]);
+
+  if (status !== "authenticated") {
+    return null;
+  }
+
   return (
     <Stack screenOptions={{ headerShown: true }}>
       <Stack.Screen name="dashboard" options={{ title: "Home" }} />
