@@ -425,4 +425,31 @@ unauthenticated request correctly rejected (401) → attempt to set a
 disallowed field correctly rejected (400, global whitelist validation)
 (this state of the repo).
 
-**Next**: Part 7 — Children Module (CRUD, ownership-enforced).
+Part 7 — Children Module: full CRUD, strictly scoped to the caller's own
+`accountId` — a child belonging to another account is reported as 404, not
+403, so a probing request can't even confirm the id exists. `remove()` is a
+soft delete (`status=ARCHIVED` + `deletedAt`) rather than a hard delete,
+since Child→Event is a required cascading FK (Business Rule 1) and a hard
+delete would silently destroy that child's entire event history.
+
+Part 8 — Schools Module: deliberately minimal shared reference data (spec
+§14) — no search/verification/portal, not scoped to any account, and never
+drives business logic elsewhere. Seeded with 5 illustrative schools
+(`prisma/seed.ts`, already present from Part 2).
+
+Part 9 & 10 — Events + Event History Modules (shipped together — Business
+Rule 7 makes them inseparable in practice): the "Add Academic Event" manual
+path sets the full provenance quartet itself
+(`createdBy=PARENT, inputSource=MANUAL_ENTRY, origin=PARENT,
+processingMethod=MANUAL`) — never from client input (Business Rule 12) —
+and every create/update/delete calls `EventHistoryService.record()`,
+writing one append-only row per changed field (a title+location edit
+produces two history rows). Reassigning an event to a different child is
+tracked as a distinct `CHILD_REASSIGN` change and requires the new child to
+belong to the same account. Verified end-to-end against a live Postgres:
+academic-category gate rejects `SPORTS`, field-level history is queryable
+per event, soft-deleted events 404 on every read path (this state of the
+repo).
+
+**Next**: Part 11 — Mobile: Auth screens (Splash → Login → OTP wired to the
+real API).

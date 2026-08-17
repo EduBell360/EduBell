@@ -1,19 +1,31 @@
 import { randomUUID } from "node:crypto";
 
 /// Minimal in-memory stand-in for PrismaService, covering just the query
-/// shapes auth/otp-challenge.service.ts and auth/token/auth-token.service.ts
-/// actually use (create/findFirst/findUnique/update with {increment}).
+/// shapes real services actually use (create/find*/update with {increment}).
 /// Deliberately not a general Prisma mock — extend per-model as later parts'
 /// services need more of the real query surface, rather than building a full
 /// ORM-mocking framework up front.
 class FakeModel<T extends { id: string }> {
   private rows: T[] = [];
+  // Monotonic tie-breaker for timestamp fields — synchronous test code can
+  // create several rows within the same millisecond, which would otherwise
+  // make `orderBy: { someDate: "desc" }` non-deterministic (unlike a real
+  // Postgres timestamp column, whose precision plus WAL ordering makes this
+  // a non-issue in practice).
+  private seq = 0;
 
   async create({ data }: { data: Omit<T, "id" | "createdAt" | "updatedAt"> & Partial<T> }): Promise<T> {
+    const now = new Date(Date.now() + this.seq++);
     const row = {
       id: randomUUID(),
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: now,
+      updatedAt: now,
+      // Covers models whose "when did this happen" column isn't named
+      // createdAt/updatedAt (e.g. EventChangeHistory.changedAt) — real
+      // Prisma populates it via the schema's `@default(now())`, so callers
+      // never pass it explicitly either. Harmless no-op for models that
+      // don't have this field.
+      changedAt: now,
       ...data,
     } as unknown as T;
     this.rows.push(row);
@@ -27,33 +39,65 @@ class FakeModel<T extends { id: string }> {
     where?: Partial<Record<keyof T, unknown>> & Record<string, unknown>;
     orderBy?: Partial<Record<keyof T, "asc" | "desc">>;
   } = {}): Promise<T | null> {
-    let matches = this.rows.filter((row) => matchesWhere(row, where));
-    if (orderBy) {
-      const [field, direction] = Object.entries(orderBy)[0] as [keyof T, "asc" | "desc"];
-      matches = [...matches].sort((a, b) => {
-        const cmp = String(a[field]).localeCompare(String(b[field]));
-        return direction === "desc" ? -cmp : cmp;
-      });
-    }
-    return matches[0] ?? null;
+    const matches = this.sorted(this.rows.filter((row) => matchesWhere(row, where)), orderBy);
+    return matches[0] ? { ...matches[0] } : null;
   }
 
+  async findMany({
+    where,
+    orderBy,
+  }: {
+    where?: Partial<Record<keyof T, unknown>> & Record<string, unknown>;
+    orderBy?: Partial<Record<keyof T, "asc" | "desc">>;
+  } = {}): Promise<T[]> {
+    return this.sorted(this.rows.filter((row) => matchesWhere(row, where)), orderBy).map((row) => ({ ...row }));
+  }
+
+  /// Returns a shallow copy, never the live stored reference — mirroring
+  /// real Prisma (a query result is a fresh deserialized object, not a
+  /// handle into some mutable store). Without this, a caller that fetches a
+  /// row, then updates it via a separate `update()` call, would see its
+  /// "before" reference silently reflect the "after" state too, since both
+  /// would point at the same object — masking real before/after diff bugs.
   async findUnique({ where }: { where: Partial<Record<keyof T, unknown>> }): Promise<T | null> {
-    return this.rows.find((row) => matchesWhere(row, where)) ?? null;
+    const row = this.rows.find((row) => matchesWhere(row, where));
+    return row ? { ...row } : null;
+  }
+
+  async count({ where }: { where?: Partial<Record<keyof T, unknown>> } = {}): Promise<number> {
+    return this.rows.filter((row) => matchesWhere(row, where)).length;
   }
 
   async update({ where, data }: { where: Partial<Record<keyof T, unknown>>; data: Record<string, unknown> }): Promise<T> {
     const row = this.rows.find((r) => matchesWhere(r, where));
     if (!row) throw new Error("FakeModel.update: no matching row");
+    this.applyData(row, data);
+    return { ...row };
+  }
+
+  private applyData(row: T, data: Record<string, unknown>) {
     for (const [key, value] of Object.entries(data)) {
+      if (value === undefined) continue; // Prisma: undefined means "leave untouched"
       if (value && typeof value === "object" && "increment" in (value as Record<string, unknown>)) {
         (row as Record<string, unknown>)[key] = ((row as Record<string, unknown>)[key] as number) + (value as { increment: number }).increment;
       } else {
         (row as Record<string, unknown>)[key] = value;
       }
     }
-    row["updatedAt" as keyof T] = new Date() as T[keyof T];
-    return row;
+    if ("updatedAt" in (row as Record<string, unknown>)) {
+      row["updatedAt" as keyof T] = new Date(Date.now() + this.seq++) as T[keyof T];
+    }
+  }
+
+  private sorted(rows: T[], orderBy?: Partial<Record<keyof T, "asc" | "desc">>): T[] {
+    if (!orderBy) return rows;
+    const [field, direction] = Object.entries(orderBy)[0] as [keyof T, "asc" | "desc"];
+    return [...rows].sort((a, b) => {
+      const av = a[field];
+      const bv = b[field];
+      const cmp = av instanceof Date && bv instanceof Date ? av.getTime() - bv.getTime() : String(av).localeCompare(String(bv));
+      return direction === "desc" ? -cmp : cmp;
+    });
   }
 
   /// Test-only escape hatch to seed/inspect rows directly.
@@ -75,6 +119,11 @@ function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
       const actual = (row as Record<string, unknown>)[key] as number | string | Date;
       const bound = (expected as { gt: number | string | Date }).gt;
       return actual > bound;
+    }
+    if (expected && typeof expected === "object" && "in" in (expected as Record<string, unknown>)) {
+      const actual = (row as Record<string, unknown>)[key];
+      const list = (expected as { in: unknown[] }).in;
+      return list.includes(actual);
     }
     return (row as Record<string, unknown>)[key] === expected;
   });
@@ -108,8 +157,105 @@ export interface FakeAccountMember {
   createdAt: Date;
 }
 
+export interface FakeSchool {
+  id: string;
+  name: string;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  board: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeChild {
+  id: string;
+  accountId: string;
+  firstName: string;
+  lastName: string | null;
+  dateOfBirth: Date | null;
+  grade: string | null;
+  schoolId: string | null;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface FakeEvent {
+  id: string;
+  childId: string;
+  title: string;
+  eventType: string;
+  startDateTime: Date | null;
+  endDateTime: Date | null;
+  deadline: Date | null;
+  description: string | null;
+  location: string | null;
+  sourceDocumentId: string | null;
+  sourcePageNumber: number | null;
+  extractionConfidence: number | null;
+  confidenceOutcome: string | null;
+  confidenceReasons: unknown;
+  createdBy: string;
+  inputSource: string;
+  origin: string;
+  processingMethod: string;
+  updatedBy: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface FakeEventChangeHistory {
+  id: string;
+  eventId: string;
+  changedBy: string;
+  changeType: string;
+  fieldName: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  changedAt: Date;
+}
+
+export interface FakeDocument {
+  id: string;
+  accountId: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: bigint;
+  contentHash: string;
+  storageKeyQuarantine: string | null;
+  storageKeyProcessing: string | null;
+  storageKeyCanonical: string | null;
+  status: string;
+  rejectionReason: string | null;
+  pageCount: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface FakeDocumentProcessingJob {
+  id: string;
+  documentId: string;
+  stage: string;
+  attemptCount: number;
+  status: string;
+  errorMessage: string | null;
+  createdAt: Date;
+}
+
 export class FakePrismaService {
   otpChallenge = new FakeModel<FakeOtpChallenge>();
   account = new FakeModel<FakeAccount>();
   accountMember = new FakeModel<FakeAccountMember>();
+  school = new FakeModel<FakeSchool>();
+  child = new FakeModel<FakeChild>();
+  event = new FakeModel<FakeEvent>();
+  eventChangeHistory = new FakeModel<FakeEventChangeHistory>();
+  document = new FakeModel<FakeDocument>();
+  documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();
 }
