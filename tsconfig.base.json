@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "sourceMap": true,
+    "composite": false,
+    "baseUrl": "."
+    // NOTE: internal @edubell/* packages are resolved via normal node_modules
+    // (pnpm workspace symlinks) against each package's compiled `dist/`
+    // output — see each package's package.json main/types fields. This is
+    // deliberate: a tsconfig "paths" override pointing straight at package
+    // `src/` was tried first but breaks each package's own `rootDir`
+    // constraint the moment two sibling packages both get pulled into one
+    // compilation. Turborepo's `dependsOn: ["^build"]` (turbo.json)
+    // guarantees dependency dist/ exists before a dependent package builds.
+  }
+}

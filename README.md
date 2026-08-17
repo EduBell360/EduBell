@@ -1,2 +1,378 @@
-# EduBell
-Parent Academic Event Assistant-India
+# EduBell — Parent Academic Event Assistant (India)
+
+EduBell turns Indian parents' school and academic communications — circulars,
+PDFs, WhatsApp documents, screenshots — into organized, actionable events for
+their children. It is a **parent-focused** academic event manager, not a
+school management system or a generic family calendar.
+
+> **Status**: Part 1 of the build (monorepo & infra scaffold) is complete.
+> Most sections below are placeholders that get filled in as later parts of
+> the build land — see [Build Roadmap](#37-build-roadmap--current-status).
+> The authoritative implementation plan lives at
+> `~/.claude/plans/below-is-the-prompt-distributed-firefly.md` for this project.
+
+## Table of Contents
+
+1. [Product Overview](#1-product-overview)
+2. [Goals & Non-Goals](#2-goals--non-goals)
+3. [MVP Scope](#3-mvp-scope)
+4. [Out of Scope (Phase 2+)](#4-out-of-scope-phase-2)
+5. [Architecture Overview](#5-architecture-overview)
+6. [High-Level Architecture Diagram](#6-high-level-architecture-diagram)
+7. [Document Processing Architecture](#7-document-processing-architecture)
+8. [Auth Flow](#8-auth-flow)
+9. [Notification Flow](#9-notification-flow)
+10. [Analytics Flow](#10-analytics-flow)
+11. [Database ER Diagram](#11-database-er-diagram)
+12. [Data Flow Overview](#12-data-flow-overview)
+13. [Technology Stack](#13-technology-stack)
+14. [Technology Rationale](#14-technology-rationale)
+15. [Repository Structure](#15-repository-structure)
+16. [Database Architecture](#16-database-architecture)
+17. [Storage Architecture](#17-storage-architecture)
+18. [Queue Architecture](#18-queue-architecture)
+19. [AI Architecture](#19-ai-architecture)
+20. [OCR Architecture](#20-ocr-architecture)
+21. [Environment Variables Reference](#21-environment-variables-reference)
+22. [Local Development Setup](#22-local-development-setup)
+23. [Running Database Migrations](#23-running-database-migrations)
+24. [Running the Mobile App](#24-running-the-mobile-app)
+25. [Running the API](#25-running-the-api)
+26. [Running the Document Worker](#26-running-the-document-worker)
+27. [Running Tests](#27-running-tests)
+28. [CI/CD Pipeline](#28-cicd-pipeline)
+29. [Deployment Architecture](#29-deployment-architecture)
+30. [Observability & Logging](#30-observability--logging)
+31. [Data Retention Policy](#31-data-retention-policy)
+32. [Privacy & Consent](#32-privacy--consent)
+33. [Security Model](#33-security-model)
+34. [Cost Optimization Strategy](#34-cost-optimization-strategy)
+35. [Scalability Strategy](#35-scalability-strategy)
+36. [Phase 2 Roadmap & Known Limitations](#36-phase-2-roadmap--known-limitations)
+37. [Build Roadmap & Current Status](#37-build-roadmap--current-status)
+
+## 1. Product Overview
+
+Parents upload school communications; EduBell validates, quarantines, scans,
+OCRs, classifies, detects events, extracts structured fields, matches each
+event to exactly one child, scores confidence, and either auto-accepts the
+event or asks the parent to review it — always preserving a link back to the
+source document. Parents can also manually add/edit/delete academic events
+through a constrained "Add Academic Event" flow (not a generic calendar).
+Full detail: `docs/product/product-overview.md` (placeholder, Part 34).
+
+## 2. Goals & Non-Goals
+
+**Goal**: make Indian parents' academic planning easier by automatically
+turning school/academic communications into organized, actionable events.
+**Non-goals**: this is not a school management system, not a generic family
+calendar, and does not require a school type (CBSE/ICSE/State/International)
+for core functionality.
+
+## 3. MVP Scope
+
+See `docs/product/mvp-scope.md` (placeholder, Part 34) and the full roadmap
+in [§37](#37-build-roadmap--current-status).
+
+## 4. Out of Scope (Phase 2+)
+
+WhatsApp document forwarding/ingestion, email ingestion, Google/Apple/Outlook
+Calendar sync, multilingual UI, multi-parent/guardian accounts UI, school
+discovery/integrations, AI learning from corrections, personalized
+insights/recommendations, analytics warehouse, additional OCR/AI providers.
+Designed for (extension points exist) but deliberately not built in MVP.
+
+## 5. Architecture Overview
+
+See `docs/architecture/architecture-overview.md` (placeholder, Part 34).
+
+## 6. High-Level Architecture Diagram
+
+```mermaid
+flowchart TD
+    Mobile["React Native Mobile App (Expo)"] --> Auth0["Auth0 Authentication"]
+    Mobile --> API["NestJS API (/api/v1)"]
+    Auth0 --> API
+    API --> DB[("Supabase PostgreSQL")]
+    API --> Storage[("Cloudflare R2 — private documents")]
+    API --> Queue["Azure Service Bus"]
+    Queue --> Worker["Python Document-Processing Worker"]
+    Worker --> Storage
+    Worker --> OCR["OCR (PaddleOCR)"]
+    Worker --> AI["Claude API"]
+    Worker --> Queue
+    API --> Notif["Notification Engine"]
+    Notif --> Push["Push (FCM/APNs)"]
+    Notif --> WhatsApp["WhatsApp (weekly summary)"]
+    API --> Admin["Admin Web App"]
+```
+
+## 7. Document Processing Architecture
+
+See `docs/architecture/document-processing.md` (placeholder, Part 34; pipeline
+built out across Parts 15–24). Real diagram lands there once the pipeline is
+implemented.
+
+## 8. Auth Flow
+
+See `docs/architecture/security.md` and Decision D1 in the build plan
+(Auth0-issued sessions + a code-level, vendor-swappable `OTPProvider` for the
+challenge/response step). Diagram added once Part 5 lands.
+
+## 9. Notification Flow
+
+See `docs/architecture/notifications.md` (placeholder, Part 34; built out in
+Parts 25–27).
+
+## 10. Analytics Flow
+
+See `docs/architecture/analytics.md` (placeholder, Part 34; built out in
+Part 29).
+
+## 11. Database ER Diagram
+
+See `docs/database/erd.md` (placeholder — added once the full schema lands
+in Part 2).
+
+## 12. Data Flow Overview
+
+Upload → validate → quarantine → scan → normalize → OCR → classify → detect
+events → extract fields → child-match → confidence-score → auto-accept or
+human review → persisted Event, always traceable back to its source document
+and page. Manual entries skip the document pipeline entirely but still flow
+through the same deterministic academic-category gate and event model.
+
+## 13. Technology Stack
+
+| Layer | Choice |
+|---|---|
+| Mobile | React Native + TypeScript, Expo (managed) |
+| Backend | Node.js + NestJS + TypeScript |
+| Database | Supabase PostgreSQL |
+| Object storage | Cloudflare R2 (S3-compatible) |
+| Compute | Azure Container Apps (scale-to-zero) |
+| Document processing | Separate Python worker, Dockerized |
+| Queue | Azure Service Bus |
+| Auth | Auth0 (phone + OTP) |
+| AI | Claude, behind an `AIProvider` abstraction |
+| OCR | PaddleOCR (open-source, self-hosted), vision-LLM fallback |
+| Notifications | FCM/APNs + WhatsApp, both behind provider abstractions |
+| Malware scan | ClamAV (self-hosted) |
+| Monorepo tooling | pnpm workspaces + Turborepo |
+| ORM | Prisma |
+| Mobile navigation | Expo Router |
+| IaC | Bicep |
+
+## 14. Technology Rationale
+
+See the "Key Architectural Decisions" section of the build plan
+(`~/.claude/plans/below-is-the-prompt-distributed-firefly.md`, Decisions
+D1–D9) for the reasoning behind each non-spec-mandated choice (ORM, malware
+scanner, worker/DB boundary, monorepo tooling, mobile navigation, OTP
+storage, IaC, admin delivery). Expanded into this doc in Part 34.
+
+## 15. Repository Structure
+
+```text
+apps/
+  mobile/            React Native (Expo) app — 16 MVP screens
+  api/               NestJS API — 11 feature modules + provider abstraction layer
+  document-worker/   Python OCR/AI processing worker (Dockerized)
+  admin/             Vite + React admin dashboard (aggregate metrics only)
+
+packages/
+  shared-types/      Cross-app TypeScript enums/models
+  validation/        Shared class-validator rules (e.g. academic-category gate)
+  config/            Typed, validated environment schema
+  logging/           Structured logging with mandatory redaction rules
+  api-client/        Typed fetch wrapper used by mobile (and admin)
+  ui/                Minimal shared design tokens/components
+  database/          Prisma schema, migrations, seed script
+
+infrastructure/
+  azure/ database/ storage/ queues/   IaC and infra-as-config (Part 33)
+
+docs/
+  architecture/ database/ api/ ai/ security/ product/   Deep-dive docs
+
+scripts/             Local dev / seeding helper scripts
+```
+
+## 16. Database Architecture
+
+See `docs/database/database-schema.md` (placeholder, Part 34; schema built
+out in Part 2).
+
+## 17. Storage Architecture
+
+`StorageProvider` interface (`apps/api/src/providers/storage/`) with
+`LocalDiskStorageProvider` (dev) and `CloudflareR2Provider` (staging/prod).
+Logical prefixes: `quarantine/`, `processing/`, `canonical/`. All documents
+are private; access only via short-lived signed URLs.
+
+## 18. Queue Architecture
+
+`QueueProvider` interface (`apps/api/src/providers/queue/`) with
+`LocalInProcessQueueProvider` (dev) and `AzureServiceBusProvider`
+(staging/prod). Three-hop pipeline: `document.scan.requested` →
+`document.scan.completed` → `document.process.requested` →
+`document.process.completed` (see Decision D4 — the worker never touches
+Postgres directly).
+
+## 19. AI Architecture
+
+`AIProvider` interfaces on both the Node side (narrow, ambiguous-case
+classification) and the Python worker side (the heavy OCR-text →
+structured-candidate pipeline), both backed by `ClaudeProvider`. AI produces
+schema-validated candidates only — it never determines final database state
+(spec §27, Business Rule 5). Full detail in `docs/architecture/ai-architecture.md`
+(placeholder, Part 34; built out in Parts 4, 20–21).
+
+## 20. OCR Architecture
+
+`OCRProvider` interface, Python-worker-side only, with `PaddleOCRProvider`
+(real, self-hosted, open-source) and `FixtureOCRProvider` (tests/CI). OCR-first;
+vision-LLM fallback only for low-confidence documents. Built out in Part 19.
+
+## 21. Environment Variables Reference
+
+See `.env.example` at the repo root — every variable is grouped by provider
+with inline comments. Validated at startup via `packages/config`
+(`packages/config/src/env.schema.ts`); a misconfigured deployment fails fast
+with a readable error rather than failing deep inside a provider.
+
+## 22. Local Development Setup
+
+Prerequisites: Node ≥20, pnpm 9 (`npm install -g pnpm`), Docker, Python ≥3.11
+(for running the worker outside Docker).
+
+```bash
+cp .env.example .env
+pnpm install
+docker compose up -d          # Postgres + ClamAV
+pnpm prisma:migrate           # once packages/database has a real schema (Part 2)
+pnpm dev                      # runs every app's dev script via Turborepo
+```
+
+Everything defaults to dev-safe local/mock providers (`OTP_PROVIDER=mock`,
+`STORAGE_PROVIDER=local`, `QUEUE_PROVIDER=local`, `WHATSAPP_PROVIDER=console`,
+`PUSH_PROVIDER=console`) so the whole stack runs with **no vendor accounts**
+except an Auth0 tenant (needed for real session tokens, see Decision D1) and
+a Claude API key (needed once AI classification/extraction lands in Part 4/20).
+
+## 23. Running Database Migrations
+
+```bash
+pnpm prisma:migrate     # apply migrations to your local dev DB
+pnpm prisma:studio      # browse data
+pnpm prisma:seed        # load reference data (e.g. school boards, once seeded — Part 2)
+```
+
+## 24. Running the Mobile App
+
+```bash
+pnpm --filter @edubell/mobile start
+```
+
+Then press `i`/`a`/`w` for iOS Simulator / Android Emulator / web, or scan
+the QR code with Expo Go. All 16 MVP screens are reachable via navigation
+even before their real logic lands (each currently renders a placeholder
+noting which build part wires it up).
+
+## 25. Running the API
+
+```bash
+pnpm --filter @edubell/api start:dev
+```
+
+API listens on `http://localhost:3000/api/v1`; Swagger UI at
+`http://localhost:3000/api/docs`.
+
+## 26. Running the Document Worker
+
+```bash
+# Directly (requires Python ≥3.11 and `pip install -e .` from apps/document-worker):
+python -m src.main
+
+# Or via Docker (recommended — bakes in PaddleOCR model + all deps):
+docker build -t edubell-document-worker apps/document-worker
+docker run --env-file .env edubell-document-worker
+```
+
+## 27. Running Tests
+
+```bash
+pnpm test                                  # all TS unit tests via Turborepo
+pnpm --filter @edubell/api test            # API unit tests only
+cd apps/document-worker && pytest          # worker unit tests
+```
+
+End-to-end tests covering the 19 critical flows (spec §61) land in Part 31.
+
+## 28. CI/CD Pipeline
+
+See `docs/architecture/deployment.md` (placeholder, Part 34; pipelines built
+in Part 32 — GitHub Actions PR checks + merge/deploy workflows).
+
+## 29. Deployment Architecture
+
+See `docs/architecture/deployment.md` (placeholder, Part 34; infra built in
+Part 33 — Azure Container Apps + Bicep).
+
+## 30. Observability & Logging
+
+Structured logging via `@edubell/logging` (Pino-based), with mandatory
+redaction of OTPs, tokens, API keys, passwords, full phone numbers, and
+document contents at the transport level (spec §52) — see
+`packages/logging/src/redaction.ts`. Correlation IDs (request/document/job/
+event) are attached via `RequestContextInterceptor` and logger child
+contexts (spec §53). Metrics/tracing built out in Part 30.
+
+## 31. Data Retention Policy
+
+See `docs/architecture/document-processing.md` (placeholder, Part 34).
+Design intent (spec §35): temporary/original uploads and processing copies
+are deleted after successful processing; a canonical compressed copy is
+retained per a configurable policy; events are retained independently of
+their source document.
+
+## 32. Privacy & Consent
+
+See `docs/architecture/security.md` (placeholder, Part 34; built out in
+Part 28 — consent records, account/data deletion, PII/analytics separation).
+
+## 33. Security Model
+
+See `docs/security/security-model.md` (placeholder, Part 34; hardened in
+Part 30).
+
+## 34. Cost Optimization Strategy
+
+Scale-to-zero compute (Azure Container Apps), asynchronous document
+processing, OCR-first (AI only when needed), self-hosted OCR/malware
+scanning (no per-call vendor cost), compressed canonical documents,
+configurable retention/quotas, and a provider-abstraction layer that avoids
+lock-in to any single paid vendor before the product needs it.
+
+## 35. Scalability Strategy
+
+MVP intentionally runs as 1 NestJS service + 1 Python worker + 1 Postgres +
+1 object store + 1 queue (spec §66). Additional OCR workers, processing
+queues, caching, or a dedicated analytics warehouse are explicit Phase 2+
+extension points, not built prematurely.
+
+## 36. Phase 2 Roadmap & Known Limitations
+
+See `docs/product/roadmap-phase2.md` (placeholder, Part 34/35).
+
+## 37. Build Roadmap & Current Status
+
+This project is being built incrementally per an explicit 35-part roadmap
+(schema → core CRUD → document pipeline → AI/OCR → notifications →
+admin/analytics → hardening → CI/CD → deployment → docs). The full roadmap,
+detailed Part 1 design, and flagged architectural decisions (D1–D9) live in
+the approved build plan.
+
+**Completed**: Part 1 — Monorepo & Infra Scaffold (this state of the repo).
+
+**Next**: Part 2 — Database Schema & Migrations.

@@ -1,0 +1,97 @@
+import { Module } from "@nestjs/common";
+import { AppConfigModule } from "../config/app-config.module";
+import { AppConfigService } from "../config/app-config.service";
+
+import { STORAGE_PROVIDER } from "./storage/storage-provider.interface";
+import { LocalDiskStorageProvider } from "./storage/local-disk-storage.provider";
+import { CloudflareR2Provider } from "./storage/cloudflare-r2.provider";
+
+import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
+import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
+import { AzureServiceBusProvider } from "./queue/azure-service-bus.provider";
+
+import { OTP_PROVIDER } from "./otp/otp-provider.interface";
+import { MockOTPProvider } from "./otp/mock-otp.provider";
+import { ConfigurableHttpOTPProvider } from "./otp/configurable-http-otp.provider";
+
+import { WHATSAPP_PROVIDER } from "./whatsapp/whatsapp-provider.interface";
+import { ConsoleWhatsAppProvider } from "./whatsapp/console-whatsapp.provider";
+import { ConfigurableHttpWhatsAppProvider } from "./whatsapp/configurable-http-whatsapp.provider";
+
+import { PUSH_PROVIDER } from "./push/push-provider.interface";
+import { ConsolePushNotificationProvider } from "./push/console-push.provider";
+import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
+
+import { AI_PROVIDER } from "./ai/ai-provider.interface";
+import { NullAIProvider } from "./ai/null-ai.provider";
+import { ClaudeProvider } from "./ai/claude.provider";
+
+/// Single place where every *_PROVIDER env switch resolves to a concrete class.
+/// Feature modules inject the interface tokens (STORAGE_PROVIDER, etc.) and
+/// never know or care which concrete provider is behind them (spec §7).
+@Module({
+  imports: [AppConfigModule],
+  providers: [
+    LocalDiskStorageProvider,
+    CloudflareR2Provider,
+    {
+      provide: STORAGE_PROVIDER,
+      useFactory: (config: AppConfigService, local: LocalDiskStorageProvider, r2: CloudflareR2Provider) =>
+        config.get("STORAGE_PROVIDER") === "r2" ? r2 : local,
+      inject: [AppConfigService, LocalDiskStorageProvider, CloudflareR2Provider],
+    },
+
+    LocalInProcessQueueProvider,
+    AzureServiceBusProvider,
+    {
+      provide: QUEUE_PROVIDER,
+      useFactory: (config: AppConfigService, local: LocalInProcessQueueProvider, azure: AzureServiceBusProvider) =>
+        config.get("QUEUE_PROVIDER") === "azure-service-bus" ? azure : local,
+      inject: [AppConfigService, LocalInProcessQueueProvider, AzureServiceBusProvider],
+    },
+
+    MockOTPProvider,
+    ConfigurableHttpOTPProvider,
+    {
+      provide: OTP_PROVIDER,
+      useFactory: (config: AppConfigService, mock: MockOTPProvider, http: ConfigurableHttpOTPProvider) =>
+        config.get("OTP_PROVIDER") === "http" ? http : mock,
+      inject: [AppConfigService, MockOTPProvider, ConfigurableHttpOTPProvider],
+    },
+
+    ConsoleWhatsAppProvider,
+    ConfigurableHttpWhatsAppProvider,
+    {
+      provide: WHATSAPP_PROVIDER,
+      useFactory: (
+        config: AppConfigService,
+        dev: ConsoleWhatsAppProvider,
+        http: ConfigurableHttpWhatsAppProvider,
+      ) => (config.get("WHATSAPP_PROVIDER") === "http" ? http : dev),
+      inject: [AppConfigService, ConsoleWhatsAppProvider, ConfigurableHttpWhatsAppProvider],
+    },
+
+    ConsolePushNotificationProvider,
+    FcmApnsPushProvider,
+    {
+      provide: PUSH_PROVIDER,
+      useFactory: (
+        config: AppConfigService,
+        dev: ConsolePushNotificationProvider,
+        fcmApns: FcmApnsPushProvider,
+      ) => (config.get("PUSH_PROVIDER") === "fcm-apns" ? fcmApns : dev),
+      inject: [AppConfigService, ConsolePushNotificationProvider, FcmApnsPushProvider],
+    },
+
+    NullAIProvider,
+    ClaudeProvider,
+    {
+      provide: AI_PROVIDER,
+      useFactory: (config: AppConfigService, nullProvider: NullAIProvider, claude: ClaudeProvider) =>
+        config.get("AI_PROVIDER") === "null" ? nullProvider : claude,
+      inject: [AppConfigService, NullAIProvider, ClaudeProvider],
+    },
+  ],
+  exports: [STORAGE_PROVIDER, QUEUE_PROVIDER, OTP_PROVIDER, WHATSAPP_PROVIDER, PUSH_PROVIDER, AI_PROVIDER],
+})
+export class ProvidersModule {}

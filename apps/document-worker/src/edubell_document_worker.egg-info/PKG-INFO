@@ -1,0 +1,23 @@
+Metadata-Version: 2.4
+Name: edubell-document-worker
+Version: 0.1.0
+Summary: EduBell document-processing worker: OCR, AI classification/extraction, malware scan, normalization.
+Requires-Python: >=3.11
+Requires-Dist: pillow>=10.4.0
+Requires-Dist: pypdf>=5.0.1
+Requires-Dist: clamd>=1.0.2
+Requires-Dist: pyheif>=0.7.1; sys_platform != "win32"
+Provides-Extra: ocr
+Requires-Dist: paddleocr>=2.9.0; extra == "ocr"
+Requires-Dist: paddlepaddle>=2.6.2; extra == "ocr"
+Provides-Extra: ai
+Requires-Dist: anthropic>=0.36.0; extra == "ai"
+Provides-Extra: azure
+Requires-Dist: azure-servicebus>=7.12.2; extra == "azure"
+Provides-Extra: storage
+Requires-Dist: boto3>=1.35.0; extra == "storage"
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.3; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.24.0; extra == "dev"
+Requires-Dist: black>=24.10.0; extra == "dev"
+Requires-Dist: ruff>=0.6.9; extra == "dev"
