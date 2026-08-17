@@ -1,0 +1,25 @@
+pillow>=10.4.0
+pypdf>=5.0.1
+clamd>=1.0.2
+
+[:sys_platform != "win32"]
+pyheif>=0.7.1
+
+[ai]
+anthropic>=0.36.0
+
+[azure]
+azure-servicebus>=7.12.2
+
+[dev]
+pytest>=8.3.3
+pytest-asyncio>=0.24.0
+black>=24.10.0
+ruff>=0.6.9
+
+[ocr]
+paddleocr>=2.9.0
+paddlepaddle>=2.6.2
+
+[storage]
+boto3>=1.35.0

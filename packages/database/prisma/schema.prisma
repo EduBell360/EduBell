@@ -1,0 +1,24 @@
+// EduBell — Prisma schema
+// Part 1 (this file): scaffold only, enough for `prisma generate`/`migrate dev` to run.
+// Part 2 fleshes out the full domain model (accounts, children, events, documents,
+// notification_preferences, consent_records, audit_logs, etc.) per docs/database/database-schema.md.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Placeholder model so the initial migration has something to create.
+/// Superseded by the full schema in Part 2 — do not build business logic against this.
+model SystemConfig {
+  key       String   @id
+  value     Json
+  updatedBy String?  @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  @@map("system_config")
+}
