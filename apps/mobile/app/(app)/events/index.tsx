@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { Button, colors, spacing, typography } from "@edubell/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { colors, radius, shadow, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
-import { eventTypeLabel } from "../../../src/utils/event-type-labels";
-import { formatForDisplay } from "../../../src/utils/datetime";
+import { EventCard } from "../../../src/components/EventCard";
+import { ScreenHeader } from "../../../src/components/ScreenHeader";
 
 /// Event List (spec §39, screen 6) — every academic event across every
 /// child, newest-created first (matches GET /events' server-side ordering).
@@ -23,40 +24,41 @@ export default function EventsListScreen() {
     }, []),
   );
 
-  if (loading) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.container}>
-      <FlatList
-        data={events}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
-        ListEmptyComponent={<Text style={styles.empty}>No events yet.</Text>}
-        renderItem={({ item }) => (
-          <Pressable style={styles.card} onPress={() => router.push(`/(app)/events/${item.id}`)}>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.meta}>
-              {eventTypeLabel(item.eventType)}
-              {item.startDateTime ? ` · ${formatForDisplay(item.startDateTime)}` : ""}
-            </Text>
-          </Pressable>
-        )}
-      />
-      <View style={styles.addButtonRow}>
-        <Button label="+ Add Academic Event" onPress={() => router.push("/(app)/events/add")} />
-      </View>
+    <View style={styles.screen}>
+      <ScreenHeader title="All Events" mode="menu" />
+      {loading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : (
+        <FlatList
+          data={events}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="list-outline" size={32} color={colors.textMuted} />
+              <Text style={styles.emptyText}>No events yet.</Text>
+            </View>
+          }
+          renderItem={({ item }) => <EventCard event={item} onPress={() => router.push(`/(app)/events/${item.id}`)} />}
+        />
+      )}
+      <Pressable
+        style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
+        accessibilityRole="button"
+        accessibilityLabel="Add Academic Event"
+        onPress={() => router.push("/(app)/events/add")}
+      >
+        <Ionicons name="add" size={28} color={colors.primaryText} />
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: colors.background,
   },
@@ -64,33 +66,33 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.background,
   },
   list: {
     padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 8,
-    padding: spacing.md,
-  },
-  title: {
-    ...typography.heading,
-    color: colors.text,
-  },
-  meta: {
-    ...typography.caption,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
+    paddingBottom: spacing.xxl + 56,
   },
   empty: {
+    alignItems: "center",
+    paddingVertical: spacing.xl,
+    gap: spacing.sm,
+  },
+  emptyText: {
     ...typography.body,
     color: colors.textMuted,
-    textAlign: "center",
-    marginTop: spacing.xl,
   },
-  addButtonRow: {
-    padding: spacing.lg,
+  fab: {
+    position: "absolute",
+    right: spacing.lg,
+    bottom: spacing.lg,
+    width: 56,
+    height: 56,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadow.raised,
+  },
+  fabPressed: {
+    opacity: 0.9,
   },
 });

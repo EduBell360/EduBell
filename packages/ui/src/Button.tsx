@@ -1,19 +1,25 @@
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import { colors, spacing, typography } from "./theme";
+import { colors, radius, shadow, spacing, typography } from "./theme";
 
 export interface ButtonProps {
   label: string;
   onPress: () => void;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "danger" | "ghost";
   disabled?: boolean;
   loading?: boolean;
 }
 
-/// Minimal shared primitive — expand only as real screens (starting with
-/// Part 11's Login/OTP forms) need more variants. Not a full design system.
+const SPINNER_COLOR: Record<NonNullable<ButtonProps["variant"]>, string> = {
+  primary: colors.primaryText,
+  secondary: colors.primary,
+  danger: colors.danger,
+  ghost: colors.primary,
+};
+
+/// Shared action primitive — expand variants only as real screens need
+/// them. Not a full design system.
 export function Button({ label, onPress, variant = "primary", disabled = false, loading = false }: ButtonProps) {
-  const isPrimary = variant === "primary";
   return (
     <Pressable
       accessibilityRole="button"
@@ -22,36 +28,49 @@ export function Button({ label, onPress, variant = "primary", disabled = false, 
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.base,
-        isPrimary ? styles.primary : styles.secondary,
+        styles[variant],
         (disabled || loading) && styles.disabled,
         pressed && !disabled && !loading && styles.pressed,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={isPrimary ? colors.primaryText : colors.primary} />
+        <ActivityIndicator color={SPINNER_COLOR[variant]} />
       ) : (
-        <Text style={[styles.label, isPrimary ? styles.primaryLabel : styles.secondaryLabel]}>{label}</Text>
+        <Text style={[styles.label, styles[labelStyleKey(variant)]]}>{label}</Text>
       )}
     </Pressable>
   );
 }
 
+function labelStyleKey(variant: NonNullable<ButtonProps["variant"]>): "primaryLabel" | "secondaryLabel" | "dangerLabel" | "ghostLabel" {
+  return `${variant}Label` as const;
+}
+
 const styles = StyleSheet.create({
   base: {
-    borderRadius: 8,
-    paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md - 2,
     paddingHorizontal: spacing.lg,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 48,
+    minHeight: 50,
   },
   primary: {
     backgroundColor: colors.primary,
+    ...shadow.card,
   },
   secondary: {
-    backgroundColor: "transparent",
-    borderWidth: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
     borderColor: colors.border,
+  },
+  danger: {
+    backgroundColor: colors.dangerLight,
+  },
+  ghost: {
+    backgroundColor: "transparent",
+    minHeight: 40,
+    paddingVertical: spacing.xs,
   },
   disabled: {
     opacity: 0.5,
@@ -60,13 +79,18 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   label: {
-    ...typography.body,
-    fontWeight: "600",
+    ...typography.bodyBold,
   },
   primaryLabel: {
     color: colors.primaryText,
   },
   secondaryLabel: {
     color: colors.text,
+  },
+  dangerLabel: {
+    color: colors.danger,
+  },
+  ghostLabel: {
+    color: colors.primary,
   },
 });
