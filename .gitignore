@@ -38,8 +38,10 @@ apps/document-worker/**/__pycache__/
 packages/database/prisma/dev.db
 *.sqlite
 
-# Local dev storage (LocalDiskStorageProvider)
-storage/local/**
+# Local dev storage (LocalDiskStorageProvider) — resolved relative to
+# process.cwd() at runtime, which is apps/api (not the repo root) when
+# started via `pnpm --filter api ...`, so this must match at any depth.
+**/storage/local/**
 !storage/local/.gitkeep
 
 # Test / coverage
