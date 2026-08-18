@@ -537,5 +537,98 @@ started with `QUEUE_PROVIDER=local-fs` pointed at the same absolute
 and API's logs both showing the completed round trip for that exact document id
 (this state of the repo).
 
-**Next**: Part 18 — Malware Scan & Normalization (real ClamAV scan,
-HEIC/image normalization, quarantine → processing move).
+Part 18 — Malware Scan & Normalization: `scan_requested_handler` now downloads
+the quarantined bytes, scans them with a real ClamAV daemon over the INSTREAM
+protocol (`pipeline/malware_scan.py`), and — if clean — either normalizes an
+image (HEIC/HEIF → JPEG, dimension cap, JPEG-quality recompression via
+Pillow, `pipeline/normalize.py`) or passes a PDF through unchanged after
+re-validating its page count (spec §22: "do not blindly recompress if it
+damages readability"), uploading the result to a `processing/` storage key.
+`DocumentScanCompletionListener` (a stub since Part 17) now does real work:
+`QUARANTINED`/`SCANNING` → `READY_FOR_PROCESSING` → `PROCESSING` (clean, and
+enqueues `DOCUMENT_PROCESS_REQUESTED`) or → `REJECTED`/`FAILED`, guarded by a
+document-status check so a redelivered scan-completion message is a no-op
+instead of double-applying. Verified live against the real `docker-compose`
+ClamAV container: a clean PDF reaches `READY_FOR_PROCESSING`/`PROCESSING`,
+and the standard EICAR antivirus test string is genuinely flagged as
+infected (`tests/test_malware_scan.py`, skips gracefully if no ClamAV is
+reachable) — HEIC conversion is code-complete but unverified in this sandbox
+(no system `libheif` to build `pyheif` against; the Docker image installs it)
+(this state of the repo).
+
+Part 19 — OCR Integration (PaddleOCR): `PaddleOCRProvider` branches on mime
+type — a PDF's *embedded* text layer is read directly via `pypdf` (no
+rasterization dependency in this worker), yielding confidence 1.0 per page
+with real text and 0.0 for a scanned page with none (correctly routing to
+the vision fallback below); an image goes through real PaddleOCR inference.
+`pipeline/extract.py` branches HIGH/LOW on `OCR_CONFIDENCE_THRESHOLD`
+(spec §25 draws this branch but gives no number — 0.6 is this repo's own
+default) and logs which path was taken. Verified via a real, dependency-free
+test of the PDF branch (`test_paddle_ocr_provider_pdf.py`, hand-built valid
+PDF bytes) and the branch-selection logic (`test_extract.py`) — the
+PaddleOCR-inference branch itself is credential/dependency-gated like
+`ClaudeProvider`/`CloudflareR2Provider` (paddleocr/paddlepaddle are heavy
+optional deps, not installed in this sandbox) (this state of the repo).
+
+Part 20 — AI Classification & Extraction: `ClaudeProvider` now makes a real,
+forced-tool-use call (`tool_choice` pinned to `record_candidate_events`) so
+the JSON schema is enforced at generation time rather than parsed from
+prose (spec §57), reading a versioned system prompt from the new
+`providers/ai/prompts.py` (`PROMPT_VERSION`, distinct from the existing
+`AI_PROMPT_SCHEMA_VERSION`). On the vision-fallback path the *original*
+document bytes (PDF or image) go to Claude directly — no local rasterization
+needed, since Claude reads PDFs natively. Every response is re-validated
+defensively (`providers/ai/schema.py`'s `validate_candidates`) so one
+malformed candidate is dropped rather than losing the whole document's
+results. A new `FixtureAIProvider` (mirrors `FixtureOCRProvider`) returns one
+canned candidate event, letting a local run or CI exercise the full
+extraction → business-rules → Event-creation path without a live Claude key.
+Verified via unit tests (`test_ai_schema.py`) and, combined with Part 21/22
+below, a genuine live run using `OCR_PROVIDER=fixture`/`AI_PROVIDER=fixture`
+(this state of the repo).
+
+Part 21 — Business Rules Engine & Confidence Scoring: new `BusinessRulesModule`
+(`document-process-completion.listener.ts` → `BusinessRulesService`) is the
+only place a worker-produced candidate becomes an `Event` row (Business Rule
+5: AI is never the final authority). Child-matching (`child-matcher.ts`)
+follows spec §31's priority order as far as the schema/stateless API allows —
+explicit name mention, then an unambiguous grade mention, then "the
+account's only child" as the practical stand-in for "parent's current child
+context" — and never guesses across multiple children with no resolving
+signal (§31: "Do NOT guess. Ask parent to select the child."), instead
+skipping that candidate rather than assigning it wrong. Confidence scoring
+(`confidence-scoring.ts`) combines OCR confidence, the AI's own per-event
+confidence, child-match confidence, field completeness, and date validity
+into one score (spec §32 names the three outcomes and says "combine multiple
+signals" but gives no formula — an unweighted mean and two configurable cut
+points, `CONFIDENCE_AUTO_ACCEPT_MIN`/`CONFIDENCE_REVIEW_MIN`, are this repo's
+own defaults) routing to `AUTO_ACCEPT` (create, done), `REVIEW_REQUIRED`
+(create, flagged), or `FAILED` (don't create at all). Events get the full
+provenance quartet (`SYSTEM`/`DOCUMENT_UPLOAD`/`UNKNOWN`/`HYBRID` — HYBRID
+because a deterministic rules layer independently gates every AI candidate)
+and one `EventChangeHistory` `CREATE` row each. A real bug was caught by live
+verification (not by inspection): a candidate with a start time but no end
+time was defaulting `endDateTime` to that date's midnight, landing *before*
+the same-day `startDateTime` — fixed to leave `endDateTime` null instead,
+with a regression test.
+
+Part 22 — Duplicate Detection & Idempotency: three layers, each already
+partly present from earlier parts. (1) Document-level: `Document`'s
+`@@unique([accountId, contentHash])` (Part 15) already makes a byte-identical
+re-upload a no-op instead of re-entering the pipeline. (2) Job-level: a
+`DocumentProcessingJob(documentId, stage="BUSINESS_RULES", status="COMPLETED")`
+row is the actual idempotency key (spec §54) — checked first, before even
+fetching the Document, so a redelivered `DOCUMENT_PROCESS_COMPLETED` message
+is a pure no-op. (3) Event-level (defense in depth): before creating an
+event, `BusinessRulesService` checks for an existing `Event` with the same
+`sourceDocumentId`/`childId`/`title`. `DocumentScanCompletionListener` has
+its own equivalent guard via `Document.status` (skips once the document has
+already moved past the scan stage). Verified via unit tests covering a
+redelivered completion message (creates zero additional events, one
+`DocumentProcessingJob` row) and, live, a genuine end-to-end run: uploaded
+PDF → real ClamAV scan → normalize passthrough → fixture OCR → fixture AI →
+business rules → an `Event` actually created and visible via `GET /events`,
+`Document.status` reaching `COMPLETED` (this state of the repo).
+
+**Next**: Part 23 — Mobile: Review Extracted Events screen ("Here's what we
+found" human-review UX for `REVIEW_REQUIRED` documents).
