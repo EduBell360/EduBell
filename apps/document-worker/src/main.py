@@ -1,11 +1,13 @@
 """Entrypoint: starts the queue consumer loop and registers handlers.
 
-Part 1 scope: prove the worker boots standalone and is ready to receive
-messages on both topics. Part 17 wires a real (still no-op-scan) round trip
-for the scan topic — see handlers/scan_requested_handler.py. Real OCR/AI
-logic lands in Parts 19-20 — this file deliberately does NOT construct the
-OCR/AI providers eagerly (they require vendor credentials that may not exist
-yet; see get_ocr_provider / get_ai_provider in providers/*/factory.py).
+Part 17 wired a real round trip for the scan topic. Part 18 made the scan
+itself real (ClamAV + normalization). Part 19/20 make the process topic real
+(OCR -> AI extraction). OCR/AI providers ARE now constructed eagerly here
+(unlike earlier parts) because both scan_requested_handler and
+process_requested_handler need a live storage client, and process_requested_handler
+needs the OCR/AI providers too — constructing them lazily per-message would
+be wasteful (e.g. PaddleOCR's model load) and each provider already defers
+its own heavy import/model-load internally until first use.
 """
 
 from __future__ import annotations
@@ -17,8 +19,11 @@ from types import FrameType
 
 from .config import load_config
 from .handlers import process_requested_handler, scan_requested_handler
+from .providers.ai.factory import get_ai_provider
+from .providers.ocr.factory import get_ocr_provider
 from .queue_client.base import DOCUMENT_PROCESS_REQUESTED, DOCUMENT_SCAN_REQUESTED
 from .queue_client.factory import get_queue_client
+from .storage_client.factory import get_storage_client
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,14 +43,21 @@ def main() -> None:
     )
 
     queue_client = get_queue_client(config)
-    # scan_requested_handler needs to publish DOCUMENT_SCAN_COMPLETED back
-    # onto this same client (Part 17), so it's bound in explicitly rather
-    # than reached for via a global/singleton.
+    storage_client = get_storage_client(config)
+    ocr_provider = get_ocr_provider(config)
+    ai_provider = get_ai_provider(config)
+
+    # Handlers need the queue client (to publish their completion message)
+    # and storage/OCR/AI clients — bound in explicitly rather than reached
+    # for via a global/singleton.
     queue_client.subscribe(
         DOCUMENT_SCAN_REQUESTED,
-        lambda message: scan_requested_handler.handle(message, queue_client),
+        lambda message: scan_requested_handler.handle(message, queue_client, storage_client, config),
     )
-    queue_client.subscribe(DOCUMENT_PROCESS_REQUESTED, process_requested_handler.handle)
+    queue_client.subscribe(
+        DOCUMENT_PROCESS_REQUESTED,
+        lambda message: process_requested_handler.handle(message, queue_client, storage_client, ocr_provider, ai_provider, config),
+    )
 
     logger.info("Listening on '%s' and '%s'.", DOCUMENT_SCAN_REQUESTED, DOCUMENT_PROCESS_REQUESTED)
 

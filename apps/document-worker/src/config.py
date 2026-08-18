@@ -25,12 +25,16 @@ class WorkerConfig:
     r2_endpoint: str | None
     ocr_provider: str
     paddleocr_lang: str
+    ocr_confidence_threshold: float
+    normalize_max_dimension_px: int
+    normalize_jpeg_quality: int
     ai_provider: str
     claude_api_key: str | None
     claude_model: str
     ai_prompt_schema_version: str
     clamav_host: str
     clamav_port: int
+    upload_max_pdf_pages: int
 
 
 def load_config() -> WorkerConfig:
@@ -47,10 +51,14 @@ def load_config() -> WorkerConfig:
         r2_endpoint=os.environ.get("R2_ENDPOINT"),
         ocr_provider=os.environ.get("OCR_PROVIDER", "paddleocr"),
         paddleocr_lang=os.environ.get("PADDLEOCR_LANG", "en"),
+        ocr_confidence_threshold=float(os.environ.get("OCR_CONFIDENCE_THRESHOLD", "0.6")),
+        normalize_max_dimension_px=int(os.environ.get("NORMALIZE_MAX_DIMENSION_PX", "4000")),
+        normalize_jpeg_quality=int(os.environ.get("NORMALIZE_JPEG_QUALITY", "85")),
         ai_provider=os.environ.get("AI_PROVIDER", "claude"),
         claude_api_key=os.environ.get("CLAUDE_API_KEY"),
         claude_model=os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5"),
         ai_prompt_schema_version=os.environ.get("AI_PROMPT_SCHEMA_VERSION", "v1"),
         clamav_host=os.environ.get("CLAMAV_HOST", "localhost"),
         clamav_port=int(os.environ.get("CLAMAV_PORT", "3310")),
+        upload_max_pdf_pages=int(os.environ.get("UPLOAD_MAX_PDF_PAGES", "30")),
     )
