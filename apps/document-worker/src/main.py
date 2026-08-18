@@ -1,10 +1,11 @@
-"""Entrypoint: starts the queue consumer loop and registers stub handlers.
+"""Entrypoint: starts the queue consumer loop and registers handlers.
 
-Part 1 scope only: prove the worker boots standalone and is ready to receive
-messages on both topics. Real scan/OCR/AI logic lands in Parts 17-20 — this
-file deliberately does NOT construct the OCR/AI providers eagerly (they
-require vendor credentials that may not exist yet; see get_ocr_provider /
-get_ai_provider in providers/*/factory.py, used starting Part 18-20).
+Part 1 scope: prove the worker boots standalone and is ready to receive
+messages on both topics. Part 17 wires a real (still no-op-scan) round trip
+for the scan topic — see handlers/scan_requested_handler.py. Real OCR/AI
+logic lands in Parts 19-20 — this file deliberately does NOT construct the
+OCR/AI providers eagerly (they require vendor credentials that may not exist
+yet; see get_ocr_provider / get_ai_provider in providers/*/factory.py).
 """
 
 from __future__ import annotations
@@ -37,7 +38,13 @@ def main() -> None:
     )
 
     queue_client = get_queue_client(config)
-    queue_client.subscribe(DOCUMENT_SCAN_REQUESTED, scan_requested_handler.handle)
+    # scan_requested_handler needs to publish DOCUMENT_SCAN_COMPLETED back
+    # onto this same client (Part 17), so it's bound in explicitly rather
+    # than reached for via a global/singleton.
+    queue_client.subscribe(
+        DOCUMENT_SCAN_REQUESTED,
+        lambda message: scan_requested_handler.handle(message, queue_client),
+    )
     queue_client.subscribe(DOCUMENT_PROCESS_REQUESTED, process_requested_handler.handle)
 
     logger.info("Listening on '%s' and '%s'.", DOCUMENT_SCAN_REQUESTED, DOCUMENT_PROCESS_REQUESTED)

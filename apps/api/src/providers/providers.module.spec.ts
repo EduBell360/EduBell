@@ -10,6 +10,7 @@ import { CloudflareR2Provider } from "./storage/cloudflare-r2.provider";
 
 import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
 import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
+import { FileSystemQueueProvider } from "./queue/filesystem-queue.provider";
 import { AzureServiceBusProvider } from "./queue/azure-service-bus.provider";
 
 import { OTP_PROVIDER } from "./otp/otp-provider.interface";
@@ -59,6 +60,22 @@ describe("ProvidersModule", () => {
     expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConsoleWhatsAppProvider);
     expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(ConsolePushNotificationProvider);
     expect(moduleRef.get(AI_PROVIDER)).toBeInstanceOf(NullAIProvider);
+
+    await moduleRef.close();
+  });
+
+  it("resolves QUEUE_PROVIDER=local-fs to the filesystem-backed dev queue (Part 17's cross-process round trip)", async () => {
+    const moduleRef = await buildModule({
+      STORAGE_PROVIDER: "local",
+      QUEUE_PROVIDER: "local-fs",
+      OTP_PROVIDER: "mock",
+      WHATSAPP_PROVIDER: "console",
+      PUSH_PROVIDER: "console",
+      AI_PROVIDER: "null",
+      LOCAL_QUEUE_ROOT: os.tmpdir(),
+    });
+
+    expect(moduleRef.get(QUEUE_PROVIDER)).toBeInstanceOf(FileSystemQueueProvider);
 
     await moduleRef.close();
   });

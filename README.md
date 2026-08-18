@@ -516,5 +516,26 @@ environment has no Part 18+ consumer yet, so a real upload stays
 "waiting for the security scan." Verified via typecheck and a full Metro
 bundle fetch (this state of the repo).
 
-**Next**: Part 17 — Python Worker Skeleton & Queue Plumbing (prove the
-Node ↔ Queue ↔ Python round trip with a no-op handler).
+Part 17 — Python Worker Skeleton & Queue Plumbing: `LocalInProcessQueueProvider`
+and the worker's own `LocalQueueClient` are each purely in-process, so neither
+could ever observe the other's messages — a new `QUEUE_PROVIDER=local-fs`
+(`FileSystemQueueProvider` / `FileQueueClient`) backs the queue with a shared
+directory (`LOCAL_QUEUE_ROOT`) instead, both sides reading/writing the same
+`{id, body, attemptCount, enqueuedAt}` JSON envelope per message (write to a
+`.tmp-` file, then atomic rename — a poller never observes a half-written
+message), with a message dead-lettered into a `.failed/` sibling folder if
+its handler throws (real retry/backoff is a Part 18+ concern). `scan_requested_handler`
+now republishes `DOCUMENT_SCAN_COMPLETED` (still a no-op scan) and a new
+`DocumentScanCompletionListener` in NestJS subscribes and logs receipt —
+closing the full Node → Queue → Python → Queue → Node loop. `QUEUE_PROVIDER=local`
+(pure in-process) stays the default for unit tests and single-process dev;
+`local-fs` is opt-in for exercising the real round trip, and — like
+`AUTH_MODE=local`/`OTP_PROVIDER=mock` — both dev queue modes are now rejected
+by `env.schema.ts` if `NODE_ENV=production`. Verified live: API and worker
+started with `QUEUE_PROVIDER=local-fs` pointed at the same absolute
+`LOCAL_QUEUE_ROOT`, a real PDF uploaded via `POST /documents`, and the worker's
+and API's logs both showing the completed round trip for that exact document id
+(this state of the repo).
+
+**Next**: Part 18 — Malware Scan & Normalization (real ClamAV scan,
+HEIC/image normalization, quarantine → processing move).
