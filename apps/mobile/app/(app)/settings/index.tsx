@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Button, colors, spacing, typography } from "@edubell/ui";
+import { Avatar, Button, Card, colors, spacing, typography } from "@edubell/ui";
 import type { Account } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
+import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { useAuth } from "../../../src/store/auth-context";
 
 /// Settings/Profile (spec §39, screen 16). Reads GET /api/v1/parents/me
@@ -30,50 +31,56 @@ export default function SettingsScreen() {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>Your profile</Text>
-      {loading ? (
-        <ActivityIndicator color={colors.primary} />
-      ) : profile ? (
-        <View style={styles.card}>
-          <Text style={styles.label}>Mobile number</Text>
-          <Text style={styles.value}>{profile.phoneNumber}</Text>
-          <Text style={[styles.label, styles.labelSpaced]}>Name</Text>
-          <Text style={styles.value}>{profile.displayName ?? "Not set"}</Text>
-        </View>
-      ) : (
-        <Text style={styles.value}>Couldn't load your profile.</Text>
-      )}
+    <View style={styles.screen}>
+      <ScreenHeader title="Settings" mode="menu" />
+      <View style={styles.container}>
+        {loading ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : profile ? (
+          <Card style={styles.card}>
+            <Avatar name={profile.displayName ?? profile.phoneNumber} size={56} />
+            <View style={styles.profileInfo}>
+              <Text style={styles.name}>{profile.displayName ?? "Parent"}</Text>
+              <Text style={styles.phone}>{profile.phoneNumber}</Text>
+            </View>
+          </Card>
+        ) : (
+          <Text style={styles.value}>Couldn't load your profile.</Text>
+        )}
 
-      <View style={styles.logoutRow}>
-        <Button label="Log out" onPress={handleLogout} variant="secondary" loading={loggingOut} />
+        <View style={styles.logoutRow}>
+          <Button label="Log out" onPress={handleLogout} variant="danger" loading={loggingOut} />
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  container: {
+    flex: 1,
     padding: spacing.lg,
   },
-  heading: {
-    ...typography.title,
-    color: colors.text,
-    marginBottom: spacing.md,
-  },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: 8,
-    padding: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
   },
-  label: {
-    ...typography.caption,
+  profileInfo: {
+    flex: 1,
+  },
+  name: {
+    ...typography.heading,
+    color: colors.text,
+  },
+  phone: {
+    ...typography.body,
     color: colors.textMuted,
-  },
-  labelSpaced: {
-    marginTop: spacing.sm,
+    marginTop: 2,
   },
   value: {
     ...typography.body,

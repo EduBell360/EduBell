@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { Button, TextField, colors, spacing } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
 import { apiClient } from "../../../src/api/client";
+import { ScreenHeader } from "../../../src/components/ScreenHeader";
 
 /// Add Child (spec §39, screen 5) — the first real create screen (Part 12).
 /// schoolId is deliberately not collected here: it's an optional FK with no
@@ -40,26 +41,32 @@ export default function AddChildScreen() {
   }
 
   return (
-    <View style={styles.container}>
-      <TextField label="First name" value={firstName} onChangeText={setFirstName} placeholder="Riya" />
-      <TextField label="Last name (optional)" value={lastName} onChangeText={setLastName} placeholder="Sharma" />
-      <TextField label="Grade (optional)" value={grade} onChangeText={setGrade} placeholder="Grade 5" />
-      <TextField
-        label="Date of birth (optional)"
-        value={dateOfBirth}
-        onChangeText={setDateOfBirth}
-        placeholder="YYYY-MM-DD"
-        error={error}
-      />
-      <Button label="Save" onPress={handleSubmit} loading={loading} disabled={!firstName.trim()} />
+    <View style={styles.screen}>
+      <ScreenHeader title="Add Child" mode="back" />
+      <View style={styles.container}>
+        <TextField label="First name" value={firstName} onChangeText={setFirstName} placeholder="Riya" />
+        <TextField label="Last name (optional)" value={lastName} onChangeText={setLastName} placeholder="Sharma" />
+        <TextField label="Grade (optional)" value={grade} onChangeText={setGrade} placeholder="Grade 5" />
+        <TextField
+          label="Date of birth (optional)"
+          value={dateOfBirth}
+          onChangeText={setDateOfBirth}
+          placeholder="YYYY-MM-DD"
+          error={error}
+        />
+        <Button label="Save" onPress={handleSubmit} loading={loading} disabled={!firstName.trim()} />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  container: {
+    flex: 1,
     padding: spacing.lg,
   },
 });

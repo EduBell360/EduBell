@@ -7,8 +7,8 @@ export interface ScreenPlaceholderProps {
   note?: string;
 }
 
-/// Used by every Part-1 mobile screen stub (see apps/mobile/app) until its real
-/// UI is built in the mobile parts of the roadmap (Parts 11-14, 16, 23, 25).
+/// Used by mobile screen stubs not yet wired to a real API (see
+/// apps/mobile/app) until their real UI lands later in the roadmap.
 export function ScreenPlaceholder({ title, note }: ScreenPlaceholderProps) {
   return (
     <View style={styles.container}>
