@@ -14,6 +14,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class WorkerConfig:
     queue_provider: str
+    local_queue_root: str
     azure_service_bus_connection_string: str | None
     storage_provider: str
     local_storage_root: str
@@ -35,6 +36,7 @@ class WorkerConfig:
 def load_config() -> WorkerConfig:
     return WorkerConfig(
         queue_provider=os.environ.get("QUEUE_PROVIDER", "local"),
+        local_queue_root=os.environ.get("LOCAL_QUEUE_ROOT", "./.local-queue"),
         azure_service_bus_connection_string=os.environ.get("AZURE_SERVICE_BUS_CONNECTION_STRING"),
         storage_provider=os.environ.get("STORAGE_PROVIDER", "local"),
         local_storage_root=os.environ.get("LOCAL_STORAGE_ROOT", "./storage/local"),

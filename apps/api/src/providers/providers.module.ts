@@ -8,6 +8,7 @@ import { CloudflareR2Provider } from "./storage/cloudflare-r2.provider";
 
 import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
 import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
+import { FileSystemQueueProvider } from "./queue/filesystem-queue.provider";
 import { AzureServiceBusProvider } from "./queue/azure-service-bus.provider";
 
 import { OTP_PROVIDER } from "./otp/otp-provider.interface";
@@ -42,12 +43,22 @@ import { ClaudeProvider } from "./ai/claude.provider";
     },
 
     LocalInProcessQueueProvider,
+    FileSystemQueueProvider,
     AzureServiceBusProvider,
     {
       provide: QUEUE_PROVIDER,
-      useFactory: (config: AppConfigService, local: LocalInProcessQueueProvider, azure: AzureServiceBusProvider) =>
-        config.get("QUEUE_PROVIDER") === "azure-service-bus" ? azure : local,
-      inject: [AppConfigService, LocalInProcessQueueProvider, AzureServiceBusProvider],
+      useFactory: (
+        config: AppConfigService,
+        local: LocalInProcessQueueProvider,
+        fileSystem: FileSystemQueueProvider,
+        azure: AzureServiceBusProvider,
+      ) => {
+        const setting = config.get("QUEUE_PROVIDER");
+        if (setting === "azure-service-bus") return azure;
+        if (setting === "local-fs") return fileSystem;
+        return local;
+      },
+      inject: [AppConfigService, LocalInProcessQueueProvider, FileSystemQueueProvider, AzureServiceBusProvider],
     },
 
     MockOTPProvider,
