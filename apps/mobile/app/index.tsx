@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { colors, typography } from "@edubell/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { colors, radius, typography } from "@edubell/ui";
 import { useAuth } from "../src/store/auth-context";
 
 /// Splash screen (spec §39, screen 1). Redirects as soon as AuthProvider
@@ -21,8 +22,11 @@ export default function SplashScreen() {
 
   return (
     <View style={styles.container}>
+      <View style={styles.brandMark}>
+        <Ionicons name="school" size={38} color={colors.primaryText} />
+      </View>
       <Text style={styles.title}>EduBell</Text>
-      <Text style={styles.note}>Loading…</Text>
+      <ActivityIndicator color={colors.primaryDark} style={styles.spinner} />
     </View>
   );
 }
@@ -34,14 +38,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.brandBackground,
   },
+  brandMark: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.xl,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
   title: {
     ...typography.title,
     fontSize: 32,
-    color: colors.primary,
+    color: colors.primaryDark,
   },
-  note: {
-    ...typography.body,
-    color: colors.text,
-    marginTop: 8,
+  spinner: {
+    marginTop: 20,
   },
 });

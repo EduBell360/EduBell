@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { colors, spacing, typography } from "./theme";
+import { colors, radius, shadow, spacing, typography } from "./theme";
 
 export interface ChipOption {
   value: string;
@@ -49,9 +49,10 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   label: {
-    ...typography.caption,
+    ...typography.overline,
     color: colors.textMuted,
     marginBottom: spacing.xs,
+    textTransform: "uppercase",
   },
   chips: {
     flexDirection: "row",
@@ -59,23 +60,25 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   chip: {
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: colors.border,
-    borderRadius: 16,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm + 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
   },
   chipSelected: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
+    ...shadow.card,
   },
   chipLabel: {
     ...typography.caption,
     color: colors.text,
+    fontWeight: "600",
   },
   chipLabelSelected: {
     color: colors.primaryText,
-    fontWeight: "600",
   },
   error: {
     ...typography.caption,

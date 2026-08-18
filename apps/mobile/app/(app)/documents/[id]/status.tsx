@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Button, colors, spacing, typography } from "@edubell/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { Button, Card, colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicDocument } from "@edubell/shared-types";
 import { apiClient } from "../../../../src/api/client";
+import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 
 const POLL_INTERVAL_MS = 3000;
 // A document only ever leaves these states once Part 18 (malware scan) and
@@ -23,6 +25,19 @@ const STATUS_COPY: Record<string, string> = {
   COMPLETED: "All done — events have been added.",
   FAILED: "Something went wrong processing this document.",
   DELETED: "This document was deleted.",
+};
+
+const STATUS_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  UPLOADED: "cloud-done-outline",
+  QUARANTINED: "shield-checkmark-outline",
+  SCANNING: "shield-checkmark-outline",
+  REJECTED: "close-circle-outline",
+  READY_FOR_PROCESSING: "hourglass-outline",
+  PROCESSING: "sparkles-outline",
+  REVIEW_REQUIRED: "eye-outline",
+  COMPLETED: "checkmark-circle-outline",
+  FAILED: "alert-circle-outline",
+  DELETED: "trash-outline",
 };
 
 /// Processing Status (spec §39, screen 12). Polls GET /api/v1/documents/:id,
@@ -61,42 +76,71 @@ export default function ProcessingStatusScreen() {
 
   if (loading || !document) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+      <View style={styles.screen}>
+        <ScreenHeader title="Processing Status" mode="back" />
+        <View style={styles.centered}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
       </View>
     );
   }
 
   const isTerminal = TERMINAL_STATUSES.has(document.status);
+  const isFailure = document.status === "REJECTED" || document.status === "FAILED";
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.filename}>{document.originalFilename}</Text>
-      {!isTerminal ? <ActivityIndicator color={colors.primary} style={styles.spinner} /> : null}
-      <Text style={styles.status}>{STATUS_COPY[document.status] ?? document.status}</Text>
-      {document.rejectionReason ? <Text style={styles.reason}>{document.rejectionReason}</Text> : null}
+    <View style={styles.screen}>
+      <ScreenHeader title="Processing Status" mode="back" />
+      <View style={styles.container}>
+        <Card style={styles.card}>
+          <Text style={styles.filename} numberOfLines={2}>
+            {document.originalFilename}
+          </Text>
 
-      {document.status === "REVIEW_REQUIRED" ? (
-        <Button label="Review Events" onPress={() => router.replace(`/(app)/documents/${document.id}/review`)} />
-      ) : null}
-      {isTerminal ? <Button label="Done" variant="secondary" onPress={() => router.replace("/(app)/dashboard")} /> : null}
+          {!isTerminal ? (
+            <ActivityIndicator color={colors.primary} style={styles.spinner} />
+          ) : (
+            <View style={[styles.statusIcon, isFailure ? styles.statusIconDanger : styles.statusIconSuccess]}>
+              <Ionicons
+                name={STATUS_ICON[document.status] ?? "information-circle-outline"}
+                size={28}
+                color={isFailure ? colors.danger : colors.primary}
+              />
+            </View>
+          )}
+
+          <Text style={styles.status}>{STATUS_COPY[document.status] ?? document.status}</Text>
+          {document.rejectionReason ? <Text style={styles.reason}>{document.rejectionReason}</Text> : null}
+        </Card>
+
+        {document.status === "REVIEW_REQUIRED" ? (
+          <Button label="Review Events" onPress={() => router.replace(`/(app)/documents/${document.id}/review`)} />
+        ) : null}
+        {isTerminal ? <Button label="Done" variant="secondary" onPress={() => router.replace("/(app)/dashboard")} /> : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: colors.background,
-    padding: spacing.lg,
-    alignItems: "center",
-    justifyContent: "center",
   },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.background,
+  },
+  container: {
+    flex: 1,
+    padding: spacing.lg,
+    justifyContent: "center",
+    gap: spacing.md,
+  },
+  card: {
+    alignItems: "center",
+    paddingVertical: spacing.xl,
   },
   filename: {
     ...typography.heading,
@@ -107,16 +151,29 @@ const styles = StyleSheet.create({
   spinner: {
     marginBottom: spacing.md,
   },
+  statusIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.md,
+  },
+  statusIconSuccess: {
+    backgroundColor: colors.primaryLight,
+  },
+  statusIconDanger: {
+    backgroundColor: colors.dangerLight,
+  },
   status: {
     ...typography.body,
     color: colors.textMuted,
     textAlign: "center",
-    marginBottom: spacing.lg,
   },
   reason: {
     ...typography.caption,
     color: colors.danger,
     textAlign: "center",
-    marginBottom: spacing.lg,
+    marginTop: spacing.sm,
   },
 });
