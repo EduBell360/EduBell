@@ -15,6 +15,7 @@ export default function OtpVerifyScreen() {
   const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
 
   async function handleVerify() {
     setError(undefined);
@@ -32,8 +33,10 @@ export default function OtpVerifyScreen() {
   async function handleResend() {
     setResending(true);
     setError(undefined);
+    setResent(false);
     try {
       await requestOtp(phoneNumber);
+      setResent(true);
     } catch {
       setError("Couldn't resend the code. Please try again.");
     } finally {
@@ -58,7 +61,7 @@ export default function OtpVerifyScreen() {
 
       <Button label="Verify" onPress={handleVerify} loading={loading} disabled={code.length < 4} />
       <View style={styles.resendRow}>
-        <Button label="Resend code" onPress={handleResend} variant="secondary" loading={resending} />
+        <Button label={resent ? "Code resent" : "Resend code"} onPress={handleResend} variant="ghost" loading={resending} />
       </View>
     </View>
   );
@@ -82,6 +85,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   resendRow: {
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
+    alignItems: "center",
   },
 });

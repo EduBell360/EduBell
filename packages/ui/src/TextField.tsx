@@ -1,20 +1,29 @@
-import React from "react";
+import React, { useState } from "react";
 import { StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
-import { colors, spacing, typography } from "./theme";
+import { colors, radius, spacing, typography } from "./theme";
 
 export interface TextFieldProps extends TextInputProps {
   label: string;
   error?: string;
 }
 
-/// Minimal shared primitive — see Button.tsx for the same scoping note.
-export function TextField({ label, error, style, ...inputProps }: TextFieldProps) {
+/// Shared text-input primitive — see Button.tsx for the same scoping note.
+export function TextField({ label, error, style, onFocus, onBlur, ...inputProps }: TextFieldProps) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
-        style={[styles.input, !!error && styles.inputError, style]}
+        style={[styles.input, focused && styles.inputFocused, !!error && styles.inputError, style]}
         placeholderTextColor={colors.textMuted}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         {...inputProps}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -27,19 +36,24 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   label: {
-    ...typography.caption,
+    ...typography.overline,
     color: colors.textMuted,
     marginBottom: spacing.xs,
+    textTransform: "uppercase",
   },
   input: {
     ...typography.body,
     color: colors.text,
-    borderWidth: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
     borderColor: colors.border,
-    borderRadius: 8,
-    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm + 4,
     paddingHorizontal: spacing.md,
-    minHeight: 48,
+    minHeight: 50,
+  },
+  inputFocused: {
+    borderColor: colors.primary,
   },
   inputError: {
     borderColor: colors.danger,

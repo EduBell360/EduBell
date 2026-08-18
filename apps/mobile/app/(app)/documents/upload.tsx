@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
-import { Button, colors, spacing, typography } from "@edubell/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { colors, radius, shadow, spacing, typography } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
 import { uploadDocument } from "../../../src/api/upload-document";
+import { ScreenHeader } from "../../../src/components/ScreenHeader";
 
 /// Upload Document (spec §19, §39, screen 11). Three entry points cover
 /// every "how a parent actually gets a circular onto their phone" case:
@@ -67,43 +69,125 @@ export default function UploadDocumentScreen() {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.heading}>Upload a document</Text>
-      <Text style={styles.subheading}>A circular, notice, or screenshot from school</Text>
+    <View style={styles.screen}>
+      <ScreenHeader title="Upload Document" mode="menu" />
+      <View style={styles.container}>
+        <Text style={styles.subheading}>A circular, notice, or screenshot from school</Text>
 
-      <View style={styles.actions}>
-        <Button label="Choose a file (PDF or photo)" onPress={handlePickFile} loading={uploading} />
-        <Button label="Take a photo" variant="secondary" onPress={handleTakePhoto} loading={uploading} />
-        <Button label="Choose from gallery" variant="secondary" onPress={handleChooseFromGallery} loading={uploading} />
+        <UploadOption
+          icon="document-attach"
+          label="Choose a file"
+          note="PDF or photo from your device"
+          onPress={handlePickFile}
+          disabled={uploading}
+        />
+        <UploadOption icon="camera" label="Take a photo" note="Snap a circular right now" onPress={handleTakePhoto} disabled={uploading} />
+        <UploadOption
+          icon="images"
+          label="Choose from gallery"
+          note="A screenshot you already have"
+          onPress={handleChooseFromGallery}
+          disabled={uploading}
+        />
+
+        {uploading ? <Text style={styles.uploading}>Uploading…</Text> : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
+function UploadOption({
+  icon,
+  label,
+  note,
+  onPress,
+  disabled,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  note: string;
+  onPress: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.option, pressed && !disabled && styles.optionPressed, disabled && styles.optionDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+    >
+      <View style={styles.optionIcon}>
+        <Ionicons name={icon} size={22} color={colors.primary} />
+      </View>
+      <View style={styles.optionBody}>
+        <Text style={styles.optionLabel}>{label}</Text>
+        <Text style={styles.optionNote}>{note}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
     backgroundColor: colors.background,
-    padding: spacing.lg,
   },
-  heading: {
-    ...typography.title,
-    color: colors.text,
-    marginBottom: spacing.xs,
+  container: {
+    padding: spacing.lg,
   },
   subheading: {
     ...typography.body,
     color: colors.textMuted,
     marginBottom: spacing.lg,
   },
-  actions: {
-    gap: spacing.sm,
+  option: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+    ...shadow.card,
+  },
+  optionPressed: {
+    opacity: 0.85,
+  },
+  optionDisabled: {
+    opacity: 0.5,
+  },
+  optionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryLight,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: spacing.sm + 2,
+  },
+  optionBody: {
+    flex: 1,
+  },
+  optionLabel: {
+    ...typography.bodyBold,
+    color: colors.text,
+  },
+  optionNote: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  uploading: {
+    ...typography.body,
+    color: colors.primary,
+    marginTop: spacing.sm,
+    textAlign: "center",
   },
   error: {
     ...typography.caption,
     color: colors.danger,
     marginTop: spacing.md,
+    textAlign: "center",
   },
 });
