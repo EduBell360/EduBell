@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { Button, TextField, colors, radius, spacing, typography } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
 import { useAuth } from "../../src/store/auth-context";
 import { isValidIndianMobileNumber, toE164IndianPhoneNumber } from "../../src/utils/phone";
@@ -36,6 +37,9 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.container}>
+      <View style={styles.brandMark}>
+        <Ionicons name="school" size={30} color={colors.primaryText} />
+      </View>
       <Text style={styles.heading}>Welcome to EduBell</Text>
       <Text style={styles.subheading}>Enter your mobile number to get started</Text>
 
@@ -60,6 +64,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     padding: spacing.lg,
     justifyContent: "center",
+  },
+  brandMark: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.lg,
   },
   heading: {
     ...typography.title,

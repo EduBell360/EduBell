@@ -6,6 +6,7 @@ import { ApiError } from "@edubell/api-client";
 import type { Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
 import { EventForm, type EventFormValues } from "../../../src/components/EventForm";
+import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { parseLocalDateTimeInput } from "../../../src/utils/datetime";
 
 /// Add Academic Event (spec §39, screen 7; spec §4). The category picker is
@@ -60,30 +61,44 @@ export default function AddEventScreen() {
 
   if (loadingChildren) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+      <View style={styles.screen}>
+        <ScreenHeader title="Add Academic Event" mode="back" />
+        <View style={styles.centered}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
       </View>
     );
   }
 
   if (children.length === 0) {
     return (
-      <View style={styles.centered}>
-        <Text style={styles.emptyTitle}>Add a child first</Text>
-        <Text style={styles.emptyNote}>Every event needs a child to belong to.</Text>
+      <View style={styles.screen}>
+        <ScreenHeader title="Add Academic Event" mode="back" />
+        <View style={styles.centered}>
+          <Text style={styles.emptyTitle}>Add a child first</Text>
+          <Text style={styles.emptyNote}>Every event needs a child to belong to.</Text>
+        </View>
       </View>
     );
   }
 
-  return <EventForm children={children} submitLabel="Save Event" submitting={submitting} error={error} onSubmit={handleSubmit} />;
+  return (
+    <View style={styles.screen}>
+      <ScreenHeader title="Add Academic Event" mode="back" />
+      <EventForm children={children} submitLabel="Save Event" submitting={submitting} error={error} onSubmit={handleSubmit} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.background,
     padding: spacing.lg,
   },
   emptyTitle: {

@@ -6,6 +6,7 @@ import { ApiError } from "@edubell/api-client";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../../src/api/client";
 import { EventForm, type EventFormValues } from "../../../../src/components/EventForm";
+import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 import { parseLocalDateTimeInput, formatForDisplay } from "../../../../src/utils/datetime";
 
 /// Edit Event (spec §39, screen 8; spec §33 "Parent can edit"). Every field
@@ -63,37 +64,46 @@ export default function EditEventScreen() {
 
   if (loading || !event) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+      <View style={styles.screen}>
+        <ScreenHeader title="Edit Event" mode="back" />
+        <View style={styles.centered}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
       </View>
     );
   }
 
   return (
-    <EventForm
-      children={children}
-      submitLabel="Save Changes"
-      submitting={submitting}
-      error={error}
-      onSubmit={handleSubmit}
-      initialValues={{
-        childId: event.childId,
-        title: event.title,
-        eventType: event.eventType,
-        startDateTime: formatForDisplay(event.startDateTime),
-        deadline: formatForDisplay(event.deadline),
-        description: event.description ?? "",
-        location: event.location ?? "",
-      }}
-    />
+    <View style={styles.screen}>
+      <ScreenHeader title="Edit Event" mode="back" />
+      <EventForm
+        children={children}
+        submitLabel="Save Changes"
+        submitting={submitting}
+        error={error}
+        onSubmit={handleSubmit}
+        initialValues={{
+          childId: event.childId,
+          title: event.title,
+          eventType: event.eventType,
+          startDateTime: formatForDisplay(event.startDateTime),
+          deadline: formatForDisplay(event.deadline),
+          description: event.description ?? "",
+          location: event.location ?? "",
+        }}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.background,
   },
 });

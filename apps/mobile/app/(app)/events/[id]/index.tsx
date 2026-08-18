@@ -1,10 +1,13 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Button, colors, spacing, typography } from "@edubell/ui";
+import { Ionicons } from "@expo/vector-icons";
+import { Badge, Button, Card, colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent } from "@edubell/shared-types";
 import { apiClient } from "../../../../src/api/client";
+import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 import { eventTypeLabel } from "../../../../src/utils/event-type-labels";
+import { eventTypeMeta } from "../../../../src/utils/event-type-meta";
 import { formatForDisplay } from "../../../../src/utils/datetime";
 
 /// Event Details (spec §39, screen 8 — read side; edit lives at
@@ -39,62 +42,103 @@ export default function EventDetailsScreen() {
 
   if (loading || !event) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.primary} />
+      <View style={styles.screen}>
+        <ScreenHeader title="Event Details" mode="back" />
+        <View style={styles.centered}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
       </View>
     );
   }
 
+  const meta = eventTypeMeta(event.eventType);
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>{event.title}</Text>
-      <Text style={styles.category}>{eventTypeLabel(event.eventType)}</Text>
+    <View style={styles.screen}>
+      <ScreenHeader title="Event Details" mode="back" />
+      <ScrollView contentContainerStyle={styles.container}>
+        <Card style={styles.headerCard}>
+          <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
+            <Ionicons name={meta.icon} size={26} color={meta.fg} />
+          </View>
+          <Text style={styles.title}>{event.title}</Text>
+          <Badge label={eventTypeLabel(event.eventType)} background={meta.bg} foreground={meta.fg} />
+        </Card>
 
-      {event.startDateTime ? <DetailRow label="Starts" value={formatForDisplay(event.startDateTime)} /> : null}
-      {event.deadline ? <DetailRow label="Deadline" value={formatForDisplay(event.deadline)} /> : null}
-      {event.location ? <DetailRow label="Location" value={event.location} /> : null}
-      {event.description ? <DetailRow label="Details" value={event.description} /> : null}
+        <Card style={styles.detailsCard}>
+          {event.startDateTime ? <DetailRow icon="time-outline" label="Starts" value={formatForDisplay(event.startDateTime)} /> : null}
+          {event.deadline ? <DetailRow icon="alarm-outline" label="Deadline" value={formatForDisplay(event.deadline)} /> : null}
+          {event.location ? <DetailRow icon="location-outline" label="Location" value={event.location} /> : null}
+          {event.description ? <DetailRow icon="document-text-outline" label="Details" value={event.description} /> : null}
+          {!event.startDateTime && !event.deadline && !event.location && !event.description ? (
+            <Text style={styles.noDetails}>No further details added.</Text>
+          ) : null}
+        </Card>
 
-      <View style={styles.actions}>
-        <Button label="Edit" onPress={() => router.push(`/(app)/events/${event.id}/edit`)} />
-        <Button label="Delete" variant="secondary" loading={deleting} onPress={handleDelete} />
-      </View>
-    </ScrollView>
+        <View style={styles.actions}>
+          <Button label="Edit" onPress={() => router.push(`/(app)/events/${event.id}/edit`)} />
+          <Button label="Delete" variant="danger" loading={deleting} onPress={handleDelete} />
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function DetailRow({ icon, label, value }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string }) {
   return (
     <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
+      <Ionicons name={icon} size={18} color={colors.textMuted} style={styles.rowIcon} />
+      <View style={styles.rowBody}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={styles.rowValue}>{value}</Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: spacing.lg,
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
   },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.background,
+  },
+  container: {
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl,
+  },
+  headerCard: {
+    alignItems: "flex-start",
+    marginBottom: spacing.md,
+  },
+  iconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.lg,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.sm,
   },
   title: {
     ...typography.title,
     color: colors.text,
+    marginBottom: spacing.sm,
   },
-  category: {
-    ...typography.body,
-    color: colors.primary,
-    fontWeight: "600",
-    marginTop: spacing.xs,
-    marginBottom: spacing.lg,
+  detailsCard: {
+    gap: spacing.md,
   },
   row: {
-    marginBottom: spacing.md,
+    flexDirection: "row",
+  },
+  rowIcon: {
+    marginRight: spacing.sm,
+    marginTop: 2,
+  },
+  rowBody: {
+    flex: 1,
   },
   rowLabel: {
     ...typography.caption,
@@ -103,6 +147,11 @@ const styles = StyleSheet.create({
   rowValue: {
     ...typography.body,
     color: colors.text,
+    marginTop: 2,
+  },
+  noDetails: {
+    ...typography.body,
+    color: colors.textMuted,
   },
   actions: {
     flexDirection: "row",
