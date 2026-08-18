@@ -46,7 +46,13 @@ const baseEnvSchema = z.object({
   R2_ENDPOINT: z.string().optional(),
   R2_SIGNED_URL_TTL_SECONDS: z.coerce.number().default(300),
 
-  QUEUE_PROVIDER: z.enum(["local", "azure-service-bus"]).default("local"),
+  // "local" is a pure in-process stand-in (fast, used by default/tests, but
+  // invisible to a separately-running Python worker). "local-fs" is the
+  // filesystem-backed dev queue added in Part 17 specifically to prove a
+  // genuine cross-process Node <-> Python round trip without needing a real
+  // Azure Service Bus namespace — see providers/queue/filesystem-queue.provider.ts.
+  QUEUE_PROVIDER: z.enum(["local", "local-fs", "azure-service-bus"]).default("local"),
+  LOCAL_QUEUE_ROOT: z.string().default("./.local-queue"),
   AZURE_SERVICE_BUS_CONNECTION_STRING: z.string().optional(),
   AZURE_SERVICE_BUS_NAMESPACE: z.string().optional(),
 
@@ -104,6 +110,13 @@ export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
         code: z.ZodIssueCode.custom,
         path: ["OTP_PROVIDER"],
         message: "OTP_PROVIDER=mock must never be used in production. Configure a real OTP vendor.",
+      });
+    }
+    if (env.QUEUE_PROVIDER === "local" || env.QUEUE_PROVIDER === "local-fs") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["QUEUE_PROVIDER"],
+        message: "QUEUE_PROVIDER=local/local-fs must never be used in production. Set QUEUE_PROVIDER=azure-service-bus.",
       });
     }
   }

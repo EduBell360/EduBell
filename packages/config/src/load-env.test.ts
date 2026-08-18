@@ -48,6 +48,15 @@ describe("loadEnv", () => {
     ).toThrowError(/OTP_PROVIDER.*production/s);
   });
 
+  it("refuses to boot in production with QUEUE_PROVIDER=local or local-fs (dev-only escape hatches)", () => {
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "production", QUEUE_PROVIDER: "local" }),
+    ).toThrowError(/QUEUE_PROVIDER.*production/s);
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "production", QUEUE_PROVIDER: "local-fs" }),
+    ).toThrowError(/QUEUE_PROVIDER.*production/s);
+  });
+
   it("allows AUTH_MODE=local and OTP_PROVIDER=mock outside production", () => {
     expect(() =>
       loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "development", AUTH_MODE: "local", OTP_PROVIDER: "mock" }),
