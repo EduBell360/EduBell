@@ -21,11 +21,12 @@ class FakeModel<T extends { id: string }> {
       createdAt: now,
       updatedAt: now,
       // Covers models whose "when did this happen" column isn't named
-      // createdAt/updatedAt (e.g. EventChangeHistory.changedAt) — real
-      // Prisma populates it via the schema's `@default(now())`, so callers
-      // never pass it explicitly either. Harmless no-op for models that
-      // don't have this field.
+      // createdAt/updatedAt (e.g. EventChangeHistory.changedAt,
+      // ConsentRecord.grantedAt) — real Prisma populates it via the
+      // schema's `@default(now())`, so callers never pass it explicitly
+      // either. Harmless no-op for models that don't have this field.
       changedAt: now,
+      grantedAt: now,
       ...data,
     } as unknown as T;
     this.rows.push(row);
@@ -301,6 +302,17 @@ export interface FakeConsentRecord {
   withdrawnAt: Date | null;
 }
 
+export interface FakeAuditLog {
+  id: string;
+  actorType: string;
+  actorId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  metadata: unknown;
+  createdAt: Date;
+}
+
 export class FakePrismaService {
   otpChallenge = new FakeModel<FakeOtpChallenge>();
   account = new FakeModel<FakeAccount>();
@@ -311,6 +323,7 @@ export class FakePrismaService {
   notificationPreference = new FakeModel<FakeNotificationPreference>();
   notificationJob = new FakeModel<FakeNotificationJob>();
   consentRecord = new FakeModel<FakeConsentRecord>();
+  auditLog = new FakeModel<FakeAuditLog>();
   eventChangeHistory = new FakeModel<FakeEventChangeHistory>();
   document = new FakeModel<FakeDocument>();
   documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();
