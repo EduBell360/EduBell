@@ -1,20 +1,25 @@
 import { Body, Controller, Get, Patch } from "@nestjs/common";
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
 import { PreferencesService } from "./preferences.service";
+import { PreferencesResponseDto } from "./dto/preferences-response.dto";
+import { UpdatePreferencesDto } from "./dto/update-preferences.dto";
 
 @ApiTags("preferences")
+@ApiBearerAuth()
 @Controller({ path: "preferences", version: "1" })
 export class PreferencesController {
   constructor(private readonly preferencesService: PreferencesService) {}
 
   @Get()
-  getForAccount(@CurrentAccount() account: AccountContext) {
+  @ApiOkResponse({ type: PreferencesResponseDto })
+  getForAccount(@CurrentAccount() account: AccountContext): Promise<PreferencesResponseDto> {
     return this.preferencesService.getForAccount(account.id);
   }
 
   @Patch()
-  updateForAccount(@CurrentAccount() account: AccountContext, @Body() updates: Record<string, unknown>) {
-    return this.preferencesService.updateForAccount(account.id, updates);
+  @ApiOkResponse({ type: PreferencesResponseDto })
+  updateForAccount(@CurrentAccount() account: AccountContext, @Body() dto: UpdatePreferencesDto): Promise<PreferencesResponseDto> {
+    return this.preferencesService.updateForAccount(account.id, dto);
   }
 }

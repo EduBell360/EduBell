@@ -91,6 +91,7 @@ export enum ConfidenceOutcome {
 export enum NotificationChannel {
   PUSH = "PUSH",
   WHATSAPP = "WHATSAPP",
+  EMAIL = "EMAIL",
 }
 
 export enum ChildStatus {

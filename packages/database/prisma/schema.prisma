@@ -109,6 +109,7 @@ enum ConfidenceOutcome {
 enum NotificationChannel {
   PUSH
   WHATSAPP
+  EMAIL
 }
 
 enum NotificationJobStatus {
@@ -131,6 +132,14 @@ model Account {
   phoneNumber String        @unique @map("phone_number")
   displayName String?       @map("display_name")
   status      AccountStatus @default(ACTIVE)
+  // Optional — phone+OTP remains the sole identity/login mechanism; an
+  // email is only ever a secondary notification target a parent may add.
+  email        String?      @map("email")
+  // Push delivery target (Part 26). MVP: one device per parent, matching
+  // this app's single-session-per-phone-number simplicity elsewhere — a
+  // fresh registration simply overwrites the previous token/platform pair.
+  pushToken    String?      @map("push_token")
+  pushPlatform String?      @map("push_platform") // "ios" | "android"
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
   deletedAt   DateTime?     @map("deleted_at")

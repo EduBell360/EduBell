@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { APP_INTERCEPTOR } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { ScheduleModule } from "@nestjs/schedule";
 import { APP_GUARD } from "@nestjs/core";
 
 import { AppConfigModule } from "./config/app-config.module";
@@ -28,6 +29,10 @@ import { AnalyticsModule } from "./analytics/analytics.module";
     AppConfigModule,
     DatabaseModule,
     ProvidersModule,
+    // Backs NotificationsService's dynamically-registered cron jobs (Parts
+    // 26/27) — dynamic (SchedulerRegistry.addCronJob) rather than the
+    // @Cron() decorator, since the cron expressions are env-configurable.
+    ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
       useFactory: (config: AppConfigService) => [

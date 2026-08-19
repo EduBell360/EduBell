@@ -30,13 +30,16 @@ export class ParentsService {
     }
 
     // Only build keys the DTO actually supplied — a PATCH that omits
-    // displayName must leave it untouched, not overwrite it with undefined.
-    // Only fields present on UpdateParentDto can ever be written here —
-    // phoneNumber/status/auth0UserId are not settable via this endpoint,
-    // by construction of the DTO (spec §51, Business Rule 14).
-    const data: { displayName?: string } = {};
+    // displayName/email must leave them untouched, not overwrite with
+    // undefined. Only fields present on UpdateParentDto can ever be written
+    // here — phoneNumber/status/auth0UserId are not settable via this
+    // endpoint, by construction of the DTO (spec §51, Business Rule 14).
+    const data: { displayName?: string; email?: string } = {};
     if (dto.displayName !== undefined) {
       data.displayName = dto.displayName;
+    }
+    if (dto.email !== undefined) {
+      data.email = dto.email;
     }
 
     const updated = await this.prisma.account.update({
@@ -50,6 +53,7 @@ export class ParentsService {
     id: string;
     phoneNumber: string;
     displayName: string | null;
+    email: string | null;
     status: string;
     createdAt: Date;
   }): ParentProfileDto {
@@ -57,6 +61,7 @@ export class ParentsService {
       id: account.id,
       phoneNumber: account.phoneNumber,
       displayName: account.displayName,
+      email: account.email,
       status: account.status,
       createdAt: account.createdAt,
     };
