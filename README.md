@@ -630,5 +630,27 @@ PDF → real ClamAV scan → normalize passthrough → fixture OCR → fixture A
 business rules → an `Event` actually created and visible via `GET /events`,
 `Document.status` reaching `COMPLETED` (this state of the repo).
 
-**Next**: Part 23 — Mobile: Review Extracted Events screen ("Here's what we
-found" human-review UX for `REVIEW_REQUIRED` documents).
+Part 23 — Mobile: Review Extracted Events screen: `GET /events` gained an
+optional `sourceDocumentId` filter and a new `POST /events/:id/confirm`
+(idempotent — flips a `REVIEW_REQUIRED` candidate to `AUTO_ACCEPT`, "parent
+confirmation makes the event authoritative", spec §33) that also completes
+the source document once its last pending candidate is confirmed or removed.
+Found and fixed a real gap along the way: `UpdateEventDto` inherited
+`CreateEventDto`'s `@IsAcademicEventType()` restriction to
+`MANUAL_EVENT_CATEGORIES`, which would have rejected editing (or even just
+re-saving) an AI-created event already in an extraction-only category like
+`HOMEWORK` — Business Rule 6 says parents can edit system-generated events,
+so `UpdateEventDto` now validates `eventType` against the full `EventType`
+enum instead. The mobile screen (`review.tsx`, previously a Part-1
+placeholder) shows every event from the document as an editable card
+(`ReviewEventCard`) with Confirm/Edit/Remove — Edit reuses the existing Edit
+Event screen (now also passing the full category set, not just the
+manual-entry one), refetching on focus so a saved edit is reflected on
+return. Verified via unit tests (idempotency, document-completion rollup,
+cross-account rejection) and live against real Postgres (confirm, the
+now-accepted `HOMEWORK` edit, and the query filter), plus a full Metro
+bundle fetch confirming the new screen/component resolve through the
+workspace graph (this state of the repo).
+
+**Next**: Part 24 — Test Fixtures Library & AI/OCR Contract Tests (the 14
+required fixture documents + golden outputs, CI-safe).

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
-import { Button, ChipSelect, TextField, colors, spacing, typography } from "@edubell/ui";
+import { Button, ChipSelect, TextField, colors, spacing, typography, type ChipOption } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
 import { MANUAL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
 
@@ -21,6 +21,11 @@ interface EventFormProps {
   submitting: boolean;
   error?: string;
   onSubmit: (values: EventFormValues) => void;
+  /// Defaults to the constrained manual-entry set (Business Rule 9). Editing
+  /// an existing event (Edit Event screen, Part 23's review flow) passes
+  /// ALL_EVENT_CATEGORY_OPTIONS instead, since an AI-created event may
+  /// already be in an extraction-only category (e.g. HOMEWORK).
+  categoryOptions?: ChipOption[];
 }
 
 /// Shared by "Add Academic Event" and "Edit Event" (Part 14) — the
@@ -28,7 +33,15 @@ interface EventFormProps {
 /// never drift between create and edit, so it lives here once. Date/time
 /// fields are plain text (no native date-picker dependency in this MVP) —
 /// documented simplification, not an oversight.
-export function EventForm({ children, initialValues, submitLabel, submitting, error, onSubmit }: EventFormProps) {
+export function EventForm({
+  children,
+  initialValues,
+  submitLabel,
+  submitting,
+  error,
+  onSubmit,
+  categoryOptions = MANUAL_EVENT_CATEGORY_OPTIONS,
+}: EventFormProps) {
   const [childId, setChildId] = useState(initialValues?.childId ?? children[0]?.id ?? "");
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [eventType, setEventType] = useState(initialValues?.eventType ?? "");
@@ -64,7 +77,7 @@ export function EventForm({ children, initialValues, submitLabel, submitting, er
         onChange={setChildId}
       />
       <TextField label="Title" value={title} onChangeText={setTitle} placeholder="Mathematics Examination" />
-      <ChipSelect label="Category" options={MANUAL_EVENT_CATEGORY_OPTIONS} value={eventType || null} onChange={setEventType} />
+      <ChipSelect label="Category" options={categoryOptions} value={eventType || null} onChange={setEventType} />
       <TextField
         label="Start date/time (optional)"
         value={startDateTime}
