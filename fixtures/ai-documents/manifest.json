@@ -1,0 +1,19 @@
+{
+  "description": "The 14 AI/OCR test fixtures required by spec §58 (\"AI TEST FIXTURES\"). Each entry's `file` is a golden fixture consumed by BOTH the Python document-worker's contract tests (apps/document-worker/tests/test_fixture_documents.py) and the NestJS business-rules contract tests (apps/api/src/business-rules/business-rules.fixtures.spec.ts) — see README.md in this directory for why this library lives outside both app trees.",
+  "fixtures": [
+    { "id": 1, "documentType": "School circular", "file": "01-school-circular.json" },
+    { "id": 2, "documentType": "Exam timetable", "file": "02-exam-timetable.json" },
+    { "id": 3, "documentType": "Holiday circular", "file": "03-holiday-circular.json" },
+    { "id": 4, "documentType": "Olympiad circular", "file": "04-olympiad-circular.json" },
+    { "id": 5, "documentType": "Competitive exam notice", "file": "05-competitive-exam-notice.json" },
+    { "id": 6, "documentType": "Assignment notice", "file": "06-assignment-notice.json" },
+    { "id": 7, "documentType": "Multi-event circular", "file": "07-multi-event-circular.json" },
+    { "id": 8, "documentType": "Poor-quality screenshot", "file": "08-poor-quality-screenshot.json" },
+    { "id": 9, "documentType": "Irrelevant document", "file": "09-irrelevant-document.json" },
+    { "id": 10, "documentType": "Ambiguous child", "file": "10-ambiguous-child.json" },
+    { "id": 11, "documentType": "Multilingual document", "file": "11-multilingual-document.json" },
+    { "id": 12, "documentType": "Circular with multiple dates", "file": "12-circular-with-multiple-dates.json" },
+    { "id": 13, "documentType": "Circular with bullet-point details", "file": "13-circular-with-bullet-points.json" },
+    { "id": 14, "documentType": "Circular with tables", "file": "14-circular-with-tables.json" }
+  ]
+}

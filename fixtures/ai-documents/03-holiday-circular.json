@@ -1,0 +1,21 @@
+{
+  "documentType": "Holiday circular",
+  "description": "Single HOLIDAY event with no child mentioned by name at all — exercises the 'only child on the account' child-matching tier.",
+  "ocr": {
+    "text": "SUNRISE ACADEMY\nCircular: Diwali Vacation\n\nThe school will remain closed from 20th October 2026 on account of Diwali. Classes resume on 27th October 2026.",
+    "confidence": 0.90
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Diwali Holiday", "eventType": "HOLIDAY", "date": "2026-10-20", "startTime": null, "endTime": null, "deadline": null, "location": null, "childClues": null, "description": "School closed for Diwali; classes resume 27th October 2026.", "sourcePage": 1, "confidence": 0.90 }
+    ]
+  },
+  "children": [{ "firstName": "Rohan", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "No childClues at all; resolved via the 'only child on the account' tier (confidence 0.7) — still enough combined with strong OCR/AI/date signals to clear AUTO_ACCEPT."
+  }
+}
