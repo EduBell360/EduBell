@@ -245,6 +245,12 @@ export interface FakeDocumentProcessingJob {
   attemptCount: number;
   status: string;
   errorMessage: string | null;
+  ocrConfidence: number | null;
+  aiModel: string | null;
+  aiPromptVersion: string | null;
+  aiSchemaVersion: string | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
   createdAt: Date;
 }
 

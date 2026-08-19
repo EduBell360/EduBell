@@ -1,16 +1,27 @@
 """Real Claude implementation, Python side (spec §26). The only module in the
-worker allowed to import the `anthropic` SDK. Implements versioned prompts
-for academic-relevance classification and event extraction, with strict
-JSON-schema validation of the response (spec §57) — built out fully in
-Part 20 alongside vision-fallback support for low-OCR-confidence documents.
+worker allowed to import the `anthropic` SDK.
+
+Uses forced tool-use (tool_choice pinned to record_candidate_events) rather
+than asking the model to emit JSON in prose and then parsing it — this is
+what "AI outputs MUST conform to strict JSON schemas" (spec §57) actually
+means in practice with a real model API: the schema is enforced at
+generation time, not hoped for after the fact.
 """
 
 from __future__ import annotations
 
+import base64
+import logging
 from typing import Any
 
 from ...config import WorkerConfig
 from .base import AIProvider
+from .prompts import get_prompt
+from .schema import EXTRACTION_TOOL_SCHEMA, validate_candidates
+
+logger = logging.getLogger(__name__)
+
+MAX_TOKENS = 4096
 
 
 class ClaudeProvider(AIProvider):
@@ -18,7 +29,51 @@ class ClaudeProvider(AIProvider):
         if not config.claude_api_key:
             raise RuntimeError("ClaudeProvider selected (AI_PROVIDER=claude) but CLAUDE_API_KEY is not set. See .env.example.")
         self._config = config
-        self._client = None  # lazily constructed in Part 20 to avoid import cost when unused
+        self._client = None  # lazily constructed to avoid the import cost when unused
 
-    def classify_and_extract(self, prompt_version: str, ocr_text: str, context: dict[str, Any]) -> dict[str, Any]:
-        raise NotImplementedError("ClaudeProvider.classify_and_extract lands in Part 20.")
+    def _get_client(self):
+        if self._client is None:
+            import anthropic  # deferred: optional/heavy dependency, only needed on this path
+
+            self._client = anthropic.Anthropic(api_key=self._config.claude_api_key)
+        return self._client
+
+    def classify_and_extract(
+        self,
+        prompt_version: str,
+        ocr_text: str,
+        context: dict[str, Any],
+        document_bytes: bytes | None = None,
+        mime_type: str | None = None,
+    ) -> dict[str, Any]:
+        client = self._get_client()
+        system_prompt = get_prompt(prompt_version)
+
+        content: list[dict[str, Any]] = []
+        if document_bytes is not None and mime_type is not None:
+            # Vision fallback (spec §25) — only reached for low-OCR-confidence
+            # documents, never for every upload (spec §25/§56 cost control).
+            # Claude reads PDFs and images natively; no local rasterization
+            # of PDF pages is needed on this worker's side.
+            content.append(
+                {
+                    "type": "document" if mime_type == "application/pdf" else "image",
+                    "source": {"type": "base64", "media_type": mime_type, "data": base64.b64encode(document_bytes).decode("ascii")},
+                },
+            )
+        content.append({"type": "text", "text": f"OCR TEXT (may be empty if a document/image is attached above):\n\n{ocr_text}"})
+
+        response = client.messages.create(
+            model=self._config.claude_model,
+            max_tokens=MAX_TOKENS,
+            system=system_prompt,
+            tools=[EXTRACTION_TOOL_SCHEMA],
+            tool_choice={"type": "tool", "name": "record_candidate_events"},
+            messages=[{"role": "user", "content": content}],
+        )
+
+        tool_use = next((block for block in response.content if getattr(block, "type", None) == "tool_use"), None)
+        raw = tool_use.input if tool_use is not None else {"isAcademicallyRelevant": False, "events": []}
+        validated = validate_candidates(raw)
+
+        return {**validated, "model": self._config.claude_model, "promptVersion": prompt_version}

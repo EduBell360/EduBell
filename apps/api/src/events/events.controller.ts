@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
 import { EventsService } from "./events.service";
@@ -14,8 +14,11 @@ export class EventsController {
 
   @Get()
   @ApiOkResponse({ type: EventResponseDto, isArray: true })
-  findAll(@CurrentAccount() account: AccountContext): Promise<EventResponseDto[]> {
-    return this.eventsService.findAllForAccount(account.id);
+  findAll(
+    @CurrentAccount() account: AccountContext,
+    @Query("sourceDocumentId") sourceDocumentId?: string,
+  ): Promise<EventResponseDto[]> {
+    return this.eventsService.findAllForAccount(account.id, sourceDocumentId);
   }
 
   @Get(":id")
@@ -44,5 +47,13 @@ export class EventsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<void> {
     return this.eventsService.remove(account.id, id);
+  }
+
+  /// Part 23 (Review Extracted Events) — no body: editing and confirming
+  /// are separate actions (PATCH for edits, this for "looks good").
+  @Post(":id/confirm")
+  @ApiOkResponse({ type: EventResponseDto })
+  confirm(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<EventResponseDto> {
+    return this.eventsService.confirmReview(account.id, id);
   }
 }

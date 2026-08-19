@@ -53,13 +53,16 @@ function buildService() {
 }
 
 describe("DocumentsService", () => {
-  it("upload() validates, writes to quarantine storage, persists QUARANTINED, and enqueues a scan", async () => {
+  it("upload() validates, writes to quarantine storage, enqueues a scan, and moves to SCANNING", async () => {
     const { service, prisma, uploads, enqueued } = buildService();
     const buffer = await buildPdf(2);
 
     const result = await service.upload(ACCOUNT_A, { buffer, originalname: "circular.pdf" });
 
-    expect(result.status).toBe("QUARANTINED");
+    // QUARANTINED is the row's initial state (asserted via prisma below);
+    // the response reflects SCANNING, set right after the enqueue succeeds
+    // (Part 18) — see documents.service.ts's comment on why.
+    expect(result.status).toBe("SCANNING");
     expect(uploads).toHaveLength(1);
     expect(uploads[0].key).toMatch(/^quarantine\//);
     expect(uploads[0].contentType).toBe("application/pdf");
@@ -67,10 +70,12 @@ describe("DocumentsService", () => {
     const [stored] = prisma.document._all();
     expect(stored.accountId).toBe(ACCOUNT_A);
     expect(stored.pageCount).toBe(2);
+    expect(stored.status).toBe("SCANNING");
 
     expect(enqueued).toHaveLength(1);
     expect(enqueued[0].queueName).toBe(QUEUE_NAMES.DOCUMENT_SCAN_REQUESTED);
     expect((enqueued[0].payload as { documentId: string }).documentId).toBe(result.id);
+    expect((enqueued[0].payload as { mimeType: string }).mimeType).toBe("application/pdf");
   });
 
   it("upload() rejects an invalid file before ever touching storage or the database", async () => {

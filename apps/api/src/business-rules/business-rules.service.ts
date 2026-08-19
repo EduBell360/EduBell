@@ -1,0 +1,226 @@
+import { Injectable, Logger } from "@nestjs/common";
+import {
+  ChangeType,
+  ConfidenceOutcome,
+  CreatedByType,
+  DocumentStatus,
+  EventStatus,
+  EventType,
+  InputSourceType,
+  OriginType,
+  ProcessingMethodType,
+} from "@edubell/shared-types";
+import { AppConfigService } from "../config/app-config.service";
+import { PrismaService } from "../database/prisma.service";
+import { EventHistoryService } from "../event-history/event-history.service";
+import { matchChild, type ChildLite } from "./child-matcher";
+import { routeConfidence, scoreCandidate } from "./confidence-scoring";
+import { combineDateAndTime, parseDateOnly } from "./date-helpers";
+import type { CandidateEventPayload, DocumentProcessCompletedPayload } from "./document-process-completed.payload";
+
+type CandidateResult = "created-auto" | "created-review" | "skipped";
+
+/// The deterministic layer between AI candidates and persisted Events (spec
+/// §21, §27, §31, §32) — the AI worker (Part 19/20) never writes an Event
+/// row itself (Business Rule 5: AI is never the final authority). This
+/// service does, after independently re-checking every candidate's event
+/// type, child assignment, and confidence.
+@Injectable()
+export class BusinessRulesService {
+  private readonly logger = new Logger(BusinessRulesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly eventHistory: EventHistoryService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  async handleProcessCompleted(payload: DocumentProcessCompletedPayload): Promise<void> {
+    // Idempotency key (spec §54: "use idempotency keys where appropriate")
+    // — checked first, before even fetching the document, since this is the
+    // authoritative "have we already done this work" check for this stage.
+    const alreadyDone = await this.prisma.documentProcessingJob.findFirst({
+      where: { documentId: payload.documentId, stage: "BUSINESS_RULES", status: "COMPLETED" },
+    });
+    if (alreadyDone) {
+      this.logger.warn(`Document ${payload.documentId} was already processed by business rules — ignoring duplicate delivery.`);
+      return;
+    }
+
+    const document = await this.prisma.document.findUnique({ where: { id: payload.documentId } });
+    if (!document) {
+      this.logger.warn(`Received process completion for unknown document ${payload.documentId} — ignoring.`);
+      return;
+    }
+    if (document.status !== DocumentStatus.PROCESSING && document.status !== DocumentStatus.READY_FOR_PROCESSING) {
+      this.logger.warn(
+        `Document ${payload.documentId} is already past the process stage (status=${document.status}) — ignoring duplicate completion.`,
+      );
+      return;
+    }
+
+    if (payload.status === "FAILED") {
+      await this.prisma.document.update({
+        where: { id: document.id },
+        data: { status: DocumentStatus.FAILED, rejectionReason: payload.reason ?? "Processing could not be completed." },
+      });
+    } else if (!payload.isAcademicallyRelevant || !payload.events || payload.events.length === 0) {
+      // spec §28: "If classified irrelevant: Do not create events. Inform
+      // the user. ... Record rejection status."
+      await this.prisma.document.update({
+        where: { id: document.id },
+        data: { status: DocumentStatus.REJECTED, rejectionReason: "No academic events were found in this document." },
+      });
+    } else {
+      await this.processCandidatesAndUpdateStatus(document.id, document.accountId, payload);
+    }
+
+    await this.recordJobCompleted(payload);
+  }
+
+  private async processCandidatesAndUpdateStatus(
+    documentId: string,
+    accountId: string,
+    payload: DocumentProcessCompletedPayload,
+  ): Promise<void> {
+    const children = await this.prisma.child.findMany({ where: { accountId, deletedAt: null } });
+    const ocrConfidence = payload.ocrConfidence ?? 0;
+
+    let createdCount = 0;
+    let needsReviewCount = 0;
+    let skippedCount = 0;
+
+    for (const candidate of payload.events ?? []) {
+      const result = await this.processCandidate(documentId, candidate, children, ocrConfidence);
+      if (result === "created-auto") createdCount += 1;
+      else if (result === "created-review") {
+        createdCount += 1;
+        needsReviewCount += 1;
+      } else skippedCount += 1;
+    }
+
+    let status: DocumentStatus;
+    let rejectionReason: string | null = null;
+    if (createdCount === 0) {
+      // Relevant, and the AI found candidates, but none survived child-
+      // matching/confidence checks — don't silently mark COMPLETED with
+      // nothing to show for it, and don't REJECT either (this document
+      // really does contain events; the parent should be told to add them).
+      status = DocumentStatus.REVIEW_REQUIRED;
+      rejectionReason = "We found possible events in this document but couldn't confidently extract or assign them — please add them manually.";
+    } else if (needsReviewCount > 0 || skippedCount > 0) {
+      status = DocumentStatus.REVIEW_REQUIRED;
+    } else {
+      status = DocumentStatus.COMPLETED;
+    }
+
+    await this.prisma.document.update({ where: { id: documentId }, data: { status, rejectionReason } });
+  }
+
+  private async processCandidate(
+    documentId: string,
+    candidate: CandidateEventPayload,
+    children: ChildLite[],
+    ocrConfidence: number,
+  ): Promise<CandidateResult> {
+    if (!Object.values(EventType).includes(candidate.eventType as EventType)) {
+      this.logger.warn(`Dropping candidate with an unrecognized eventType "${candidate.eventType}" for document ${documentId}.`);
+      return "skipped";
+    }
+
+    const match = matchChild(candidate.childClues, children);
+    if (!match.childId) {
+      this.logger.warn(`Could not determine a child for candidate "${candidate.title}" on document ${documentId}: ${match.reason}.`);
+      return "skipped";
+    }
+
+    // startDateTime defaults to midnight when no startTime is given (a
+    // sensible "date-only/all-day event" reading) — but endDateTime must
+    // NOT get that same default: defaulting a missing endTime to midnight
+    // would put it *before* a same-day startDateTime that does have a
+    // time (e.g. start 09:00, no endTime -> end would land at 00:00,
+    // chronologically earlier). No endTime means no end datetime at all.
+    const startDateTime = combineDateAndTime(candidate.date, candidate.startTime);
+    const endDateTime = candidate.endTime ? combineDateAndTime(candidate.date, candidate.endTime) : null;
+    const deadline = parseDateOnly(candidate.deadline);
+    const hasAnyDate = Boolean(startDateTime || deadline);
+    const providedDates = [candidate.date, candidate.deadline].filter((value): value is string => Boolean(value));
+    const allProvidedDatesParse = providedDates.every((value) => !Number.isNaN(new Date(value).getTime()));
+
+    const { overall, reasons } = scoreCandidate({
+      ocrConfidence,
+      aiConfidence: candidate.confidence,
+      childMatchConfidence: match.confidence,
+      title: candidate.title,
+      hasAnyDate,
+      allProvidedDatesParse,
+    });
+    const outcome = routeConfidence(overall, this.config.get("CONFIDENCE_AUTO_ACCEPT_MIN"), this.config.get("CONFIDENCE_REVIEW_MIN"));
+
+    if (outcome === ConfidenceOutcome.FAILED) {
+      this.logger.warn(`Candidate "${candidate.title}" for document ${documentId} scored ${overall} (below FAILED threshold) — not creating an event.`);
+      return "skipped";
+    }
+
+    // Dedup guard (Part 22) — defense in depth beyond the job-level
+    // idempotency key in handleProcessCompleted(): a redelivered message
+    // for this document must not create a second copy of the same event.
+    const existing = await this.prisma.event.findFirst({
+      where: { sourceDocumentId: documentId, childId: match.childId, title: candidate.title },
+    });
+    if (existing) {
+      this.logger.warn(`Event "${candidate.title}" already exists for document ${documentId} — skipping duplicate create.`);
+      return outcome === ConfidenceOutcome.AUTO_ACCEPT ? "created-auto" : "created-review";
+    }
+
+    const event = await this.prisma.event.create({
+      data: {
+        childId: match.childId,
+        title: candidate.title,
+        eventType: candidate.eventType as EventType,
+        startDateTime,
+        endDateTime,
+        deadline,
+        description: candidate.description ?? null,
+        location: candidate.location ?? null,
+        sourceDocumentId: documentId,
+        sourcePageNumber: candidate.sourcePage ?? null,
+        extractionConfidence: overall,
+        confidenceOutcome: outcome,
+        confidenceReasons: [...reasons, match.reason],
+        // Provenance quartet (Business Rule 12: never client-settable) —
+        // HYBRID because a deterministic rules layer (this service)
+        // independently re-checks and gates every AI candidate before it
+        // becomes an Event, not pure AI and not pure RULE.
+        createdBy: CreatedByType.SYSTEM,
+        inputSource: InputSourceType.DOCUMENT_UPLOAD,
+        origin: OriginType.UNKNOWN,
+        processingMethod: ProcessingMethodType.HYBRID,
+        updatedBy: CreatedByType.SYSTEM,
+        status: EventStatus.ACTIVE,
+        deletedAt: null,
+      },
+    });
+
+    await this.eventHistory.record(event.id, CreatedByType.SYSTEM, ChangeType.CREATE, []);
+    return outcome === ConfidenceOutcome.AUTO_ACCEPT ? "created-auto" : "created-review";
+  }
+
+  private async recordJobCompleted(payload: DocumentProcessCompletedPayload): Promise<void> {
+    await this.prisma.documentProcessingJob.create({
+      data: {
+        documentId: payload.documentId,
+        stage: "BUSINESS_RULES",
+        attemptCount: 1,
+        status: "COMPLETED",
+        errorMessage: payload.status === "FAILED" ? (payload.reason ?? null) : null,
+        ocrConfidence: payload.ocrConfidence ?? null,
+        aiModel: payload.aiModel ?? null,
+        aiPromptVersion: payload.aiPromptVersion ?? null,
+        aiSchemaVersion: this.config.get("AI_PROMPT_SCHEMA_VERSION"),
+        startedAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
+  }
+}
