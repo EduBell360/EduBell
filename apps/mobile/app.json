@@ -27,7 +27,9 @@
     },
     "plugins": ["expo-router", "expo-secure-store"],
     "extra": {
-      "apiBaseUrl": "http://localhost:3000"
+      "apiBaseUrl": "http://localhost:3000",
+      "auth0Domain": "",
+      "auth0NativeClientId": ""
     }
   }
 }
