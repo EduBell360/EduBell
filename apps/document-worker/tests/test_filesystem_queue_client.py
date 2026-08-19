@@ -27,12 +27,16 @@ def _config(tmp_path, queue_provider="local-fs") -> WorkerConfig:
         r2_endpoint=None,
         ocr_provider="fixture",
         paddleocr_lang="en",
+        ocr_confidence_threshold=0.6,
+        normalize_max_dimension_px=4000,
+        normalize_jpeg_quality=85,
         ai_provider="null",
         claude_api_key=None,
         claude_model="claude-sonnet-4-5",
         ai_prompt_schema_version="v1",
         clamav_host="localhost",
         clamav_port=3310,
+        upload_max_pdf_pages=30,
     )
 
 

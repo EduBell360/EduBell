@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { ChangeType, CreatedByType } from "@edubell/shared-types";
+import { ChangeType, ConfidenceOutcome, CreatedByType, DocumentStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { EventHistoryService } from "../event-history/event-history.service";
 import type { CreateEventDto } from "./dto/create-event.dto";
@@ -49,12 +49,17 @@ export class EventsService {
     private readonly eventHistory: EventHistoryService,
   ) {}
 
-  async findAllForAccount(accountId: string): Promise<EventResponseDto[]> {
+  /// sourceDocumentId (Part 23: Review Extracted Events) always combines
+  /// with the childId-in-this-account scope below, so passing another
+  /// account's document id can never leak events — it just matches nothing.
+  async findAllForAccount(accountId: string, sourceDocumentId?: string): Promise<EventResponseDto[]> {
     const children = await this.prisma.child.findMany({ where: { accountId } });
     const childIds = children.map((c) => c.id);
     if (childIds.length === 0) return [];
 
-    const events = await this.prisma.event.findMany({ where: { childId: { in: childIds }, deletedAt: null } });
+    const events = await this.prisma.event.findMany({
+      where: { childId: { in: childIds }, deletedAt: null, ...(sourceDocumentId ? { sourceDocumentId } : {}) },
+    });
     return events.map((e) => this.toResponseDto(e)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
@@ -144,6 +149,52 @@ export class EventsService {
       data: { status: "DELETED", deletedAt: new Date(), updatedBy: "PARENT" },
     });
     await this.eventHistory.record(eventId, CreatedByType.PARENT, ChangeType.DELETE, []);
+    // A removed candidate can no longer block its source document's review
+    // (Part 23) — if it was the last one pending, the document is done.
+    await this.maybeCompleteDocumentReview(existing.sourceDocumentId);
+  }
+
+  /// Part 23 (Review Extracted Events, spec §33): "Parent confirmation makes
+  /// the event authoritative." Flips a REVIEW_REQUIRED candidate to
+  /// AUTO_ACCEPT — idempotent (confirming an already-confirmed event is a
+  /// harmless no-op) so the mobile screen never has to track whether it
+  /// already called this. Editing is a separate action (plain update()); a
+  /// parent can edit fields and confirm in either order, or confirm without
+  /// editing at all if the extraction already looked right.
+  async confirmReview(accountId: string, eventId: string): Promise<EventResponseDto> {
+    const existing = await this.findOwned(accountId, eventId);
+
+    if (existing.confidenceOutcome === ConfidenceOutcome.REVIEW_REQUIRED) {
+      await this.prisma.event.update({
+        where: { id: existing.id },
+        data: { confidenceOutcome: ConfidenceOutcome.AUTO_ACCEPT, updatedBy: "PARENT" },
+      });
+      await this.eventHistory.record(eventId, CreatedByType.PARENT, ChangeType.UPDATE, [
+        { fieldName: "confidenceOutcome", oldValue: ConfidenceOutcome.REVIEW_REQUIRED, newValue: ConfidenceOutcome.AUTO_ACCEPT },
+      ]);
+      await this.maybeCompleteDocumentReview(existing.sourceDocumentId);
+    }
+
+    const confirmed = await this.prisma.event.findUnique({ where: { id: eventId } });
+    return this.toResponseDto(confirmed!);
+  }
+
+  /// A source Document sits in REVIEW_REQUIRED (Part 21) while it has any
+  /// AUTO_ACCEPT-pending candidate events. Once the last one is confirmed or
+  /// removed, the document itself is done — this is the one place that
+  /// transition happens, so confirmReview()/remove() never have to know
+  /// about Document at all beyond calling this.
+  private async maybeCompleteDocumentReview(sourceDocumentId: string | null): Promise<void> {
+    if (!sourceDocumentId) return;
+    const document = await this.prisma.document.findUnique({ where: { id: sourceDocumentId } });
+    if (!document || document.status !== DocumentStatus.REVIEW_REQUIRED) return;
+
+    const stillPending = await this.prisma.event.count({
+      where: { sourceDocumentId, status: "ACTIVE", confidenceOutcome: ConfidenceOutcome.REVIEW_REQUIRED },
+    });
+    if (stillPending === 0) {
+      await this.prisma.document.update({ where: { id: sourceDocumentId }, data: { status: DocumentStatus.COMPLETED, rejectionReason: null } });
+    }
   }
 
   private diffFields(before: EventRow, after: EventRow): Array<{ fieldName: string; oldValue: string | null; newValue: string | null }> {

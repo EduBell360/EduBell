@@ -32,3 +32,13 @@ export const MANUAL_EVENT_CATEGORY_OPTIONS = MANUAL_EVENT_CATEGORIES.map((value)
   value,
   label: LABELS[value],
 }));
+
+/// The full EventType set, used for editing an *existing* event (Edit Event
+/// screen, Part 23's Review Extracted Events) — unlike creating a brand-new
+/// one, editing must allow keeping/choosing an extraction-only category
+/// (e.g. HOMEWORK) an AI-created event may already be in (Business Rule 6;
+/// see UpdateEventDto's doc comment on the matching server-side relaxation).
+export const ALL_EVENT_CATEGORY_OPTIONS = Object.values(EventType).map((value) => ({
+  value,
+  label: LABELS[value],
+}));

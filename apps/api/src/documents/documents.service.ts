@@ -80,17 +80,23 @@ export class DocumentsService {
       },
     });
 
-    // Part 18 (malware scan) is the consumer; no subscriber exists yet, so
-    // this enqueue is inert today (the in-process QueueProvider just logs
-    // and drops it) — wiring it now means Part 18 needs no DocumentsService
-    // changes at all, only a subscribe() call.
+    // Part 18's worker-side scan needs the mime type to decide how to
+    // normalize (image vs PDF) — included here rather than re-derived from
+    // the storage key's extension on the worker side.
     await this.queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_REQUESTED, {
       documentId: document.id,
       accountId,
       storageKeyQuarantine: storageKey,
+      mimeType: validated.detectedMimeType,
     });
 
-    return this.toResponseDto(document);
+    // SCANNING is set here (not at create()) so QUARANTINED still means
+    // exactly "sitting in quarantine storage, not yet sent for scanning" —
+    // this optimistically assumes the enqueue above will be delivered,
+    // which is fine for a dev queue with no real delay; DocumentScanCompletionListener
+    // (Part 18) is what moves it past SCANNING once the worker responds.
+    const scanning = await this.prisma.document.update({ where: { id: document.id }, data: { status: DocumentStatus.SCANNING } });
+    return this.toResponseDto(scanning);
   }
 
   private async findOwned(accountId: string, documentId: string): Promise<DocumentRow> {

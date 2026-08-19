@@ -8,6 +8,7 @@ import { apiClient } from "../../../../src/api/client";
 import { EventForm, type EventFormValues } from "../../../../src/components/EventForm";
 import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 import { parseLocalDateTimeInput, formatForDisplay } from "../../../../src/utils/datetime";
+import { ALL_EVENT_CATEGORY_OPTIONS } from "../../../../src/utils/event-type-labels";
 
 /// Edit Event (spec §39, screen 8; spec §33 "Parent can edit"). Every field
 /// change here lands as a Business-Rule-7 history row server-side
@@ -82,6 +83,7 @@ export default function EditEventScreen() {
         submitting={submitting}
         error={error}
         onSubmit={handleSubmit}
+        categoryOptions={ALL_EVENT_CATEGORY_OPTIONS}
         initialValues={{
           childId: event.childId,
           title: event.title,
