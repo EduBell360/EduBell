@@ -2,28 +2,38 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
-import { useAuth } from "../../src/store/auth-context";
+import { useAuth, type OtpIdentifiers } from "../../src/store/auth-context";
 
-/// OTP Verification screen (spec §39, screen 3). Dual-OTP auth: two
-/// independent codes must both verify — one sent via SMS to the phone
-/// number, one via email. The API's error message is deliberately generic
-/// ("Invalid or expired code.") for any failure reason, including which
-/// code was wrong (spec §11) — this screen just surfaces it as-is.
+/// OTP Verification screen (spec §39, screen 3). Shared-OTP auth: one code
+/// is sent via both SMS and email — a parent only needs to check whichever
+/// channel they have on hand and enter that single code here. Only
+/// whichever identifier(s) the login screen actually collected are passed
+/// through as route params (the server resolves the rest — see
+/// AuthService.resolveIdentifiers). The API's error message is
+/// deliberately generic ("Invalid or expired code.") for any failure
+/// reason (spec §11) — this screen just surfaces it as-is.
 export default function OtpVerifyScreen() {
-  const { phoneNumber, email } = useLocalSearchParams<{ phoneNumber: string; email: string }>();
+  const { phoneNumber, email, firstName, lastName } = useLocalSearchParams<{
+    phoneNumber?: string;
+    email?: string;
+    firstName?: string;
+    lastName?: string;
+  }>();
+  const identifiers: OtpIdentifiers = { phoneNumber: phoneNumber || undefined, email: email || undefined };
   const { verifyOtp, requestOtp } = useAuth();
-  const [phoneCode, setPhoneCode] = useState("");
-  const [emailCode, setEmailCode] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
 
+  const contactLine = [phoneNumber, email].filter(Boolean).join(" and ");
+
   async function handleVerify() {
     setError(undefined);
     setLoading(true);
     try {
-      await verifyOtp(phoneNumber, email, phoneCode, emailCode);
+      await verifyOtp(identifiers, code, { firstName, lastName });
       router.replace("/(app)/dashboard");
     } catch {
       setError("Invalid or expired code. Please try again.");
@@ -37,10 +47,10 @@ export default function OtpVerifyScreen() {
     setError(undefined);
     setResent(false);
     try {
-      await requestOtp(phoneNumber, email);
+      await requestOtp(identifiers);
       setResent(true);
     } catch {
-      setError("Couldn't resend the codes. Please try again.");
+      setError("Couldn't resend the code. Please try again.");
     } finally {
       setResending(false);
     }
@@ -49,31 +59,21 @@ export default function OtpVerifyScreen() {
   return (
     <View style={styles.container}>
       <Text style={styles.heading}>Verify it's you</Text>
-      <Text style={styles.subheading}>
-        Enter the code sent to {phoneNumber} and the code sent to {email}
-      </Text>
+      <Text style={styles.subheading}>We sent a code to {contactLine || "your phone or email"} — enter it below.</Text>
 
       <TextField
-        label="Code sent by SMS"
+        label="Verification code"
         placeholder="123456"
         keyboardType="number-pad"
         maxLength={8}
-        value={phoneCode}
-        onChangeText={setPhoneCode}
-      />
-      <TextField
-        label="Code sent by email"
-        placeholder="654321"
-        keyboardType="number-pad"
-        maxLength={8}
-        value={emailCode}
-        onChangeText={setEmailCode}
+        value={code}
+        onChangeText={setCode}
         error={error}
       />
 
-      <Button label="Verify" onPress={handleVerify} loading={loading} disabled={phoneCode.length < 4 || emailCode.length < 4} />
+      <Button label="Verify" onPress={handleVerify} loading={loading} disabled={code.length < 4} />
       <View style={styles.resendRow}>
-        <Button label={resent ? "Codes resent" : "Resend codes"} onPress={handleResend} variant="ghost" loading={resending} />
+        <Button label={resent ? "Code resent" : "Resend code"} onPress={handleResend} variant="ghost" loading={resending} />
       </View>
     </View>
   );
