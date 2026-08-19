@@ -729,4 +729,49 @@ Claude/PaddleOCR/network calls. All 14 fixtures pass both suites unmodified
 on first run (200 apps/api tests total, up from 185; 65 document-worker
 tests total, up from 35 — this state of the repo).
 
-**Next**: Part 28 — Consent & Privacy Foundations.
+Part 28 — Consent & Privacy Foundations: a new `ConsentModule`
+(`GET /consent`, `POST /consent/grant`, `POST /consent/withdraw`) turns the
+`ConsentRecord` table (already present since Part 2) into a real feature —
+`consentType`/`version`/`purpose` are deliberately opaque, unvalidated-
+against-a-fixed-list strings (spec §47: "flexible architecture so detailed
+compliance requirements can be strengthened later" — this repo does not
+invent the actual legal policy). Each `grant()` call creates a new
+immutable record; `withdraw()` flips the most recent active record's
+status to `WITHDRAWN` and stamps `withdrawnAt` rather than deleting it, so
+re-granting later creates a fresh record instead of reviving history. A new
+generic `AuditLogService` (`apps/api/src/audit/`) writes to the equally
+pre-existing but previously-unused `AuditLog` table (spec §52-53) —
+deliberately best-effort (a failed audit write is logged and swallowed,
+never allowed to fail the operation it's auditing) — and now backs both
+consent grant/withdraw and account deletion.
+
+Account/data deletion architecture (spec §47) landed as
+`DELETE /parents/me` → `ParentsService.deleteSelf()`: soft-deletes the
+account (`status: DELETED`, `deletedAt` set — never a hard delete, same
+rationale as every other soft-deleted model in this schema), cascades to
+soft-delete every active child (new `ChildrenService.removeAllForAccount()`)
+and every non-deleted document (new `DocumentsService.removeAllForAccount()`)
+on the account, and writes one `ACCOUNT_DELETED` audit row recording how
+many of each were archived. Events are deliberately left untouched, exactly
+as removing a single child already leaves that child's events untouched.
+This also turned out to be the account's entire session-revocation
+mechanism for free: `JwtAuthGuard` already rejected any token whose account
+has `deletedAt`/`status: DELETED` (existing Part 5 code, written for a
+different reason), so a deleted account's existing bearer token 401s on the
+very next request with no separate token-blacklist table needed. Mobile's
+Settings screen gained a "Delete account" action (native `Alert.alert`
+confirmation, no new UI dependency) that calls the endpoint, logs out
+locally, and returns to the login screen.
+
+Verified live against real Postgres: granted then withdrew a
+`PRIVACY_POLICY` consent (withdrawing a second time correctly 404s, "no
+active consent to withdraw"), added a child, deleted the account, and
+confirmed via direct SQL that the account is `DELETED`, the child is
+`ARCHIVED`, the consent record is `WITHDRAWN`, three audit rows exist in
+order (`CONSENT_GRANTED`, `CONSENT_WITHDRAWN`, `ACCOUNT_DELETED` with
+`{childrenArchived: 1, documentsArchived: 0}`), and the pre-deletion access
+token now 401s with "Invalid session." on `GET /parents/me`. 217 apps/api
+tests total (up from 200), full `pnpm -r build` clean, mobile Metro bundle
+fetch clean (1061 modules) — this state of the repo.
+
+**Next**: Part 29 — Admin Module + Admin Web App.

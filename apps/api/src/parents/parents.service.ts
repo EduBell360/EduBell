@@ -1,5 +1,9 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { AccountStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
+import { ChildrenService } from "../children/children.service";
+import { DocumentsService } from "../documents/documents.service";
+import { AuditLogService } from "../audit/audit-log.service";
 import type { UpdateParentDto } from "./dto/update-parent.dto";
 import type { ParentProfileDto } from "./dto/parent-profile.dto";
 
@@ -10,7 +14,12 @@ import type { ParentProfileDto } from "./dto/parent-profile.dto";
 /// can only ever read/write their own profile.
 @Injectable()
 export class ParentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly childrenService: ChildrenService,
+    private readonly documentsService: DocumentsService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
   async getSelf(accountId: string): Promise<ParentProfileDto> {
     const account = await this.prisma.account.findUnique({ where: { id: accountId } });
@@ -47,6 +56,42 @@ export class ParentsService {
       data,
     });
     return this.toProfileDto(updated);
+  }
+
+  /// Account/data deletion architecture (spec §47). Soft-delete only — same
+  /// rationale as everywhere else in this schema (Child->Event is a
+  /// required, cascading FK; hard-deleting an account would silently
+  /// destroy every child's event history). Cascades to the account's own
+  /// children and documents (each already has its own soft-delete method);
+  /// events are deliberately left untouched, exactly as removing a single
+  /// child already leaves that child's events untouched.
+  ///
+  /// This is also, today, the account's entire session-revocation
+  /// mechanism: JwtAuthGuard rejects any token whose account has
+  /// `deletedAt` set or `status: DELETED` on the very next request, so no
+  /// separate token blacklist is needed for an MVP with stateless JWTs.
+  async deleteSelf(accountId: string): Promise<void> {
+    const account = await this.prisma.account.findUnique({ where: { id: accountId } });
+    if (!account || account.deletedAt) {
+      throw new NotFoundException("Parent profile not found.");
+    }
+
+    const childrenArchived = await this.childrenService.removeAllForAccount(accountId);
+    const documentsArchived = await this.documentsService.removeAllForAccount(accountId);
+
+    await this.prisma.account.update({
+      where: { id: accountId },
+      data: { status: AccountStatus.DELETED, deletedAt: new Date() },
+    });
+
+    await this.auditLog.record({
+      actorType: "PARENT",
+      actorId: accountId,
+      action: "ACCOUNT_DELETED",
+      entityType: "Account",
+      entityId: accountId,
+      metadata: { childrenArchived, documentsArchived },
+    });
   }
 
   private toProfileDto(account: {
