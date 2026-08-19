@@ -137,7 +137,8 @@ function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
 
 export interface FakeOtpChallenge {
   id: string;
-  phoneNumber: string;
+  identifier: string;
+  channel: string;
   codeHash: string;
   attemptCount: number;
   expiresAt: Date;

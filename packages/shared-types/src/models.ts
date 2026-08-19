@@ -21,7 +21,7 @@ export interface Account {
   id: string;
   phoneNumber: string;
   displayName: string | null;
-  email: string | null;
+  email: string;
   status: AccountStatus;
   createdAt: string;
 }

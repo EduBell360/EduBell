@@ -7,29 +7,40 @@ import { ApiError } from "@edubell/api-client";
 import { useAuth } from "../../src/store/auth-context";
 import { isValidIndianMobileNumber, toE164IndianPhoneNumber } from "../../src/utils/phone";
 
-/// Login screen (spec §39, screen 2). Collects a bare 10-digit Indian
-/// mobile number, converts it to E.164 (see src/utils/phone.ts), and
-/// triggers POST /api/v1/auth/otp/request before handing off to the OTP
-/// verification screen — no session exists yet at this point.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/// Login screen (spec §39, screen 2). Dual-OTP auth: collects both a bare
+/// 10-digit Indian mobile number (converted to E.164, see
+/// src/utils/phone.ts) and an email address, and triggers POST
+/// /api/v1/auth/otp/request — which sends one code via SMS and a second via
+/// email. Both must verify (otp-verify.tsx) before a session exists.
 export default function LoginScreen() {
   const { requestOtp } = useAuth();
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
+
+  const emailValid = EMAIL_PATTERN.test(email.trim());
 
   async function handleSubmit() {
     if (!isValidIndianMobileNumber(phone)) {
       setError("Enter a valid 10-digit mobile number.");
       return;
     }
+    if (!emailValid) {
+      setError("Enter a valid email address.");
+      return;
+    }
     setError(undefined);
     setLoading(true);
     const phoneNumber = toE164IndianPhoneNumber(phone);
+    const trimmedEmail = email.trim();
     try {
-      await requestOtp(phoneNumber);
-      router.push({ pathname: "/(auth)/otp-verify", params: { phoneNumber } });
+      await requestOtp(phoneNumber, trimmedEmail);
+      router.push({ pathname: "/(auth)/otp-verify", params: { phoneNumber, email: trimmedEmail } });
     } catch (err) {
-      setError(err instanceof ApiError ? "Couldn't send the code. Please try again." : "Network error. Please try again.");
+      setError(err instanceof ApiError ? "Couldn't send the codes. Please try again." : "Network error. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -41,7 +52,7 @@ export default function LoginScreen() {
         <Ionicons name="school" size={30} color={colors.primaryText} />
       </View>
       <Text style={styles.heading}>Welcome to EduBell</Text>
-      <Text style={styles.subheading}>Enter your mobile number to get started</Text>
+      <Text style={styles.subheading}>Enter your mobile number and email to get started</Text>
 
       <TextField
         label="Mobile number"
@@ -50,10 +61,18 @@ export default function LoginScreen() {
         maxLength={10}
         value={phone}
         onChangeText={setPhone}
+      />
+      <TextField
+        label="Email address"
+        placeholder="priya@example.com"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        value={email}
+        onChangeText={setEmail}
         error={error}
       />
 
-      <Button label="Send OTP" onPress={handleSubmit} loading={loading} disabled={phone.length < 10} />
+      <Button label="Send codes" onPress={handleSubmit} loading={loading} disabled={phone.length < 10 || !emailValid} />
     </View>
   );
 }

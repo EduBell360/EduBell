@@ -22,6 +22,13 @@ enum AccountStatus {
   DELETED
 }
 
+/// Dual-OTP login (auth architecture change): both a phone code AND an
+/// email code must verify before a session is issued — see OtpChallengeService.
+enum OtpChannel {
+  PHONE
+  EMAIL
+}
+
 enum ChildStatus {
   ACTIVE
   ARCHIVED
@@ -132,9 +139,11 @@ model Account {
   phoneNumber String        @unique @map("phone_number")
   displayName String?       @map("display_name")
   status      AccountStatus @default(ACTIVE)
-  // Optional — phone+OTP remains the sole identity/login mechanism; an
-  // email is only ever a secondary notification target a parent may add.
-  email        String?      @map("email")
+  // Required (auth architecture change): every signup now verifies an
+  // email OTP alongside the phone OTP, so every account has one. Phone
+  // remains the unique identity/lookup key; email is a required attribute,
+  // not a second identity Auth0 authenticates against (see AuthService).
+  email       String        @map("email")
   // Push delivery target (Part 26). MVP: one device per parent, matching
   // this app's single-session-per-phone-number simplicity elsewhere — a
   // fresh registration simply overwrites the previous token/platform pair.
@@ -340,16 +349,21 @@ model EventChangeHistory {
 /// Only a hash + TTL is ever stored (never the raw OTP, spec §11/§52).
 /// Lives in Postgres rather than Redis per Decision D7 — no cache layer
 /// exists in the mandated MVP infra stack.
+/// One row per OTP challenge per channel — a single login attempt creates
+/// two rows (PHONE + EMAIL), verified independently by OtpChallengeService.
+/// `identifier` is the phone number (E.164) when channel=PHONE, or the
+/// email address when channel=EMAIL.
 model OtpChallenge {
-  id           String    @id @default(uuid()) @db.Uuid
-  phoneNumber  String    @map("phone_number")
-  codeHash     String    @map("code_hash")
-  attemptCount Int       @default(0) @map("attempt_count")
-  expiresAt    DateTime  @map("expires_at")
-  consumedAt   DateTime? @map("consumed_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
+  id           String     @id @default(uuid()) @db.Uuid
+  identifier   String     @map("identifier")
+  channel      OtpChannel @default(PHONE)
+  codeHash     String     @map("code_hash")
+  attemptCount Int        @default(0) @map("attempt_count")
+  expiresAt    DateTime   @map("expires_at")
+  consumedAt   DateTime?  @map("consumed_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
 
-  @@index([phoneNumber])
+  @@index([identifier, channel])
   @@map("otp_challenges")
 }
 
