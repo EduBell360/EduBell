@@ -19,6 +19,10 @@ import { WHATSAPP_PROVIDER } from "./whatsapp/whatsapp-provider.interface";
 import { ConsoleWhatsAppProvider } from "./whatsapp/console-whatsapp.provider";
 import { ConfigurableHttpWhatsAppProvider } from "./whatsapp/configurable-http-whatsapp.provider";
 
+import { EMAIL_PROVIDER } from "./email/email-provider.interface";
+import { ConsoleEmailProvider } from "./email/console-email.provider";
+import { ConfigurableHttpEmailProvider } from "./email/configurable-http-email.provider";
+
 import { PUSH_PROVIDER } from "./push/push-provider.interface";
 import { ConsolePushNotificationProvider } from "./push/console-push.provider";
 import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
@@ -82,6 +86,15 @@ import { ClaudeProvider } from "./ai/claude.provider";
       inject: [AppConfigService, ConsoleWhatsAppProvider, ConfigurableHttpWhatsAppProvider],
     },
 
+    ConsoleEmailProvider,
+    ConfigurableHttpEmailProvider,
+    {
+      provide: EMAIL_PROVIDER,
+      useFactory: (config: AppConfigService, dev: ConsoleEmailProvider, http: ConfigurableHttpEmailProvider) =>
+        config.get("EMAIL_PROVIDER") === "http" ? http : dev,
+      inject: [AppConfigService, ConsoleEmailProvider, ConfigurableHttpEmailProvider],
+    },
+
     ConsolePushNotificationProvider,
     FcmApnsPushProvider,
     {
@@ -103,6 +116,6 @@ import { ClaudeProvider } from "./ai/claude.provider";
       inject: [AppConfigService, NullAIProvider, ClaudeProvider],
     },
   ],
-  exports: [STORAGE_PROVIDER, QUEUE_PROVIDER, OTP_PROVIDER, WHATSAPP_PROVIDER, PUSH_PROVIDER, AI_PROVIDER],
+  exports: [STORAGE_PROVIDER, QUEUE_PROVIDER, OTP_PROVIDER, WHATSAPP_PROVIDER, EMAIL_PROVIDER, PUSH_PROVIDER, AI_PROVIDER],
 })
 export class ProvidersModule {}

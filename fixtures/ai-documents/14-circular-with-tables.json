@@ -1,0 +1,23 @@
+{
+  "documentType": "Circular with tables",
+  "description": "A tabular fee-schedule circular — each table row becomes its own DEADLINE event, all deadline-only (no event date), exercising the multi-event + deadline-only path together.",
+  "ocr": {
+    "text": "Fee Payment Schedule — Arjun\n\n| Term   | Due Date         |\n|--------|------------------|\n| Term 1 | 10 April 2026    |\n| Term 2 | 10 August 2026   |\n| Term 3 | 10 December 2026 |\n\nLate fee applies after the due date.",
+    "confidence": 0.94
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Term 1 Fee Payment Deadline", "eventType": "DEADLINE", "date": null, "startTime": null, "endTime": null, "deadline": "2026-04-10", "location": null, "childClues": "Arjun", "description": null, "sourcePage": 1, "confidence": 0.90 },
+      { "title": "Term 2 Fee Payment Deadline", "eventType": "DEADLINE", "date": null, "startTime": null, "endTime": null, "deadline": "2026-08-10", "location": null, "childClues": "Arjun", "description": null, "sourcePage": 1, "confidence": 0.88 },
+      { "title": "Term 3 Fee Payment Deadline", "eventType": "DEADLINE", "date": null, "startTime": null, "endTime": null, "deadline": "2026-12-10", "location": null, "childClues": "Arjun", "description": null, "sourcePage": 1, "confidence": 0.87 }
+    ]
+  },
+  "children": [{ "firstName": "Arjun", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 3,
+    "eventOutcomes": ["AUTO_ACCEPT", "AUTO_ACCEPT", "AUTO_ACCEPT"],
+    "notes": "Three table rows -> three deadline-only DEADLINE candidates, same explicitly-named child."
+  }
+}

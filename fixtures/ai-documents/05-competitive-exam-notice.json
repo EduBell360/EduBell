@@ -1,0 +1,21 @@
+{
+  "documentType": "Competitive exam notice",
+  "description": "COMPETITIVE_EXAM event (e.g. NTSE-style scholarship exam) with a precise date and start time.",
+  "ocr": {
+    "text": "NTSE Stage 1 Examination\n\nNeha is registered to appear for the NTSE Stage 1 examination on 15th November 2026, reporting time 9:30 AM, at the designated exam centre.",
+    "confidence": 0.92
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "NTSE Stage 1 Exam", "eventType": "COMPETITIVE_EXAM", "date": "2026-11-15", "startTime": "09:30", "endTime": null, "deadline": null, "location": "Designated exam centre", "childClues": "Neha", "description": null, "sourcePage": 1, "confidence": 0.88 }
+    ]
+  },
+  "children": [{ "firstName": "Neha", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "Explicit child name match, all signals strong."
+  }
+}

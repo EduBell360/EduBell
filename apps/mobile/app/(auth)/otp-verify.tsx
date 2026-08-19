@@ -4,14 +4,16 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import { useAuth } from "../../src/store/auth-context";
 
-/// OTP Verification screen (spec §39, screen 3). Wired to POST
-/// /api/v1/auth/otp/verify. The API's error message is deliberately generic
-/// ("Invalid or expired code.") for any failure reason (spec §11) — this
-/// screen just surfaces it as-is rather than guessing which case it was.
+/// OTP Verification screen (spec §39, screen 3). Dual-OTP auth: two
+/// independent codes must both verify — one sent via SMS to the phone
+/// number, one via email. The API's error message is deliberately generic
+/// ("Invalid or expired code.") for any failure reason, including which
+/// code was wrong (spec §11) — this screen just surfaces it as-is.
 export default function OtpVerifyScreen() {
-  const { phoneNumber } = useLocalSearchParams<{ phoneNumber: string }>();
+  const { phoneNumber, email } = useLocalSearchParams<{ phoneNumber: string; email: string }>();
   const { verifyOtp, requestOtp } = useAuth();
-  const [code, setCode] = useState("");
+  const [phoneCode, setPhoneCode] = useState("");
+  const [emailCode, setEmailCode] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
@@ -21,7 +23,7 @@ export default function OtpVerifyScreen() {
     setError(undefined);
     setLoading(true);
     try {
-      await verifyOtp(phoneNumber, code);
+      await verifyOtp(phoneNumber, email, phoneCode, emailCode);
       router.replace("/(app)/dashboard");
     } catch {
       setError("Invalid or expired code. Please try again.");
@@ -35,10 +37,10 @@ export default function OtpVerifyScreen() {
     setError(undefined);
     setResent(false);
     try {
-      await requestOtp(phoneNumber);
+      await requestOtp(phoneNumber, email);
       setResent(true);
     } catch {
-      setError("Couldn't resend the code. Please try again.");
+      setError("Couldn't resend the codes. Please try again.");
     } finally {
       setResending(false);
     }
@@ -46,22 +48,32 @@ export default function OtpVerifyScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.heading}>Verify your number</Text>
-      <Text style={styles.subheading}>Enter the code sent to {phoneNumber}</Text>
+      <Text style={styles.heading}>Verify it's you</Text>
+      <Text style={styles.subheading}>
+        Enter the code sent to {phoneNumber} and the code sent to {email}
+      </Text>
 
       <TextField
-        label="6-digit code"
+        label="Code sent by SMS"
         placeholder="123456"
         keyboardType="number-pad"
-        maxLength={6}
-        value={code}
-        onChangeText={setCode}
+        maxLength={8}
+        value={phoneCode}
+        onChangeText={setPhoneCode}
+      />
+      <TextField
+        label="Code sent by email"
+        placeholder="654321"
+        keyboardType="number-pad"
+        maxLength={8}
+        value={emailCode}
+        onChangeText={setEmailCode}
         error={error}
       />
 
-      <Button label="Verify" onPress={handleVerify} loading={loading} disabled={code.length < 4} />
+      <Button label="Verify" onPress={handleVerify} loading={loading} disabled={phoneCode.length < 4 || emailCode.length < 4} />
       <View style={styles.resendRow}>
-        <Button label={resent ? "Code resent" : "Resend code"} onPress={handleResend} variant="ghost" loading={resending} />
+        <Button label={resent ? "Codes resent" : "Resend codes"} onPress={handleResend} variant="ghost" loading={resending} />
       </View>
     </View>
   );

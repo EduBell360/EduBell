@@ -1,0 +1,33 @@
+{
+  "documentType": "School circular",
+  "description": "Routine single-event circular, clean scan, unambiguous single child mentioned by name.",
+  "ocr": {
+    "text": "GREENFIELD PUBLIC SCHOOL\nCircular No. 45/2026\n\nDear Parents,\n\nThis is to inform you that a Parent-Teacher Meeting for Amit's class (Grade 4) will be held on 5th September 2026 at 10:00 AM in the School Auditorium. Attendance is mandatory for both parents/guardians.\n\nRegards,\nPrincipal",
+    "confidence": 0.97
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      {
+        "title": "Parent-Teacher Meeting",
+        "eventType": "PTM",
+        "date": "2026-09-05",
+        "startTime": "10:00",
+        "endTime": null,
+        "deadline": null,
+        "location": "School Auditorium",
+        "childClues": "Amit",
+        "description": "Attendance is mandatory for both parents/guardians.",
+        "sourcePage": 1,
+        "confidence": 0.93
+      }
+    ]
+  },
+  "children": [{ "firstName": "Amit", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "Explicit child name match, all signals strong."
+  }
+}

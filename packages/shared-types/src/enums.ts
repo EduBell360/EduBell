@@ -91,6 +91,7 @@ export enum ConfidenceOutcome {
 export enum NotificationChannel {
   PUSH = "PUSH",
   WHATSAPP = "WHATSAPP",
+  EMAIL = "EMAIL",
 }
 
 export enum ChildStatus {
@@ -102,6 +103,13 @@ export enum AccountStatus {
   ACTIVE = "ACTIVE",
   SUSPENDED = "SUSPENDED",
   DELETED = "DELETED",
+}
+
+/// Dual-OTP login — both a phone code and an email code must verify before
+/// a session is issued. See OtpChallengeService.
+export enum OtpChannel {
+  PHONE = "PHONE",
+  EMAIL = "EMAIL",
 }
 
 export enum NotificationJobStatus {
