@@ -20,6 +20,63 @@ async function seedChild(prisma: FakePrismaService, accountId: string, firstName
   });
 }
 
+async function seedDocument(prisma: FakePrismaService, accountId: string, overrides: Partial<Record<string, unknown>> = {}) {
+  return prisma.document.create({
+    data: {
+      accountId,
+      originalFilename: "circular.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 100n,
+      contentHash: `hash-${Math.random()}`,
+      storageKeyQuarantine: null,
+      storageKeyProcessing: null,
+      storageKeyCanonical: null,
+      status: "REVIEW_REQUIRED",
+      rejectionReason: null,
+      pageCount: 1,
+      deletedAt: null,
+      ...overrides,
+    } as never,
+  });
+}
+
+/// Part 21's BusinessRulesService is what actually produces a
+/// REVIEW_REQUIRED event in production — reproduced by hand here (bypassing
+/// EventsService.create(), which is the manual-entry path and always sets
+/// confidenceOutcome to null) so Part 23's review-workflow methods have
+/// something realistic to act on.
+async function seedReviewCandidate(
+  prisma: FakePrismaService,
+  childId: string,
+  sourceDocumentId: string,
+  overrides: Partial<Record<string, unknown>> = {},
+) {
+  return prisma.event.create({
+    data: {
+      childId,
+      title: "Maths Exam",
+      eventType: "EXAM",
+      startDateTime: null,
+      endDateTime: null,
+      deadline: null,
+      description: null,
+      location: null,
+      sourceDocumentId,
+      sourcePageNumber: null,
+      extractionConfidence: 0.5,
+      confidenceOutcome: "REVIEW_REQUIRED",
+      createdBy: "SYSTEM",
+      inputSource: "DOCUMENT_UPLOAD",
+      origin: "UNKNOWN",
+      processingMethod: "HYBRID",
+      updatedBy: "SYSTEM",
+      status: "ACTIVE",
+      deletedAt: null,
+      ...overrides,
+    } as never,
+  });
+}
+
 describe("EventsService", () => {
   it("create() sets the full provenance quartet deterministically, never from client input", async () => {
     const { service, prisma } = buildService();
@@ -142,5 +199,107 @@ describe("EventsService", () => {
 
     expect(await service.findAllForAccount(ACCOUNT_A)).toHaveLength(0);
     await expect(service.findOneForAccount(ACCOUNT_A, event.id)).rejects.toThrow(NotFoundException);
+  });
+
+  it("findAllForAccount filters by sourceDocumentId when given (Part 23)", async () => {
+    const { service, prisma } = buildService();
+    const child = await seedChild(prisma, ACCOUNT_A);
+    const docA = await seedDocument(prisma, ACCOUNT_A);
+    const docB = await seedDocument(prisma, ACCOUNT_A);
+    await seedReviewCandidate(prisma, child.id, docA.id, { title: "From Doc A" });
+    await seedReviewCandidate(prisma, child.id, docB.id, { title: "From Doc B" });
+
+    const result = await service.findAllForAccount(ACCOUNT_A, docA.id);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe("From Doc A");
+  });
+
+  describe("confirmReview (Part 23)", () => {
+    it("flips a REVIEW_REQUIRED event to AUTO_ACCEPT and records history", async () => {
+      const { service, prisma } = buildService();
+      const child = await seedChild(prisma, ACCOUNT_A);
+      const document = await seedDocument(prisma, ACCOUNT_A);
+      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+
+      const result = await service.confirmReview(ACCOUNT_A, candidate.id);
+
+      expect(result.confidenceOutcome).toBe("AUTO_ACCEPT");
+      expect(result.updatedBy).toBe("PARENT");
+      const historyRows = prisma.eventChangeHistory._all().filter((h) => h.eventId === candidate.id);
+      expect(historyRows).toHaveLength(1);
+      expect(historyRows[0].fieldName).toBe("confidenceOutcome");
+    });
+
+    it("is idempotent — confirming an already-confirmed event writes no extra history", async () => {
+      const { service, prisma } = buildService();
+      const child = await seedChild(prisma, ACCOUNT_A);
+      const document = await seedDocument(prisma, ACCOUNT_A);
+      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+
+      await service.confirmReview(ACCOUNT_A, candidate.id);
+      await service.confirmReview(ACCOUNT_A, candidate.id);
+
+      const historyRows = prisma.eventChangeHistory._all().filter((h) => h.eventId === candidate.id);
+      expect(historyRows).toHaveLength(1);
+    });
+
+    it("completes the source document once its last pending candidate is confirmed", async () => {
+      const { service, prisma } = buildService();
+      const child = await seedChild(prisma, ACCOUNT_A);
+      const document = await seedDocument(prisma, ACCOUNT_A);
+      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+
+      await service.confirmReview(ACCOUNT_A, candidate.id);
+
+      const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
+      expect(updatedDoc!.status).toBe("COMPLETED");
+    });
+
+    it("leaves the source document REVIEW_REQUIRED while another candidate is still pending", async () => {
+      const { service, prisma } = buildService();
+      const child = await seedChild(prisma, ACCOUNT_A);
+      const document = await seedDocument(prisma, ACCOUNT_A);
+      const first = await seedReviewCandidate(prisma, child.id, document.id, { title: "First" });
+      await seedReviewCandidate(prisma, child.id, document.id, { title: "Second" });
+
+      await service.confirmReview(ACCOUNT_A, first.id);
+
+      const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
+      expect(updatedDoc!.status).toBe("REVIEW_REQUIRED");
+    });
+
+    it("throws NotFoundException for another account's event", async () => {
+      const { service, prisma } = buildService();
+      const childB = await seedChild(prisma, ACCOUNT_B);
+      const docB = await seedDocument(prisma, ACCOUNT_B);
+      const candidate = await seedReviewCandidate(prisma, childB.id, docB.id);
+
+      await expect(service.confirmReview(ACCOUNT_A, candidate.id)).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe("remove() and document review completion (Part 23)", () => {
+    it("completes the source document when the removed candidate was the last one pending", async () => {
+      const { service, prisma } = buildService();
+      const child = await seedChild(prisma, ACCOUNT_A);
+      const document = await seedDocument(prisma, ACCOUNT_A);
+      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+
+      await service.remove(ACCOUNT_A, candidate.id);
+
+      const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
+      expect(updatedDoc!.status).toBe("COMPLETED");
+    });
+
+    it("does not touch a document that isn't in REVIEW_REQUIRED (e.g. a plain manual event)", async () => {
+      const { service, prisma } = buildService();
+      const child = await seedChild(prisma, ACCOUNT_A);
+      const event = await service.create(ACCOUNT_A, { childId: child.id, title: "Manual Event", eventType: EventType.EXAM });
+
+      // sourceDocumentId is null for a manually-created event — remove()
+      // must not throw trying to look up a document that doesn't exist.
+      await expect(service.remove(ACCOUNT_A, event.id)).resolves.toBeUndefined();
+    });
   });
 });
