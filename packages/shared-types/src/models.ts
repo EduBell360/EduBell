@@ -21,6 +21,7 @@ export interface Account {
   id: string;
   phoneNumber: string;
   displayName: string | null;
+  email: string | null;
   status: AccountStatus;
   createdAt: string;
 }
@@ -93,4 +94,12 @@ export interface AcademicDocument {
   status: DocumentStatus;
   rejectionReason: string | null;
   createdAt: string;
+}
+
+/// Mirrors apps/api/src/preferences/dto/preferences-response.dto.ts exactly
+/// (Part 25) — deliberately just two booleans for the MVP UI even though
+/// the underlying NotificationPreference table supports per-category rows.
+export interface NotificationPreferences {
+  pushEnabled: boolean;
+  whatsappWeeklySummaryOptIn: boolean;
 }

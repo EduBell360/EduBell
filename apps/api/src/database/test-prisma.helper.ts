@@ -115,10 +115,16 @@ function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
     // `undefined` rather than the real DB's `0`/`null` — treat them the same
     // for matching purposes (`== null` catches both undefined and null).
     if (expected === null) return (row as Record<string, unknown>)[key] == null;
-    if (expected && typeof expected === "object" && "gt" in (expected as Record<string, unknown>)) {
-      const actual = (row as Record<string, unknown>)[key] as number | string | Date;
-      const bound = (expected as { gt: number | string | Date }).gt;
-      return actual > bound;
+    // Combined range filter (e.g. { gt: now, lt: windowEnd }) — both bounds
+    // are optional and independent, matching Prisma's gt/gte/lt/lte shape
+    // closely enough for this fake's needs (reminder-window queries, Part 26).
+    if (expected && typeof expected === "object" && ("gt" in (expected as Record<string, unknown>) || "lt" in (expected as Record<string, unknown>))) {
+      const actual = (row as Record<string, unknown>)[key] as number | string | Date | null | undefined;
+      if (actual == null) return false;
+      const bounds = expected as { gt?: number | string | Date; lt?: number | string | Date };
+      if (bounds.gt !== undefined && !(actual > bounds.gt)) return false;
+      if (bounds.lt !== undefined && !(actual < bounds.lt)) return false;
+      return true;
     }
     if (expected && typeof expected === "object" && "in" in (expected as Record<string, unknown>)) {
       const actual = (row as Record<string, unknown>)[key];
@@ -144,7 +150,10 @@ export interface FakeAccount {
   auth0UserId: string;
   phoneNumber: string;
   displayName: string | null;
+  email?: string | null;
   status: string;
+  pushToken?: string | null;
+  pushPlatform?: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -254,6 +263,43 @@ export interface FakeDocumentProcessingJob {
   createdAt: Date;
 }
 
+export interface FakeNotificationPreference {
+  id: string;
+  accountId: string;
+  channel: string;
+  eventType: string | null;
+  enabled: boolean;
+  frequency: string | null;
+  weeklySummaryOptIn: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FakeNotificationJob {
+  id: string;
+  accountId: string;
+  channel: string;
+  relatedEventId: string | null;
+  payloadSnapshot: unknown;
+  status: string;
+  providerMessageId: string | null;
+  scheduledFor: Date;
+  sentAt: Date | null;
+  errorMessage: string | null;
+  createdAt: Date;
+}
+
+export interface FakeConsentRecord {
+  id: string;
+  accountId: string;
+  consentType: string;
+  version: string;
+  purpose: string;
+  status: string;
+  grantedAt: Date;
+  withdrawnAt: Date | null;
+}
+
 export class FakePrismaService {
   otpChallenge = new FakeModel<FakeOtpChallenge>();
   account = new FakeModel<FakeAccount>();
@@ -261,6 +307,9 @@ export class FakePrismaService {
   school = new FakeModel<FakeSchool>();
   child = new FakeModel<FakeChild>();
   event = new FakeModel<FakeEvent>();
+  notificationPreference = new FakeModel<FakeNotificationPreference>();
+  notificationJob = new FakeModel<FakeNotificationJob>();
+  consentRecord = new FakeModel<FakeConsentRecord>();
   eventChangeHistory = new FakeModel<FakeEventChangeHistory>();
   document = new FakeModel<FakeDocument>();
   documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();

@@ -1,0 +1,297 @@
+import { FakePrismaService } from "../database/test-prisma.helper";
+import { fakeAppConfigService } from "../config/test-config.helper";
+import type { EmailMessage, EmailProvider } from "../providers/email/email-provider.interface";
+import type { PushNotification, PushNotificationProvider, PushSendResult } from "../providers/push/push-provider.interface";
+import type { WhatsAppMessage, WhatsAppProvider } from "../providers/whatsapp/whatsapp-provider.interface";
+import { NotificationsService } from "./notifications.service";
+
+const ACCOUNT_A = "aaaaaaaa-0000-0000-0000-000000000001";
+
+function buildService() {
+  const prisma = new FakePrismaService();
+  const config = fakeAppConfigService({
+    REMINDER_LEAD_TIME_HOURS: 24,
+    REMINDER_SCAN_CRON: "*/15 * * * *",
+    WHATSAPP_WEEKLY_SUMMARY_CRON: "0 20 * * FRI",
+  } as never);
+
+  const pushSent: PushNotification[] = [];
+  const pushProvider: PushNotificationProvider = {
+    send: async (notification) => {
+      pushSent.push(notification);
+      return { success: true, providerMessageId: "push-1" };
+    },
+    sendBatch: async (notifications) => Promise.all(notifications.map((n) => pushProvider.send(n))),
+  };
+
+  const whatsAppSent: WhatsAppMessage[] = [];
+  const whatsAppProvider: WhatsAppProvider = {
+    sendMessage: async (message) => {
+      whatsAppSent.push(message);
+      return { providerMessageId: "wa-1" };
+    },
+  };
+
+  const emailSent: EmailMessage[] = [];
+  const emailProvider: EmailProvider = {
+    sendMessage: async (message) => {
+      emailSent.push(message);
+      return { providerMessageId: "email-1" };
+    },
+  };
+
+  // Not exercised in these tests (onModuleInit is never called directly) —
+  // only here to satisfy the constructor.
+  const scheduler = { addCronJob: jest.fn() } as never;
+
+  const service = new NotificationsService(pushProvider, whatsAppProvider, emailProvider, prisma as never, config, scheduler);
+  return { service, prisma, pushSent, whatsAppSent, emailSent };
+}
+
+async function seedAccount(prisma: FakePrismaService, overrides: Partial<Record<string, unknown>> = {}) {
+  return prisma.account.create({
+    data: {
+      auth0UserId: `auth0|${Math.random()}`,
+      phoneNumber: `+9198765${Math.floor(Math.random() * 100000)}`,
+      displayName: null,
+      status: "ACTIVE",
+      pushToken: "expo-token-1",
+      pushPlatform: "ios",
+      deletedAt: null,
+      ...overrides,
+    } as never,
+  });
+}
+
+async function seedChild(prisma: FakePrismaService, accountId: string) {
+  return prisma.child.create({
+    data: { accountId, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null },
+  });
+}
+
+async function seedEvent(prisma: FakePrismaService, childId: string, overrides: Partial<Record<string, unknown>> = {}) {
+  return prisma.event.create({
+    data: {
+      childId,
+      title: "Maths Exam",
+      eventType: "EXAM",
+      startDateTime: null,
+      endDateTime: null,
+      deadline: null,
+      description: null,
+      location: null,
+      sourceDocumentId: null,
+      sourcePageNumber: null,
+      extractionConfidence: null,
+      confidenceOutcome: null,
+      createdBy: "PARENT",
+      inputSource: "MANUAL_ENTRY",
+      origin: "PARENT",
+      processingMethod: "MANUAL",
+      updatedBy: "PARENT",
+      status: "ACTIVE",
+      deletedAt: null,
+      ...overrides,
+    } as never,
+  });
+}
+
+describe("NotificationsService — push reminders (Part 26)", () => {
+  it("sends a reminder for an event starting within the lead-time window", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    const soon = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2h from now
+    await seedEvent(prisma, child.id, { startDateTime: soon });
+
+    const result = await service.sendRemindersForAccount(account.id);
+
+    expect(result).toEqual({ sent: 1, skipped: 0 });
+    expect(pushSent).toHaveLength(1);
+    expect(pushSent[0].deviceToken).toBe("expo-token-1");
+    const [job] = prisma.notificationJob._all();
+    expect(job.status).toBe("SENT");
+    expect(job.channel).toBe("PUSH");
+  });
+
+  it("does not remind for an event outside the lead-time window", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    const farFuture = new Date(Date.now() + 30 * 60 * 60 * 1000); // 30h > 24h default lead time
+    await seedEvent(prisma, child.id, { startDateTime: farFuture });
+
+    const result = await service.sendRemindersForAccount(account.id);
+
+    expect(result).toEqual({ sent: 0, skipped: 0 });
+    expect(pushSent).toHaveLength(0);
+  });
+
+  it("skips (does not throw) when the account has no push token registered", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma, { pushToken: null, pushPlatform: null });
+    const child = await seedChild(prisma, account.id);
+    await seedEvent(prisma, child.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+
+    const result = await service.sendRemindersForAccount(account.id);
+
+    expect(result).toEqual({ sent: 0, skipped: 1 });
+    expect(pushSent).toHaveLength(0);
+  });
+
+  it("skips when the account has disabled push notifications", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    await seedEvent(prisma, child.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+    await prisma.notificationPreference.create({
+      data: { accountId: account.id, channel: "PUSH", eventType: null, enabled: false, frequency: null, weeklySummaryOptIn: true },
+    });
+
+    const result = await service.sendRemindersForAccount(account.id);
+
+    expect(result).toEqual({ sent: 0, skipped: 1 });
+    expect(pushSent).toHaveLength(0);
+  });
+
+  it("is idempotent — never reminds the same event twice (Part 22-style dedup)", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    await seedEvent(prisma, child.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+
+    await service.sendRemindersForAccount(account.id);
+    const second = await service.sendRemindersForAccount(account.id);
+
+    expect(second).toEqual({ sent: 0, skipped: 1 });
+    expect(pushSent).toHaveLength(1);
+  });
+
+  it("reminds based on deadline as well as startDateTime", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    await seedEvent(prisma, child.id, { deadline: new Date(Date.now() + 60 * 60 * 1000) });
+
+    const result = await service.sendRemindersForAccount(account.id);
+
+    expect(result).toEqual({ sent: 1, skipped: 0 });
+    expect(pushSent).toHaveLength(1);
+  });
+
+  it("scanAllAccountsForReminders reaches events across every account, not just one", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const accountA = await seedAccount(prisma);
+    const accountB = await seedAccount(prisma);
+    const childA = await seedChild(prisma, accountA.id);
+    const childB = await seedChild(prisma, accountB.id);
+    await seedEvent(prisma, childA.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+    await seedEvent(prisma, childB.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+
+    const result = await service.scanAllAccountsForReminders();
+
+    expect(result).toEqual({ sent: 2, skipped: 0 });
+    expect(pushSent).toHaveLength(2);
+  });
+});
+
+describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
+  it("sends a deterministic summary and records a NotificationJob", async () => {
+    const { service, prisma, whatsAppSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    await seedEvent(prisma, child.id, { title: "Maths Exam", startDateTime: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+
+    const result = await service.sendWeeklySummary(account.id);
+
+    expect(result).toEqual({ sent: true, channels: ["WHATSAPP"] });
+    expect(whatsAppSent).toHaveLength(1);
+    expect(whatsAppSent[0].to).toBe(account.phoneNumber);
+    expect(whatsAppSent[0].text).toContain("Maths Exam");
+    expect(whatsAppSent[0].text).toContain("Amit");
+    const [job] = prisma.notificationJob._all();
+    expect(job.channel).toBe("WHATSAPP");
+  });
+
+  it("does not send twice within the same rolling week (idempotency, spec section 54)", async () => {
+    const { service, prisma, whatsAppSent } = buildService();
+    const account = await seedAccount(prisma);
+    await seedChild(prisma, account.id);
+
+    await service.sendWeeklySummary(account.id);
+    const second = await service.sendWeeklySummary(account.id);
+
+    expect(second).toEqual({ sent: false, reason: "already sent this week" });
+    expect(whatsAppSent).toHaveLength(1);
+  });
+
+  it("respects an explicit opt-out", async () => {
+    const { service, prisma, whatsAppSent } = buildService();
+    const account = await seedAccount(prisma);
+    await prisma.notificationPreference.create({
+      data: { accountId: account.id, channel: "WHATSAPP", eventType: null, enabled: true, frequency: null, weeklySummaryOptIn: false },
+    });
+
+    const result = await service.sendWeeklySummary(account.id);
+
+    expect(result).toEqual({ sent: false, reason: "opted out" });
+    expect(whatsAppSent).toHaveLength(0);
+  });
+
+  it("mentions every child by name, even one with no events this week", async () => {
+    const { service, prisma, whatsAppSent } = buildService();
+    const account = await seedAccount(prisma);
+    const child = await seedChild(prisma, account.id);
+    await seedChild(prisma, account.id); // second child, no events
+    await seedEvent(prisma, child.id, { title: "Science Fair", startDateTime: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+
+    await service.sendWeeklySummary(account.id);
+
+    expect(whatsAppSent[0].text).toContain("No upcoming events this week");
+  });
+
+  it("also mirrors the summary to email when the account has one", async () => {
+    const { service, prisma, whatsAppSent, emailSent } = buildService();
+    const account = await seedAccount(prisma, { email: "priya@example.com" });
+    const child = await seedChild(prisma, account.id);
+    await seedEvent(prisma, child.id, { title: "Maths Exam", startDateTime: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+
+    const result = await service.sendWeeklySummary(account.id);
+
+    expect(result.sent).toBe(true);
+    expect(result.channels).toEqual(["WHATSAPP", "EMAIL"]);
+    expect(whatsAppSent).toHaveLength(1);
+    expect(emailSent).toHaveLength(1);
+    expect(emailSent[0].to).toBe("priya@example.com");
+    expect(emailSent[0].subject).toBe("EduBell Weekly Summary");
+    expect(emailSent[0].text).toBe(whatsAppSent[0].text); // same deterministic content on both channels
+    const jobs = prisma.notificationJob._all();
+    expect(jobs.map((j) => j.channel).sort()).toEqual(["EMAIL", "WHATSAPP"]);
+  });
+
+  it("does not send email when the account has none", async () => {
+    const { service, prisma, emailSent } = buildService();
+    const account = await seedAccount(prisma); // no email
+    await seedChild(prisma, account.id);
+
+    const result = await service.sendWeeklySummary(account.id);
+
+    expect(result.channels).toEqual(["WHATSAPP"]);
+    expect(emailSent).toHaveLength(0);
+  });
+
+  it("skips only the email channel when email is opted out but WhatsApp is not", async () => {
+    const { service, prisma, whatsAppSent, emailSent } = buildService();
+    const account = await seedAccount(prisma, { email: "priya@example.com" });
+    await seedChild(prisma, account.id);
+    await prisma.notificationPreference.create({
+      data: { accountId: account.id, channel: "EMAIL", eventType: null, enabled: true, frequency: null, weeklySummaryOptIn: false },
+    });
+
+    const result = await service.sendWeeklySummary(account.id);
+
+    expect(result.channels).toEqual(["WHATSAPP"]);
+    expect(whatsAppSent).toHaveLength(1);
+    expect(emailSent).toHaveLength(0);
+  });
+});
