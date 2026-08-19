@@ -12,11 +12,13 @@ interface TokenResponse {
 
 interface AuthContextValue {
   status: AuthStatus;
-  /// POST /auth/otp/request — no session created yet, just triggers SMS delivery.
-  requestOtp: (phoneNumber: string) => Promise<void>;
+  /// POST /auth/otp/request — no session created yet. Dual-OTP: this
+  /// triggers both an SMS to phoneNumber AND an email to `email`; both
+  /// codes must verify (see verifyOtp) before a session is issued.
+  requestOtp: (phoneNumber: string, email: string) => Promise<void>;
   /// POST /auth/otp/verify — on success, persists tokens to SecureStore and
   /// flips status to "authenticated"; every other screen reacts to that.
-  verifyOtp: (phoneNumber: string, code: string) => Promise<void>;
+  verifyOtp: (phoneNumber: string, email: string, phoneCode: string, emailCode: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -42,12 +44,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const requestOtp = useCallback(async (phoneNumber: string) => {
-    await apiClient.post("/auth/otp/request", { phoneNumber });
+  const requestOtp = useCallback(async (phoneNumber: string, email: string) => {
+    await apiClient.post("/auth/otp/request", { phoneNumber, email });
   }, []);
 
-  const verifyOtp = useCallback(async (phoneNumber: string, code: string) => {
-    const result = await apiClient.post<TokenResponse>("/auth/otp/verify", { phoneNumber, code });
+  const verifyOtp = useCallback(async (phoneNumber: string, email: string, phoneCode: string, emailCode: string) => {
+    const result = await apiClient.post<TokenResponse>("/auth/otp/verify", { phoneNumber, email, phoneCode, emailCode });
     await tokenStorage.setTokens(result.accessToken, result.refreshToken);
     setStatus("authenticated");
   }, []);

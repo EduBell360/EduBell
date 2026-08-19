@@ -105,6 +105,13 @@ export enum AccountStatus {
   DELETED = "DELETED",
 }
 
+/// Dual-OTP login — both a phone code and an email code must verify before
+/// a session is issued. See OtpChallengeService.
+export enum OtpChannel {
+  PHONE = "PHONE",
+  EMAIL = "EMAIL",
+}
+
 export enum NotificationJobStatus {
   SCHEDULED = "SCHEDULED",
   SENT = "SENT",

@@ -64,3 +64,6 @@ Thumbs.db
 # Docker
 docker-compose.override.yml
 package-lock.json
+
+# Claude Code local session/permission state (machine-specific, not project config)
+.claude/
