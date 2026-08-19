@@ -1,0 +1,23 @@
+{
+  "documentType": "Multi-event circular",
+  "description": "A single newsletter-style circular describing three unrelated events of different types for the same child.",
+  "ocr": {
+    "text": "Monthly Newsletter — Kabir's Class\n\n1. Annual Sports Day: 3rd December 2026\n2. Inter-house Basketball Finals: 10th December 2026\n3. Term 2 Parent-Teacher Meeting: 15th December 2026, 4:00 PM",
+    "confidence": 0.94
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Annual Sports Day", "eventType": "SCHOOL_EVENT", "date": "2026-12-03", "startTime": null, "endTime": null, "deadline": null, "location": null, "childClues": "Kabir", "description": null, "sourcePage": 1, "confidence": 0.90 },
+      { "title": "Inter-house Basketball Finals", "eventType": "SPORTS", "date": "2026-12-10", "startTime": null, "endTime": null, "deadline": null, "location": null, "childClues": "Kabir", "description": null, "sourcePage": 1, "confidence": 0.85 },
+      { "title": "Term 2 Parent-Teacher Meeting", "eventType": "PTM", "date": "2026-12-15", "startTime": "16:00", "endTime": null, "deadline": null, "location": null, "childClues": "Kabir", "description": null, "sourcePage": 1, "confidence": 0.92 }
+    ]
+  },
+  "children": [{ "firstName": "Kabir", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 3,
+    "eventOutcomes": ["AUTO_ACCEPT", "AUTO_ACCEPT", "AUTO_ACCEPT"],
+    "notes": "Three different eventType values from one document, all resolved to the same explicitly-named child."
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "documentType": "Multilingual document",
+  "description": "A bilingual (Hindi + English) circular — title and description carry Devanagari text, proving the pipeline and Prisma layer pass non-ASCII content through untouched. The child's name still appears in Roman script, as school rosters typically list it, so name-matching is unaffected.",
+  "ocr": {
+    "text": "ग्रीनफील्ड पब्लिक स्कूल\nसूचना: गणित परीक्षा (Mathematics Exam)\n\nAnanya की गणित परीक्षा 30 अगस्त 2026 को सुबह 9 बजे होगी। कृपया समय पर विद्यालय पहुँचे।",
+    "confidence": 0.90
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "गणित परीक्षा (Mathematics Exam)", "eventType": "EXAM", "date": "2026-08-30", "startTime": "09:00", "endTime": null, "deadline": null, "location": null, "childClues": "Ananya", "description": "कृपया समय पर विद्यालय पहुँचे। (Please arrive on time.)", "sourcePage": 1, "confidence": 0.85 }
+    ]
+  },
+  "children": [{ "firstName": "Ananya", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "Devanagari text in title/description does not affect schema validation, confidence scoring, or Prisma persistence; explicit child name (Roman script) still resolves normally."
+  }
+}

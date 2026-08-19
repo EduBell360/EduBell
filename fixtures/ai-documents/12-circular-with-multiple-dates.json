@@ -1,0 +1,21 @@
+{
+  "documentType": "Circular with multiple dates",
+  "description": "A single event that legitimately carries two distinct date fields at once — a rescheduled event date and a separate registration deadline — exercising combineDateAndTime and parseDateOnly both firing on the same candidate.",
+  "ocr": {
+    "text": "IMPORTANT UPDATE — Annual Sports Day Rescheduled\n\nDue to weather, Annual Sports Day (originally 3rd December) has been rescheduled to 10th December 2026. Students wishing to participate in track events must register with the sports teacher by 5th December 2026.\n\n— For Aditya's class —",
+    "confidence": 0.93
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Annual Sports Day (Rescheduled)", "eventType": "SPORTS", "date": "2026-12-10", "startTime": null, "endTime": null, "deadline": "2026-12-05", "location": null, "childClues": "Aditya", "description": "Rescheduled from 3rd December due to weather. Track-event registration closes 5th December.", "sourcePage": 1, "confidence": 0.89 }
+    ]
+  },
+  "children": [{ "firstName": "Aditya", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "Both `date` (the rescheduled event date) and `deadline` (registration cutoff) are present and valid on the same candidate; dateValidity checks both."
+  }
+}

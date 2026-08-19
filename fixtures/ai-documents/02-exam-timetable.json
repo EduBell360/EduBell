@@ -1,0 +1,23 @@
+{
+  "documentType": "Exam timetable",
+  "description": "Multi-event circular where every event is the same type (EXAM) with a distinct date — the common 'term exam schedule' document.",
+  "ocr": {
+    "text": "ST. XAVIER'S SCHOOL\nMid-Term Examination Timetable — Grade 6 (Priya)\n\n12 Oct 2026 — English\n14 Oct 2026 — Mathematics\n16 Oct 2026 — Science\n\nAll exams begin at 09:00 AM in the respective classrooms.",
+    "confidence": 0.95
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "English Exam", "eventType": "EXAM", "date": "2026-10-12", "startTime": "09:00", "endTime": null, "deadline": null, "location": null, "childClues": "Priya", "description": null, "sourcePage": 1, "confidence": 0.92 },
+      { "title": "Mathematics Exam", "eventType": "EXAM", "date": "2026-10-14", "startTime": "09:00", "endTime": null, "deadline": null, "location": null, "childClues": "Priya", "description": null, "sourcePage": 1, "confidence": 0.90 },
+      { "title": "Science Exam", "eventType": "EXAM", "date": "2026-10-16", "startTime": "09:00", "endTime": null, "deadline": null, "location": null, "childClues": "Priya", "description": null, "sourcePage": 1, "confidence": 0.91 }
+    ]
+  },
+  "children": [{ "firstName": "Priya", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 3,
+    "eventOutcomes": ["AUTO_ACCEPT", "AUTO_ACCEPT", "AUTO_ACCEPT"],
+    "notes": "Three independent EXAM candidates, all high-confidence, same explicit child name."
+  }
+}

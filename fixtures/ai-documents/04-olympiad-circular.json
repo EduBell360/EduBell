@@ -1,0 +1,24 @@
+{
+  "documentType": "Olympiad circular",
+  "description": "OLYMPIAD event with only a deadline field (registration closes by), no event date — and a grade-only child clue among two children.",
+  "ocr": {
+    "text": "National Science Olympiad — Registration Notice\n\nStudents of Std 5 interested in appearing for the National Science Olympiad must submit the registration form to the class teacher by 1st November 2026.",
+    "confidence": 0.93
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Science Olympiad Registration", "eventType": "OLYMPIAD", "date": null, "startTime": null, "endTime": null, "deadline": "2026-11-01", "location": null, "childClues": "Students of Std 5", "description": "Submit the registration form to the class teacher.", "sourcePage": 1, "confidence": 0.90 }
+    ]
+  },
+  "children": [
+    { "firstName": "Aarav", "lastName": null, "grade": "5" },
+    { "firstName": "Diya", "lastName": null, "grade": "3" }
+  ],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "childClues mentions grade 5 only, uniquely matching Aarav (grade-match tier, confidence 0.85). No `date`, only `deadline` — exercises the deadline-only hasAnyDate path."
+  }
+}

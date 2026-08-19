@@ -1,0 +1,21 @@
+{
+  "documentType": "Poor-quality screenshot",
+  "description": "A blurry WhatsApp screenshot forward — very low OCR confidence (triggers the vision-fallback branch, spec §25) and the AI itself can only guess at a date, which fails to parse. Exercises the FAILED confidence outcome and the 'candidates found but none survived' REVIEW_REQUIRED document status.",
+  "ocr": {
+    "text": "...xam nex... wee... bring...",
+    "confidence": 0.15
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Possible Exam Notice", "eventType": "EXAM", "date": "uncertain", "startTime": null, "endTime": null, "deadline": null, "location": null, "childClues": null, "description": "Image too blurry to read reliably.", "sourcePage": 1, "confidence": 0.20 }
+    ]
+  },
+  "children": [{ "firstName": "Sana", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "REVIEW_REQUIRED",
+    "eventsCreatedCount": 0,
+    "eventOutcomes": [],
+    "notes": "ocrConfidence 0.15, aiConfidence 0.20, unparseable date ('uncertain') -> fieldCompleteness and dateValidity both 0.3, childMatch 0.7 (only child) -> overall ~0.33, below the FAILED threshold -> candidate skipped -> createdCount 0 -> document REVIEW_REQUIRED rather than REJECTED (the document IS relevant, just couldn't be confidently extracted)."
+  }
+}

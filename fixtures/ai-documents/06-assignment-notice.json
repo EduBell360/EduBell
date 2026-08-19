@@ -1,0 +1,21 @@
+{
+  "documentType": "Assignment notice",
+  "description": "ASSIGNMENT event with only a submission deadline, no event date.",
+  "ocr": {
+    "text": "Class Notice\n\nVihaan's science project report must be submitted by 20th September 2026. Late submissions will not be accepted.",
+    "confidence": 0.91
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Science Project Submission", "eventType": "ASSIGNMENT", "date": null, "startTime": null, "endTime": null, "deadline": "2026-09-20", "location": null, "childClues": "Vihaan", "description": "Late submissions will not be accepted.", "sourcePage": 1, "confidence": 0.87 }
+    ]
+  },
+  "children": [{ "firstName": "Vihaan", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "Deadline-only date shape, explicit child name match."
+  }
+}

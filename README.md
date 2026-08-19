@@ -652,5 +652,81 @@ now-accepted `HOMEWORK` edit, and the query filter), plus a full Metro
 bundle fetch confirming the new screen/component resolve through the
 workspace graph (this state of the repo).
 
-**Next**: Part 24 — Test Fixtures Library & AI/OCR Contract Tests (the 14
-required fixture documents + golden outputs, CI-safe).
+Parts 25-27 — Notification Preferences, Push Notification Delivery, WhatsApp
+Weekly Summary (shipped together): a real `PreferencesModule`
+(`GET`/`PATCH /notifications/preferences`, one `NotificationPreference` row
+auto-provisioned per account/channel with sane defaults) replaces the Part-1
+stub. `NotificationsService` registers two dynamic cron jobs at boot via
+`SchedulerRegistry.addCronJob()` (env-configurable cron expressions, not the
+`@Cron()` decorator, which needs a compile-time string): a reminder scan
+(`REMINDER_SCAN_CRON`) that finds events starting within
+`REMINDER_LEAD_TIME_HOURS` and sends a push notification exactly once per
+event ever (one `NotificationJob` row is the idempotency key), and a Friday
+weekly-summary job that builds a deterministic (non-AI, spec §42) message via
+`buildWeeklySummaryMessage()` and sends it on **both WhatsApp and email**
+per account, checked idempotent across both channels together over a
+rolling 7-day window before sending either. This added a full `EmailProvider`
+abstraction (`apps/api/src/providers/email/`) mirroring every other
+provider: `ConsoleEmailProvider` (dev, logs instead of sending) and
+`ConfigurableHttpEmailProvider` (credential-gated real-vendor stub), switched
+via `EMAIL_PROVIDER=console|http`. `POST /notifications/device-token`
+registers a push token; `POST /notifications/reminders/run-now` and the
+existing `POST /notifications/weekly-summary/send-now` allow manual
+triggering for testing. Mobile's `notifications/preferences.tsx` was
+rewritten from a placeholder to real GET/PATCH wiring with optimistic
+`Switch` toggles that revert on failure.
+
+**Auth architecture change** (explicit user request, made after Part 27):
+login became **dual-OTP** — signup now requires an email address alongside
+the phone number (spec's Decision D1 phone-number-as-Auth0-identity is
+unchanged; email is a required account attribute and a second verification
+factor, not a second identity), and both a phone OTP *and* an email OTP must
+independently verify before a session is issued. `OtpChallenge` was
+generalized from a phone-only row to a generic `(identifier, channel)` row
+(`OtpChannel: PHONE | EMAIL`), reusing the exact same bcrypt-hash/TTL/
+attempt-lockout logic for both channels via one parameterized
+`OtpChallengeService`; `POST /auth/otp/request` and `POST /auth/otp/verify`
+both now require `phoneNumber` + `email` (and `phoneCode` + `emailCode` for
+verify). Mobile's login/OTP-verify screens gained an email field and a
+second code field accordingly. Email delivery uses the same
+`ConsoleEmailProvider` built for Parts 25-27. Verified live against real
+Postgres: a correct phone code paired with a deliberately wrong email code
+correctly 401s with the same generic "Invalid or expired code" message
+(doesn't reveal which factor failed), and a correct pair issues tokens with
+the verified email attached to the new account.
+
+Part 24 — Test Fixtures Library & AI/OCR Contract Tests: a new top-level
+`/fixtures/ai-documents/` (14 golden JSON files + `manifest.json` + a
+`README.md` explaining why the library lives outside both app trees) covers
+exactly the 14 scenarios spec §58 names — school circular, exam timetable,
+holiday circular, olympiad circular, competitive exam notice, assignment
+notice, multi-event circular, poor-quality screenshot, irrelevant document,
+ambiguous child, multilingual document, circular with multiple dates,
+circular with bullet-point details, circular with tables. Each fixture is a
+single source of truth consumed by **both** runtimes rather than
+hand-maintaining two copies: it pairs an OCR text/confidence with a
+schema-valid AI candidate-events block (the exact contract Claude is
+required to produce) and the expected result of running that block through
+`BusinessRulesService` (document status, events-created count, per-event
+`confidenceOutcome`) against a given set of seeded children.
+`apps/document-worker/tests/test_fixture_documents.py` contract-tests the
+first half — every fixture's `ai` block round-trips unchanged through
+`validate_candidates()`, and `extract_candidate_events()` takes the correct
+HIGH/LOW OCR-confidence branch (spec §25) for each fixture's confidence
+value — plus a regression test proving a corrupted golden event (a
+required field stripped) is actually rejected, not silently kept.
+`apps/api/src/business-rules/business-rules.fixtures.spec.ts`
+contract-tests the second half, feeding each fixture through
+`BusinessRulesService.handleProcessCompleted()` exactly as a real
+`DOCUMENT_PROCESS_COMPLETED` queue message would arrive, and asserting the
+resulting `Document.status`/created-`Event`s/`confidenceOutcome`s match.
+Deliberately exercises every child-matching tier (explicit name, unique
+grade, "only child on the account", and the "do not guess" ambiguous case),
+both OCR-confidence branches, all three confidence outcomes plus `REJECTED`,
+date-only/deadline-only/both-present/unparseable date shapes, multi-event
+documents, and non-ASCII (Devanagari) content — entirely offline, no live
+Claude/PaddleOCR/network calls. All 14 fixtures pass both suites unmodified
+on first run (200 apps/api tests total, up from 185; 65 document-worker
+tests total, up from 35 — this state of the repo).
+
+**Next**: Part 28 — Consent & Privacy Foundations.

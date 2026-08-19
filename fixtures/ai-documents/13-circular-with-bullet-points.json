@@ -1,0 +1,21 @@
+{
+  "documentType": "Circular with bullet-point details",
+  "description": "One event whose supporting details are formatted as a bullet list in the source document — the AI collapses them into a single `description` string rather than separate events.",
+  "ocr": {
+    "text": "Annual Day Celebration — Saanvi's School\n\nDate: 18th December 2026, 5:00 PM, Main Auditorium\n\nPlease note:\n- Reporting time: 4:30 PM\n- Dress code: Traditional attire\n- Parents may bring one guest\n- Photography allowed only in the designated area",
+    "confidence": 0.95
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Annual Day Celebration", "eventType": "SCHOOL_EVENT", "date": "2026-12-18", "startTime": "17:00", "endTime": null, "deadline": null, "location": "Main Auditorium", "childClues": "Saanvi", "description": "Reporting time: 4:30 PM. Dress code: Traditional attire. Parents may bring one guest. Photography allowed only in the designated area.", "sourcePage": 1, "confidence": 0.91 }
+    ]
+  },
+  "children": [{ "firstName": "Saanvi", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "COMPLETED",
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["AUTO_ACCEPT"],
+    "notes": "Bullet-list details are flattened into `description`; the event itself is a normal single high-confidence candidate."
+  }
+}
