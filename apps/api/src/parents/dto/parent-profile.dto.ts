@@ -15,6 +15,9 @@ export class ParentProfileDto {
   @ApiProperty({ example: "Priya Sharma", nullable: true })
   displayName!: string | null;
 
+  @ApiProperty({ example: "priya@example.com", nullable: true })
+  email!: string | null;
+
   @ApiProperty({ enum: ["ACTIVE", "SUSPENDED", "DELETED"] })
   status!: string;
 

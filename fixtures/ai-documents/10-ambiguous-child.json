@@ -1,0 +1,24 @@
+{
+  "documentType": "Ambiguous child",
+  "description": "Two children on the account, and nothing in the document resolves which one this event is for — must NOT guess (spec §31).",
+  "ocr": {
+    "text": "Permission Slip\n\nA class field trip to the Science Museum is scheduled for 2nd October 2026. Please sign and return this slip by 25th September 2026.",
+    "confidence": 0.92
+  },
+  "ai": {
+    "isAcademicallyRelevant": true,
+    "events": [
+      { "title": "Science Museum Field Trip", "eventType": "FIELD_TRIP", "date": "2026-10-02", "startTime": null, "endTime": null, "deadline": "2026-09-25", "location": "Science Museum", "childClues": null, "description": null, "sourcePage": 1, "confidence": 0.90 }
+    ]
+  },
+  "children": [
+    { "firstName": "Ishaan", "lastName": null, "grade": null },
+    { "firstName": "Meera", "lastName": null, "grade": null }
+  ],
+  "expected": {
+    "documentStatus": "REVIEW_REQUIRED",
+    "eventsCreatedCount": 0,
+    "eventOutcomes": [],
+    "notes": "childClues is null and there are two children with no grade signal in the document either -> matchChild returns null -> candidate skipped before confidence scoring even runs -> document REVIEW_REQUIRED."
+  }
+}

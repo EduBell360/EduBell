@@ -86,7 +86,17 @@ const baseEnvSchema = z.object({
   WHATSAPP_PROVIDER: z.enum(["console", "http"]).default("console"),
   WHATSAPP_HTTP_ENDPOINT: z.string().optional(),
   WHATSAPP_HTTP_API_KEY: z.string().optional(),
+
+  EMAIL_PROVIDER: z.enum(["console", "http"]).default("console"),
+  EMAIL_HTTP_ENDPOINT: z.string().optional(),
+  EMAIL_HTTP_API_KEY: z.string().optional(),
+  EMAIL_FROM_ADDRESS: z.string().optional(),
   WHATSAPP_WEEKLY_SUMMARY_CRON: z.string().default("0 20 * * FRI"),
+
+  // Push reminder scheduling (Part 26) — spec §41 asks for reminder
+  // scheduling but gives no lead time; both are this repo's own defaults.
+  REMINDER_LEAD_TIME_HOURS: z.coerce.number().default(24),
+  REMINDER_SCAN_CRON: z.string().default("*/15 * * * *"),
 
   PUSH_PROVIDER: z.enum(["console", "fcm-apns"]).default("console"),
   FCM_SERVICE_ACCOUNT_JSON: z.string().optional(),

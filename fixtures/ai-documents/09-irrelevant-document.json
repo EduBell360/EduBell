@@ -1,0 +1,19 @@
+{
+  "documentType": "Irrelevant document",
+  "description": "OCR worked fine, but the document has nothing academic in it (e.g. a birthday party invitation forwarded into the wrong chat). The AI correctly flags it as not relevant with zero candidate events.",
+  "ocr": {
+    "text": "You're Invited!\nJoin us for Aryan's 8th Birthday Party\nSaturday, 5 PM, Community Hall\nRSVP by calling 98765xxxxx",
+    "confidence": 0.90
+  },
+  "ai": {
+    "isAcademicallyRelevant": false,
+    "events": []
+  },
+  "children": [{ "firstName": "Test", "lastName": null, "grade": null }],
+  "expected": {
+    "documentStatus": "REJECTED",
+    "eventsCreatedCount": 0,
+    "eventOutcomes": [],
+    "notes": "isAcademicallyRelevant=false short-circuits before any child-matching/scoring (spec §28)."
+  }
+}
