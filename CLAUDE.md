@@ -44,11 +44,23 @@ pnpm --filter mobile start                # Expo — press i/a/w or scan the QR 
 pnpm --filter admin dev                   # Vite admin SPA
 
 # Tests
-pnpm --filter api test                    # Jest, all apps/api unit tests
+pnpm --filter api test                    # Jest, all apps/api unit tests (FakePrismaService, no live DB)
 pnpm --filter api test -- <pattern>       # e.g. `-- children` runs children.service.spec.ts etc.
+pnpm --filter api test:e2e                # Real HTTP round trips (supertest) against real Postgres — see below
 pnpm --filter @edubell/<pkg> test         # Vitest for TS packages (validation/config/logging/api-client)
 cd apps/document-worker && pytest         # Python worker tests
 ```
+
+`test:e2e` (`apps/api/test/critical-flows.e2e-spec.ts`) covers the 35-part
+plan's 19 named critical flows (registration through admin access) as one
+real HTTP walkthrough against the same dev Postgres `docker compose up -d`
+already provides — every external vendor stays mock/local/console (see
+`apps/api/test/jest-e2e-setup.ts`), but Postgres itself is real, unlike the
+FakePrismaService-backed unit tests everywhere else in this repo. It
+simulates the Python worker's queue callbacks directly (publishing
+`DOCUMENT_SCAN_COMPLETED`/`DOCUMENT_PROCESS_COMPLETED` onto the injected
+`QueueProvider`, matching Decision D4's exact message contract) rather than
+running the worker process, since Jest only drives the Node side.
 
 A single API test file can also be targeted directly:
 `pnpm --filter api exec jest src/children/children.service.spec.ts`.

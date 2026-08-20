@@ -62,4 +62,23 @@ describe("loadEnv", () => {
       loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "development", AUTH_MODE: "local", OTP_PROVIDER: "mock" }),
     ).not.toThrow();
   });
+
+  it("refuses to boot in production without CORS_ALLOWED_ORIGINS set (never reflect an arbitrary origin)", () => {
+    expect(() =>
+      loadEnv({ DATABASE_URL: "postgresql://localhost:5432/test", NODE_ENV: "production" }),
+    ).toThrowError(/CORS_ALLOWED_ORIGINS.*production/s);
+  });
+
+  it("boots in production once every dev-only escape hatch is set to a real value", () => {
+    expect(() =>
+      loadEnv({
+        DATABASE_URL: "postgresql://localhost:5432/test",
+        NODE_ENV: "production",
+        AUTH_MODE: "auth0",
+        OTP_PROVIDER: "http",
+        QUEUE_PROVIDER: "azure-service-bus",
+        CORS_ALLOWED_ORIGINS: "https://app.edubell.example",
+      }),
+    ).not.toThrow();
+  });
 });

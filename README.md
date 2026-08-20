@@ -840,5 +840,56 @@ everything after it) was built against this merged shape, not the
 dual-independent-OTP design described in the Parts 25-27 entry above,
 which is now superseded.
 
-**Next**: Part 30 — Security Hardening Pass + Part 31 — Automated Test
-Suite Completion (combined).
+Parts 30 & 31 — Security Hardening Pass + Automated Test Suite Completion
+(combined — hardening work is exactly what the new e2e suite exists to
+prove): main.ts's global security setup (helmet, CORS, versioning,
+ValidationPipe, HttpExceptionFilter) was extracted into a shared
+`configureApp()` (`apps/api/src/bootstrap.ts`) so the e2e test harness boots
+an app with identical production security posture rather than a hand-copied
+approximation. Hardening changes: (1) `/auth/otp/request` and
+`/auth/otp/verify` — the only unauthenticated routes that dispatch a real
+SMS/email per call — now carry tight per-route `@Throttle()` limits (3/min,
+10/min) on top of the app-wide default, distinct from `OTP_MAX_ATTEMPTS`
+(guards *guessing* a code; this guards *requesting/attempting* too many).
+(2) CORS is now configurable via `CORS_ALLOWED_ORIGINS`, required in
+production (new `env.schema.ts` superRefine check) — dev/test still reflects
+any origin for Expo Go/the admin SPA's unpredictable local ports. (3) A real
+authorization re-audit (grepping every controller for `@Public()`/
+`@CurrentAccount()`/`@UseGuards()` coverage) found one genuine gap:
+`POST /schools` had no guard beyond the global session check, letting any
+signed-in parent write to the shared schools reference table — fixed with
+the same `AdminGuard` already built for Part 29 (`GET /schools` stays open
+to any parent; it's non-PII shared reference data with no "owner" to scope
+by). (4) `pnpm audit` found 50 vulnerabilities, all transitive; the one
+independently-fixable case (`multer`'s DoS advisory, pulled in via
+`@nestjs/platform-express`) was resolved by bumping that package within its
+already-declared `^10.4.4` semver range (`10.4.22`, resolving `multer` 1.x
+→ 2.0.2) — verified via the full upload flow still passing — down to 47,
+all now genuinely transitive-and-unfixable-without-a-framework-major-bump
+(NestJS's own pinned express/body-parser/qs versions, bcrypt's build-time
+node-pre-gyp installer, Expo/React Native's dependency tree). (5) Added the
+missing `http-exception.filter.spec.ts` (never leaks a raw error's
+message/stack, only a generic one).
+
+The bigger piece: a genuine **e2e test suite** (`apps/api/test/`,
+supertest + a real docker-compose Postgres — see this file's own "Tests"
+section for the full rationale) covering all 19 spec §61 critical flows as
+one coherent parent journey — registration/OTP through admin access —
+rather than 19 isolated tests each re-paying setup cost. Simulates the
+Python worker's queue callbacks by publishing directly onto the injected
+`QueueProvider` (exact same `DOCUMENT_SCAN_COMPLETED`/
+`DOCUMENT_PROCESS_COMPLETED` message contract Decision D4 already defines),
+since Jest only drives the Node side. Caught and fixed two real test-design
+bugs along the way, both left in this note since they're easy to
+reintroduce: two PDFs built with identical bytes silently collapsed into
+one Document via the (correct, working) content-hash dedup feature —
+fixed by giving the PDF fixture builder a unique title per call; and the
+new tight OTP-request throttle was itself hit by the test suite's own
+multi-account setup — fixed by not re-requesting a code the suite had
+already captured. 245 apps/api unit tests (up from 241 — the new
+`http-exception.filter.spec.ts`) plus a new 24-test e2e suite, full
+`pnpm -r build` clean, `test:e2e` wired into `turbo.json` (uncached —
+needs live Postgres) ready for Part 32's CI to actually run it.
+
+**Next**: Part 32 — CI/CD Pipelines + Part 33 — Deployment to Azure
+(combined).
