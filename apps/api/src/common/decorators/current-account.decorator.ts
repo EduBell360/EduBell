@@ -7,6 +7,7 @@ export interface AccountContext {
   id: string;
   auth0UserId: string;
   phoneNumber: string;
+  email: string;
 }
 
 export const CurrentAccount = createParamDecorator((_data: unknown, ctx: ExecutionContext): AccountContext => {

@@ -774,4 +774,71 @@ token now 401s with "Invalid session." on `GET /parents/me`. 217 apps/api
 tests total (up from 200), full `pnpm -r build` clean, mobile Metro bundle
 fetch clean (1061 modules) — this state of the repo.
 
-**Next**: Part 29 — Admin Module + Admin Web App.
+Part 29 — Admin Module + Admin Web App: admin access is authorized
+separately from parent access (spec §48, Decision D9) but deliberately
+isn't a second login system — an admin signs in through the exact same
+phone+email OTP (or Google) flow every parent uses; a new `AdminGuard`
+(`apps/api/src/admin/guards/`), layered via `@UseGuards()` on top of the
+global `JwtAuthGuard`, just checks the resolved session's email against a
+comma-separated `ADMIN_ALLOWED_EMAILS` allowlist (unset/empty means
+nobody, never everybody). `JwtAuthGuard` now attaches `email` to
+`AccountContext` to make this possible. `AdminController`
+(`GET /admin/dashboard`) and `AnalyticsController`
+(`GET /analytics/aggregate`) both carry the guard.
+
+`AnalyticsService` does the real aggregation work spec §44-45 calls for —
+every field is a de-identified count, grouped at most by an enum value
+(accounts/children by status, documents by `DocumentStatus`, events by
+`EventType` and `ConfidenceOutcome`, notifications sent/failed in the last
+7 days) — zero-filling every enum value rather than omitting empty
+buckets. `AdminService.getDashboardMetrics()` is a thin wrapper over the
+same `computeCurrentMetrics()` the daily cron snapshots into
+`AnalyticsDailySnapshot` (upserted by date, so a redelivered/duplicate tick
+updates today's row instead of duplicating it) — one aggregation
+implementation backing both "right now" and "trend over time" so they can
+never drift apart. `GET /analytics/aggregate?days=N` returns the live
+snapshot plus up to N days of history.
+
+`apps/admin` (Vite SPA, previously an empty shell) is now a real one-page
+dashboard: email-only login (reuses the shared-OTP endpoints directly via
+`@edubell/api-client`'s `ApiClient`), tiles for accounts/children/
+notifications, breakdown tables for documents/events, and a short account-
+growth trend table — no charting library added, matching this repo's
+running "no unnecessary dependency" discipline. Hit and fixed a real
+Vite-production-build-only interop issue along the way: Rollup's static
+analysis can't prove a named export through `@edubell/api-client`'s
+CommonJS `export * from "./client"` re-export (`tsc` and `vite dev` both
+accept the named import; `vite build` alone rejects it) — worked around
+with a namespace import in `apps/admin/src/api.ts` rather than changing
+the shared package's build output (which every other consumer — Nest via
+ts-jest, mobile via Metro — depends on staying CommonJS).
+
+Verified live against real Postgres: a freshly-verified non-admin account
+gets `403 {"message":"Admin access required."}` from both admin routes; an
+account whose email was added to `ADMIN_ALLOWED_EMAILS` gets real,
+non-zero counts back from both `/admin/dashboard` and
+`/analytics/aggregate` reflecting the actual seeded/verified data from
+this session (4 accounts, 1 deleted in the last 30 days, 1 archived
+child); confirmed the admin SPA's dev server serves and its modules
+resolve with no runtime import error. 241 apps/api tests (up from 227,
+itself already reflecting main's newly-merged Google-auth/shared-OTP
+rework — see below), full `pnpm -r build` clean including the admin
+production bundle.
+
+**Merged from `ritwik_dev`** (pulled in before this part started): the
+phone+email dual-OTP flow built in an earlier session was reworked into a
+**smart shared-OTP** login — a parent types only one identifier
+(phone or email), `AuthService.resolveIdentifiers()` fills in the other
+side for a returning account, and a single code is delivered via both
+channels but either copy verifies (`OtpChallengeService.requestSharedChallenge`/
+`verifySharedChallenge`) rather than requiring two independent codes.
+Google Sign-In was also added (`AuthService.loginWithGoogle`/
+`completeGoogleSignup`, via Auth0's Universal Login) as a second entry
+point that still lands on the same account/token issuance path. Account.email
+gained a real unique constraint. This section's Part 29 work (and
+everything after it) was built against this merged shape, not the
+dual-independent-OTP design described in the Parts 25-27 entry above,
+which is now superseded.
+
+**Next**: Part 30 — Security Hardening Pass + Part 31 — Automated Test
+Suite Completion (combined).

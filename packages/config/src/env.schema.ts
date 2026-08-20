@@ -118,7 +118,15 @@ const baseEnvSchema = z.object({
     .string()
     .default("application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp"),
 
+  // Admin access is authorized separately from parent sessions (spec §48,
+  // Decision D9) but rides the same phone+email OTP/Google login every
+  // parent uses (no second login system) — AdminGuard just checks the
+  // resolved account's email against this comma-separated allowlist.
+  // Unset/empty means "nobody" (secure-by-default), not "everybody".
   ADMIN_ALLOWED_EMAILS: z.string().optional(),
+  // Populates AnalyticsDailySnapshot once a day (spec §44-45) so the admin
+  // dashboard can show trends, not just a live snapshot.
+  ANALYTICS_SNAPSHOT_CRON: z.string().default("0 0 * * *"),
 });
 
 /// Dev-only escape hatches (AUTH_MODE=local, OTP_PROVIDER=mock) must never

@@ -132,7 +132,16 @@ function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
       const list = (expected as { in: unknown[] }).in;
       return list.includes(actual);
     }
-    return (row as Record<string, unknown>)[key] === expected;
+    const actual = (row as Record<string, unknown>)[key];
+    // Real Postgres compares dates/timestamps by value, not by JS object
+    // identity — two distinct `new Date(...)` instances for the same
+    // instant (e.g. two separate `findUnique({ where: { snapshotDate } })`
+    // calls each constructing "today at midnight" fresh) must still match,
+    // the way they would against a real @db.Date column.
+    if (actual instanceof Date && expected instanceof Date) {
+      return actual.getTime() === expected.getTime();
+    }
+    return actual === expected;
   });
 }
 
@@ -302,6 +311,13 @@ export interface FakeConsentRecord {
   withdrawnAt: Date | null;
 }
 
+export interface FakeAnalyticsDailySnapshot {
+  id: string; // not a real column (snapshotDate is the actual @id) — FakeModel requires an `id` field on every row
+  snapshotDate: Date;
+  metrics: unknown;
+  createdAt: Date;
+}
+
 export interface FakeAuditLog {
   id: string;
   actorType: string;
@@ -324,6 +340,7 @@ export class FakePrismaService {
   notificationJob = new FakeModel<FakeNotificationJob>();
   consentRecord = new FakeModel<FakeConsentRecord>();
   auditLog = new FakeModel<FakeAuditLog>();
+  analyticsDailySnapshot = new FakeModel<FakeAnalyticsDailySnapshot>();
   eventChangeHistory = new FakeModel<FakeEventChangeHistory>();
   document = new FakeModel<FakeDocument>();
   documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();

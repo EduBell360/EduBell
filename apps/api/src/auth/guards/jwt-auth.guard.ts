@@ -45,6 +45,7 @@ export class JwtAuthGuard implements CanActivate {
       id: account.id,
       auth0UserId: account.auth0UserId,
       phoneNumber: account.phoneNumber,
+      email: account.email,
     };
     return true;
   }

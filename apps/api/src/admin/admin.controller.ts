@@ -1,16 +1,21 @@
-import { Controller, Get } from "@nestjs/common";
-import { ApiTags } from "@nestjs/swagger";
+import { Controller, Get, UseGuards } from "@nestjs/common";
+import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { AdminGuard } from "./guards/admin.guard";
 import { AdminService } from "./admin.service";
+import { AggregateMetricsDto } from "../analytics/dto/aggregate-metrics.dto";
 
-/// Admin authentication/authorization (separate from parent auth, spec §48) is
-/// added in Part 29 alongside the real dashboard.
+/// Admin authentication/authorization is separate from parent auth (spec
+/// §48, Decision D9) but is not a second login system — see AdminGuard.
 @ApiTags("admin")
+@ApiBearerAuth()
+@UseGuards(AdminGuard)
 @Controller({ path: "admin", version: "1" })
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
   @Get("dashboard")
-  getDashboard() {
+  @ApiOkResponse({ type: AggregateMetricsDto })
+  getDashboard(): Promise<AggregateMetricsDto> {
     return this.adminService.getDashboardMetrics();
   }
 }
