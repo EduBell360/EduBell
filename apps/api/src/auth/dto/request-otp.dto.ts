@@ -1,15 +1,22 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { IsEmail } from "class-validator";
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import { IsEmail, IsOptional } from "class-validator";
 import { IsE164PhoneNumber } from "@edubell/validation";
 
-/// Dual-OTP login: requesting a login/signup now sends two independent
-/// codes — one to the phone (SMS), one to the email address given here.
+/// Smart single-identifier login: a parent only has to type ONE thing —
+/// their phone number OR their email. AuthService resolves the other side
+/// automatically for a returning account (found by whichever identifier was
+/// given); a brand-new account still needs both eventually, since Account
+/// requires a phone (Auth0 identity key) and an email (second delivery
+/// channel) — see RequestOtpResponseDto's NEEDS_SECOND_IDENTIFIER status,
+/// which the login screen reacts to by asking for just the missing one.
 export class RequestOtpDto {
-  @ApiProperty({ example: "+919876543210" })
+  @ApiPropertyOptional({ example: "+919876543210" })
+  @IsOptional()
   @IsE164PhoneNumber()
-  phoneNumber!: string;
+  phoneNumber?: string;
 
-  @ApiProperty({ example: "priya@example.com" })
+  @ApiPropertyOptional({ example: "priya@example.com" })
+  @IsOptional()
   @IsEmail()
-  email!: string;
+  email?: string;
 }

@@ -26,7 +26,9 @@ export default function AuthLayout() {
       }}
     >
       <Stack.Screen name="login" options={{ title: "Log in" }} />
+      <Stack.Screen name="signup" options={{ title: "Sign up" }} />
       <Stack.Screen name="otp-verify" options={{ title: "Verify OTP" }} />
+      <Stack.Screen name="google-complete" options={{ title: "Sign up" }} />
     </Stack>
   );
 }
