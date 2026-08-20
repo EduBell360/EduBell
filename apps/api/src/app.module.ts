@@ -21,6 +21,7 @@ import { EventHistoryModule } from "./event-history/event-history.module";
 import { BusinessRulesModule } from "./business-rules/business-rules.module";
 import { NotificationsModule } from "./notifications/notifications.module";
 import { PreferencesModule } from "./preferences/preferences.module";
+import { ConsentModule } from "./consent/consent.module";
 import { AdminModule } from "./admin/admin.module";
 import { AnalyticsModule } from "./analytics/analytics.module";
 
@@ -53,6 +54,7 @@ import { AnalyticsModule } from "./analytics/analytics.module";
     BusinessRulesModule,
     NotificationsModule,
     PreferencesModule,
+    ConsentModule,
     AdminModule,
     AnalyticsModule,
   ],

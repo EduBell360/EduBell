@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Patch } from "@nestjs/common";
-import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch } from "@nestjs/common";
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
 import { ParentsService } from "./parents.service";
 import { UpdateParentDto } from "./dto/update-parent.dto";
@@ -21,5 +21,15 @@ export class ParentsController {
   @ApiOkResponse({ type: ParentProfileDto })
   updateSelf(@CurrentAccount() account: AccountContext, @Body() dto: UpdateParentDto): Promise<ParentProfileDto> {
     return this.parentsService.updateSelf(account.id, dto);
+  }
+
+  /// Account/data deletion (spec §47). Soft-deletes the account plus its
+  /// children and documents — see ParentsService.deleteSelf for exactly
+  /// what is and isn't touched.
+  @Delete("me")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  deleteSelf(@CurrentAccount() account: AccountContext): Promise<void> {
+    return this.parentsService.deleteSelf(account.id);
   }
 }

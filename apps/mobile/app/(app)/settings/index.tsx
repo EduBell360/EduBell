@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Avatar, Button, Card, colors, spacing, typography } from "@edubell/ui";
 import type { Account } from "@edubell/shared-types";
@@ -8,14 +8,16 @@ import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { useAuth } from "../../../src/store/auth-context";
 
 /// Settings/Profile (spec §39, screen 16). Reads GET /api/v1/parents/me
-/// (Part 6) and is the one place a parent can log out (Part 11) — every
-/// other screen assumes an authenticated session and has no reason to
-/// surface this.
+/// (Part 6) and is the one place a parent can log out (Part 11) or delete
+/// their account (Part 28, spec §47 "account/data deletion architecture")
+/// — every other screen assumes an authenticated session and has no reason
+/// to surface either.
 export default function SettingsScreen() {
   const { logout } = useAuth();
   const [profile, setProfile] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     apiClient
@@ -28,6 +30,29 @@ export default function SettingsScreen() {
     setLoggingOut(true);
     await logout();
     router.replace("/(auth)/login");
+  }
+
+  function handleDeleteAccount() {
+    Alert.alert(
+      "Delete your account?",
+      "This permanently removes your account, children, and documents from EduBell. This can't be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete account", style: "destructive", onPress: confirmDeleteAccount },
+      ],
+    );
+  }
+
+  async function confirmDeleteAccount() {
+    setDeleting(true);
+    try {
+      await apiClient.delete("/parents/me");
+      await logout();
+      router.replace("/(auth)/login");
+    } catch {
+      setDeleting(false);
+      Alert.alert("Couldn't delete your account", "Please try again.");
+    }
   }
 
   return (
@@ -50,6 +75,10 @@ export default function SettingsScreen() {
 
         <View style={styles.logoutRow}>
           <Button label="Log out" onPress={handleLogout} variant="danger" loading={loggingOut} />
+        </View>
+
+        <View style={styles.deleteRow}>
+          <Button label="Delete account" onPress={handleDeleteAccount} variant="ghost" loading={deleting} disabled={loading} />
         </View>
       </View>
     </View>
@@ -88,5 +117,8 @@ const styles = StyleSheet.create({
   },
   logoutRow: {
     marginTop: spacing.xl,
+  },
+  deleteRow: {
+    marginTop: spacing.md,
   },
 });
