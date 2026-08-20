@@ -141,9 +141,10 @@ model Account {
   status      AccountStatus @default(ACTIVE)
   // Required (auth architecture change): every signup now verifies an
   // email OTP alongside the phone OTP, so every account has one. Phone
-  // remains the unique identity/lookup key; email is a required attribute,
-  // not a second identity Auth0 authenticates against (see AuthService).
-  email       String        @map("email")
+  // remains Auth0's identity key (see AuthService), but email is also
+  // @unique — the smart single-identifier login (AuthService.
+  // resolveIdentifiers) looks accounts up by either field.
+  email       String        @unique @map("email")
   // Push delivery target (Part 26). MVP: one device per parent, matching
   // this app's single-session-per-phone-number simplicity elsewhere — a
   // fresh registration simply overwrites the previous token/platform pair.

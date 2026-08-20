@@ -201,16 +201,7 @@ export class Auth0ManagementClient {
   async verifyAccessToken(token: string): Promise<TokenClaims> {
     this.assertConfigured();
     const domain = this.config.get("AUTH0_DOMAIN");
-    const decoded = jwt.decode(token, { complete: true });
-    if (!decoded || typeof decoded === "string" || !decoded.header.kid) {
-      throw new UnauthorizedException("Malformed access token.");
-    }
-
-    if (!this.jwks) {
-      this.jwks = jwksClient({ jwksUri: `https://${domain}/.well-known/jwks.json` });
-    }
-    const key = await this.jwks.getSigningKey(decoded.header.kid);
-    const publicKey = key.getPublicKey();
+    const publicKey = await this.getSigningPublicKey(token);
 
     return new Promise<TokenClaims>((resolve, reject) => {
       jwt.verify(
@@ -231,5 +222,84 @@ export class Auth0ManagementClient {
         },
       );
     });
+  }
+
+  /// "Continue with Google" (via Auth0's Universal Login,
+  /// connection=google-oauth2): the mobile app runs the authorization-code
+  /// + PKCE dance itself (expo-auth-session) and hands us just the code —
+  /// this is the server-side half of that exchange, using Auth0's
+  /// /oauth/token endpoint like every other grant type here. Only needs
+  /// AUTH0_DOMAIN (not the full assertConfigured() set) since a Native
+  /// Auth0 application doesn't have a client secret to check.
+  async exchangeAuthorizationCode(params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    clientId: string;
+  }): Promise<{ idToken: string }> {
+    const domain = this.config.get("AUTH0_DOMAIN");
+    if (!domain) {
+      throw new UnauthorizedException("Google sign-in isn't configured yet. Please try again later.");
+    }
+    const response = await fetch(`https://${domain}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        client_id: params.clientId,
+        code: params.code,
+        code_verifier: params.codeVerifier,
+        redirect_uri: params.redirectUri,
+      }),
+    });
+    if (!response.ok) {
+      throw new UnauthorizedException("Google sign-in failed. Please try again.");
+    }
+    const body = (await response.json()) as { id_token?: string };
+    if (!body.id_token) {
+      throw new UnauthorizedException("Google sign-in failed. Please try again.");
+    }
+    return { idToken: body.id_token };
+  }
+
+  /// Verifies the ID token Auth0 issued for the Google sign-in above — same
+  /// RS256/JWKS mechanism as verifyAccessToken, but audienced to the
+  /// client (not AUTH0_AUDIENCE), since ID tokens identify the *app*, not
+  /// an API. Only `sub`/`email`/`email_verified` are ever read from it.
+  async verifyIdToken(idToken: string, clientId: string): Promise<{ sub: string; email?: string; emailVerified?: boolean }> {
+    const domain = this.config.get("AUTH0_DOMAIN");
+    const publicKey = await this.getSigningPublicKey(idToken);
+
+    return new Promise((resolve, reject) => {
+      jwt.verify(
+        idToken,
+        publicKey,
+        { algorithms: ["RS256"], audience: clientId, issuer: `https://${domain}/` },
+        (err, claims) => {
+          if (err || !claims || typeof claims === "string") {
+            reject(new UnauthorizedException("Invalid Google identity token."));
+            return;
+          }
+          resolve({
+            sub: claims.sub as string,
+            email: claims.email as string | undefined,
+            emailVerified: claims.email_verified as boolean | undefined,
+          });
+        },
+      );
+    });
+  }
+
+  private async getSigningPublicKey(token: string): Promise<string> {
+    const domain = this.config.get("AUTH0_DOMAIN");
+    const decoded = jwt.decode(token, { complete: true });
+    if (!decoded || typeof decoded === "string" || !decoded.header.kid) {
+      throw new UnauthorizedException("Malformed token.");
+    }
+    if (!this.jwks) {
+      this.jwks = jwksClient({ jwksUri: `https://${domain}/.well-known/jwks.json` });
+    }
+    const key = await this.jwks.getSigningKey(decoded.header.kid);
+    return key.getPublicKey();
   }
 }
