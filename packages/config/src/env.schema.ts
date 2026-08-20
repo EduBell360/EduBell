@@ -111,6 +111,13 @@ const baseEnvSchema = z.object({
   RATE_LIMIT_TTL: z.coerce.number().default(60),
   RATE_LIMIT_MAX: z.coerce.number().default(20),
 
+  // Part 30 hardening: unset/dev default reflects any origin (needed for
+  // Expo Go / the admin SPA's dev server on an unpredictable local port);
+  // production must name its real origins explicitly (see superRefine
+  // below) — same "safe default that still fails fast in prod" shape as
+  // every other *_PROVIDER=mock/local escape hatch in this schema.
+  CORS_ALLOWED_ORIGINS: z.string().optional(),
+
   UPLOAD_MAX_FILE_SIZE_BYTES: z.coerce.number().default(15_728_640),
   UPLOAD_MAX_PDF_PAGES: z.coerce.number().default(30),
   UPLOAD_MAX_IMAGE_DIMENSION_PX: z.coerce.number().default(8000),
@@ -161,6 +168,13 @@ export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
         code: z.ZodIssueCode.custom,
         path: ["QUEUE_PROVIDER"],
         message: "QUEUE_PROVIDER=local/local-fs must never be used in production. Set QUEUE_PROVIDER=azure-service-bus.",
+      });
+    }
+    if (!env.CORS_ALLOWED_ORIGINS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["CORS_ALLOWED_ORIGINS"],
+        message: "CORS_ALLOWED_ORIGINS must be set explicitly in production — never reflect an arbitrary origin.",
       });
     }
   }
