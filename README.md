@@ -5,10 +5,13 @@ PDFs, WhatsApp documents, screenshots — into organized, actionable events for
 their children. It is a **parent-focused** academic event manager, not a
 school management system or a generic family calendar.
 
-> **Status**: Part 1 of the build (monorepo & infra scaffold) is complete.
-> Most sections below are placeholders that get filled in as later parts of
-> the build land — see [Build Roadmap](#37-build-roadmap--current-status).
-> The authoritative implementation plan lives at
+> **Status**: Parts 1–32 and 34 of the 35-part build plan are complete —
+> every feature module, the mobile app, the admin dashboard, the document
+> pipeline, hardening, the automated test suite, and CI are real and
+> verified. Part 33 (Azure deployment) and Part 35 (final launch-readiness
+> review) were explicitly deferred — see
+> [Build Roadmap](#37-build-roadmap--current-status) for exactly what that
+> means today. The authoritative implementation plan lives at
 > `~/.claude/plans/below-is-the-prompt-distributed-firefly.md` for this project.
 
 ## Table of Contents
@@ -59,7 +62,7 @@ event to exactly one child, scores confidence, and either auto-accepts the
 event or asks the parent to review it — always preserving a link back to the
 source document. Parents can also manually add/edit/delete academic events
 through a constrained "Add Academic Event" flow (not a generic calendar).
-Full detail: `docs/product/product-overview.md` (placeholder, Part 34).
+Full detail: `docs/product/product-overview.md`.
 
 ## 2. Goals & Non-Goals
 
@@ -71,8 +74,8 @@ for core functionality.
 
 ## 3. MVP Scope
 
-See `docs/product/mvp-scope.md` (placeholder, Part 34) and the full roadmap
-in [§37](#37-build-roadmap--current-status).
+See `docs/product/mvp-scope.md` and the full roadmap in
+[§37](#37-build-roadmap--current-status).
 
 ## 4. Out of Scope (Phase 2+)
 
@@ -84,56 +87,150 @@ Designed for (extension points exist) but deliberately not built in MVP.
 
 ## 5. Architecture Overview
 
-See `docs/architecture/architecture-overview.md` (placeholder, Part 34).
+One NestJS monolith (`apps/api`, 15 feature modules) plus one genuinely
+separate deployable, the Python document-processing worker — connected only
+via a queue and object storage, never a shared database connection
+(Decision D4). The mobile app and the admin SPA are two *separate*
+deployables too (Decision D9: admin auth/role logic must never ship inside
+the public app-store binary). Every external dependency (storage, queue,
+OTP/email/WhatsApp/push delivery, AI, billing-shaped future needs) sits
+behind a small provider interface with a working dev/mock implementation
+and a credential-gated real-vendor one, selected at runtime by a `*_PROVIDER`
+env var — see `apps/api/src/providers/` and Decision-series D1–D9 in the
+build plan. Full detail, request-lifecycle walkthrough, and deployment
+topology: `docs/architecture/architecture-overview.md`.
 
 ## 6. High-Level Architecture Diagram
 
 ```mermaid
 flowchart TD
-    Mobile["React Native Mobile App (Expo)"] --> Auth0["Auth0 Authentication"]
-    Mobile --> API["NestJS API (/api/v1)"]
-    Auth0 --> API
-    API --> DB[("Supabase PostgreSQL")]
-    API --> Storage[("Cloudflare R2 — private documents")]
-    API --> Queue["Azure Service Bus"]
+    Mobile["Mobile App (Expo)"] -->|phone+email OTP / Google| API["NestJS API (/api/v1)"]
+    Admin["Admin SPA (Vite)"] -->|same OTP/Google login,\nAdminGuard email allowlist| API
+    API --> Auth0["Auth0 (session tokens)"]
+    API --> DB[("Postgres — Supabase in prod")]
+    API --> Storage[("Object storage — R2 in prod")]
+    API --> Queue["Queue — Azure Service Bus in prod"]
     Queue --> Worker["Python Document-Processing Worker"]
     Worker --> Storage
-    Worker --> OCR["OCR (PaddleOCR)"]
-    Worker --> AI["Claude API"]
-    Worker --> Queue
-    API --> Notif["Notification Engine"]
+    Worker --> ClamAV["ClamAV (malware scan)"]
+    Worker --> OCR["PaddleOCR"]
+    Worker --> AI["Claude (extraction)"]
+    Worker -->|DOCUMENT_PROCESS_COMPLETED| Queue
+    API --> Notif["NotificationsService"]
     Notif --> Push["Push (FCM/APNs)"]
-    Notif --> WhatsApp["WhatsApp (weekly summary)"]
-    API --> Admin["Admin Web App"]
+    Notif --> WhatsApp["WhatsApp"]
+    Notif --> Email["Email"]
 ```
 
 ## 7. Document Processing Architecture
 
-See `docs/architecture/document-processing.md` (placeholder, Part 34; pipeline
-built out across Parts 15–24). Real diagram lands there once the pipeline is
-implemented.
+```mermaid
+sequenceDiagram
+    participant Parent
+    participant API
+    participant Storage
+    participant Queue
+    participant Worker as Python Worker
+    participant ClamAV
+    participant AI as Claude/OCR
+
+    Parent->>API: POST /documents (multipart)
+    API->>API: DocumentValidationService (size, magic bytes,\nextension, page count/dimensions)
+    API->>Storage: write to quarantine/
+    API->>Queue: enqueue DOCUMENT_SCAN_REQUESTED
+    API-->>Parent: 201 {status: SCANNING}
+
+    Queue->>Worker: DOCUMENT_SCAN_REQUESTED
+    Worker->>ClamAV: INSTREAM scan
+    Worker->>Storage: normalize + move to processing/ (if clean)
+    Worker->>Queue: enqueue DOCUMENT_SCAN_COMPLETED
+
+    Queue->>API: DOCUMENT_SCAN_COMPLETED
+    API->>API: DocumentScanCompletionListener: READY_FOR_PROCESSING -> PROCESSING
+    API->>Queue: enqueue DOCUMENT_PROCESS_REQUESTED
+
+    Queue->>Worker: DOCUMENT_PROCESS_REQUESTED
+    Worker->>AI: OCR (HIGH conf: text-only; LOW conf: vision fallback)
+    Worker->>AI: classify + extract candidate events (schema-validated)
+    Worker->>Queue: enqueue DOCUMENT_PROCESS_COMPLETED {candidates}
+
+    Queue->>API: DOCUMENT_PROCESS_COMPLETED
+    API->>API: BusinessRulesService: child-match, confidence-score,\nAUTO_ACCEPT / REVIEW_REQUIRED / FAILED per candidate
+    API->>API: Document -> COMPLETED / REVIEW_REQUIRED / REJECTED
+```
+
+The worker never touches Postgres (Decision D4) — every state transition
+above happens in `apps/api`, driven only by queue messages whose payload
+shape is the entire cross-runtime contract. Full detail (state machine,
+idempotency keys, retry/failure handling, duplicate-upload dedup):
+`docs/architecture/document-processing.md`.
 
 ## 8. Auth Flow
 
 Full sequence diagram and the Auth0 Resource-Owner-Password-Grant mechanism
-(and the one manual Auth0 dashboard step it requires) are in
-`docs/architecture/security.md`. Summary: our own `OtpChallengeService` owns
-OTP generation/hashing/verification (bcrypt hash + TTL in `otp_challenges`,
-never the raw code); Auth0 (via `AuthTokenService`) is the sole session-token
-issuer/verifier once OTP verification succeeds. `AUTH_MODE=local` (dev
-default) signs its own HS256 tokens so the whole flow works with zero Auth0
-setup — enforced (by the env schema, not just convention) to never run in
-`NODE_ENV=production`.
+are in `docs/architecture/security.md`. Summary of the current (post
+`ritwik_dev` merge) design: a parent types **one** identifier — phone or
+email — and `AuthService.resolveIdentifiers()` fills in the other side for
+a returning account; `OtpChallengeService.requestSharedChallenge()`
+generates a single code and delivers it via **both** SMS and email, and
+either channel's copy verifies it (`verifySharedChallenge()`). A brand-new
+account still needs both identifiers eventually (`NEEDS_SECOND_IDENTIFIER`
+tells the login screen which one to ask for). "Continue with Google" is a
+second, independent entry point (`loginWithGoogle`/`completeGoogleSignup`,
+via Auth0's Universal Login) that still lands on the exact same
+account/token-issuance path — a never-seen Google email still needs a phone
+number added (Decision D1: phone stays Auth0's identity key) before an
+Account is created. Auth0 (via `AuthTokenService`) is the sole session-token
+issuer/verifier either way. `AUTH_MODE=local` (dev default) signs its own
+HS256 tokens so the whole flow works with zero Auth0 setup — the env schema
+refuses to boot with `AUTH_MODE=local` (or `OTP_PROVIDER=mock`,
+`QUEUE_PROVIDER=local`, or `CORS_ALLOWED_ORIGINS` unset) in
+`NODE_ENV=production`. Admin access (Part 29) rides this exact same login —
+`AdminGuard` just checks the resolved session's email against
+`ADMIN_ALLOWED_EMAILS`; there is no second login system for admins.
 
 ## 9. Notification Flow
 
-See `docs/architecture/notifications.md` (placeholder, Part 34; built out in
-Parts 25–27).
+Three independent triggers, one shared per-channel delivery path
+(`NotificationsService`, `apps/api/src/notifications/`):
+
+```mermaid
+flowchart LR
+    ReminderCron["Cron: REMINDER_SCAN_CRON\n(every 15 min, configurable)"] --> FindDue["Find events starting\nwithin REMINDER_LEAD_TIME_HOURS"]
+    FindDue --> OneJobEver{"NotificationJob\nalready exists\nfor this event?"}
+    OneJobEver -->|no| SendPush["PushProvider.send()"]
+    OneJobEver -->|yes| SkipPush["skip (idempotent)"]
+
+    SummaryCron["Cron: WHATSAPP_WEEKLY_SUMMARY_CRON\n(Friday night, configurable)"] --> BuildMsg["buildWeeklySummaryMessage()\n(pure, deterministic, never AI)"]
+    BuildMsg --> WindowCheck{"already sent\nthis 7-day window?"}
+    WindowCheck -->|no| SendBoth["send via WhatsApp AND Email"]
+    WindowCheck -->|yes| SkipSummary["skip (idempotent)"]
+
+    Preferences["NotificationPreference\n(per account/channel)"] -.gates.-> SendPush
+    Preferences -.gates.-> SendBoth
+```
+
+Every send (or skipped-as-duplicate decision) is recorded as a
+`NotificationJob` row — this is both the audit trail and the idempotency
+key. Manual trigger endpoints (`POST /notifications/reminders/run-now`,
+`POST /notifications/weekly-summary/send-now`) exist for on-demand delivery
+and testing without waiting for a cron tick. Full detail:
+`docs/architecture/notifications.md`.
 
 ## 10. Analytics Flow
 
-See `docs/architecture/analytics.md` (placeholder, Part 34; built out in
-Part 29).
+`AnalyticsService.computeCurrentMetrics()` is the single source of truth
+for every number the admin dashboard shows — de-identified counts only
+(accounts/children by status, documents by `DocumentStatus`, events by
+`EventType`/`ConfidenceOutcome`, notifications sent/failed in the last 7
+days), zero-filling every enum bucket rather than omitting empty ones. A
+daily cron (`ANALYTICS_SNAPSHOT_CRON`) calls the same method and
+upserts the result into `AnalyticsDailySnapshot` (one row per calendar
+day) so `GET /analytics/aggregate?days=N` can show a trend, not just a
+live snapshot — one aggregation implementation backing both "right now"
+and "over time" so they can never drift apart. Gated by `AdminGuard`
+(§8) — never a second analytics-specific auth path. Full detail:
+`docs/architecture/analytics.md`.
 
 ## 11. Database ER Diagram
 
@@ -149,101 +246,151 @@ through the same deterministic academic-category gate and event model.
 
 ## 13. Technology Stack
 
-| Layer | Choice |
-|---|---|
-| Mobile | React Native + TypeScript, Expo (managed) |
-| Backend | Node.js + NestJS + TypeScript |
-| Database | Supabase PostgreSQL |
-| Object storage | Cloudflare R2 (S3-compatible) |
-| Compute | Azure Container Apps (scale-to-zero) |
-| Document processing | Separate Python worker, Dockerized |
-| Queue | Azure Service Bus |
-| Auth | Auth0 (phone + OTP) |
-| AI | Claude, behind an `AIProvider` abstraction |
-| OCR | PaddleOCR (open-source, self-hosted), vision-LLM fallback |
-| Notifications | FCM/APNs + WhatsApp, both behind provider abstractions |
-| Malware scan | ClamAV (self-hosted) |
-| Monorepo tooling | pnpm workspaces + Turborepo |
-| ORM | Prisma |
-| Mobile navigation | Expo Router |
-| IaC | Bicep |
+| Layer | Choice | Status |
+|---|---|---|
+| Mobile | React Native + TypeScript, Expo (managed), Expo Router | Built, verified via Metro bundle fetch every part |
+| Backend | Node.js + NestJS + TypeScript | Built, verified live against real Postgres throughout |
+| Admin | Vite + React SPA (separate app, Decision D9) | Built, verified |
+| Database | PostgreSQL — Supabase in production, self-hosted Docker locally/in tests | Real (local); Supabase itself never provisioned (Part 33 deferred) |
+| Object storage | Cloudflare R2 (S3-compatible) in production, local disk in dev/tests | `LocalDiskStorageProvider` real; `CloudflareR2Provider` code-complete, credential-gated |
+| Compute | Azure Container Apps | Bicep written (Part 32/33), never deployed |
+| Document processing | Separate Python worker, Dockerized | Built, verified live |
+| Queue | Azure Service Bus in production, in-process/filesystem locally | Local providers real; `AzureServiceBusProvider` code-complete, credential-gated |
+| Auth | Auth0 (RS256) in production, HS256 dev signer locally | Dev signer real and what every test runs against; Auth0 path code-complete, untested against a live tenant |
+| AI | Claude, behind an `AIProvider` abstraction (Node + Python) | `NullAIProvider`/`FixtureAIProvider` real; `ClaudeProvider` code-complete, credential-gated |
+| OCR | PaddleOCR (self-hosted), vision-LLM fallback | `FixtureOCRProvider` real; `PaddleOCRProvider`'s PDF-text-layer path real, image-inference path credential/dependency-gated |
+| Notifications | Push (FCM/APNs) + WhatsApp + Email, all behind provider abstractions | Console/mock providers real; real vendors code-complete, credential-gated |
+| Malware scan | ClamAV (self-hosted) | Real, running via docker-compose, exercised live |
+| Monorepo tooling | pnpm workspaces + Turborepo | Real |
+| ORM | Prisma | Real |
+| IaC | Bicep | Written, never deployed or even syntax-checked (no `az`/`bicep` CLI in this build environment) |
+| CI | GitHub Actions | Two workflows written and YAML-validated; never run against real GitHub Actions infrastructure |
+
+"Credential-gated" means the class is fully implemented and unit-tested
+against the real vendor SDK/API shape, but asserts required env vars at
+construction and throws rather than silently no-opping if they're unset —
+exactly the same pattern for every unfinished-by-design vendor integration
+in this repo (see Decision D1-series). This is a deliberate, standing
+project decision ("mock everything for now"), not unfinished work.
 
 ## 14. Technology Rationale
 
-See the "Key Architectural Decisions" section of the build plan
+The full "Key Architectural Decisions" section of the build plan
 (`~/.claude/plans/below-is-the-prompt-distributed-firefly.md`, Decisions
-D1–D9) for the reasoning behind each non-spec-mandated choice (ORM, malware
-scanner, worker/DB boundary, monorepo tooling, mobile navigation, OTP
-storage, IaC, admin delivery). Expanded into this doc in Part 34.
+D1–D9) has the reasoning behind every non-spec-mandated choice. Summary:
+
+- **D1 (Auth0 + custom OTP)**: the spec mandates both "use Auth0, no custom
+  auth" and a swappable `OTPProvider` — satisfied by keeping OTP
+  challenge/response entirely in-repo (`OtpChallengeService`) and using
+  Auth0 purely as the session-token issuer once that verification succeeds.
+- **D2 (Prisma over TypeORM)**: better migration ergonomics and ERD
+  generation; keeps DB entities from ever leaking into HTTP responses.
+- **D3 (self-hosted ClamAV)**: no third-party upload of private documents
+  for malware scanning, no per-scan vendor cost.
+- **D4 (worker has no DB access)**: the Python worker only ever touches
+  storage, the queue, OCR, and Claude — every Event write happens in
+  NestJS, which is what keeps "AI is never the final authority"
+  structurally true rather than a convention someone could forget.
+- **D5 (pnpm + Turborepo over Nx)**: right-sized for a 4-app/~7-package repo.
+- **D6 (Expo Router)**: first-party for Expo managed, file-based routes map
+  directly onto the 16-screen list.
+- **D7 (hashed OTP in Postgres, no Redis)**: the spec's stack has no cache
+  layer, and TTL+attempt-count fit naturally in a normal table.
+- **D8 (Bicep over Terraform)**: Azure-native, no separate state file to
+  manage/lock.
+- **D9 (separate admin SPA)**: keeps admin auth/role logic out of the
+  public app-store binary entirely, rather than a hidden mobile screen.
 
 ## 15. Repository Structure
 
 ```text
 apps/
-  mobile/            React Native (Expo) app — 16 MVP screens
-  api/               NestJS API — 11 feature modules + provider abstraction layer
+  mobile/            React Native (Expo) app — 16 MVP screens, all wired to the real API
+  api/               NestJS API — 15 feature modules + provider abstraction layer
   document-worker/   Python OCR/AI processing worker (Dockerized)
   admin/             Vite + React admin dashboard (aggregate metrics only)
 
 packages/
-  shared-types/      Cross-app TypeScript enums/models
+  shared-types/      Cross-app TypeScript enums/models (hand-authored to mirror API DTOs)
   validation/        Shared class-validator rules (e.g. academic-category gate)
-  config/            Typed, validated environment schema
+  config/            Typed, validated environment schema (fail-fast at boot)
   logging/           Structured logging with mandatory redaction rules
-  api-client/        Typed fetch wrapper used by mobile (and admin)
-  ui/                Minimal shared design tokens/components
+  api-client/        Typed fetch wrapper used by mobile and the admin SPA
+  ui/                Minimal shared design tokens/components (mobile only)
   database/          Prisma schema, migrations, seed script
 
 infrastructure/
-  azure/ database/ storage/ queues/   IaC and infra-as-config (Part 33)
+  azure/             Bicep IaC (written, unverified — Part 33 deferred)
+  database/ storage/ queues/   Reserved, currently empty (no infra-as-config
+                     needed yet beyond the Bicep templates and docker-compose.yml)
 
 docs/
-  architecture/ database/ api/ ai/ security/ product/   Deep-dive docs
+  architecture/ database/ api/ ai/ security/ product/   Deep-dive docs (Part 34)
 
 scripts/             Local dev / seeding helper scripts
 ```
 
+The 15 `apps/api` feature modules: `auth`, `parents`, `children`, `schools`,
+`documents`, `events`, `event-history`, `business-rules`, `notifications`,
+`preferences`, `consent`, `audit`, `admin`, `analytics`, plus the
+cross-cutting `providers` module.
+
 ## 16. Database Architecture
 
-Supabase PostgreSQL, schema managed via Prisma migrations
+PostgreSQL — Supabase in production (spec §49), a self-hosted Docker
+container in local dev/CI/tests, Prisma-managed either way
 (`packages/database/prisma/schema.prisma`). 15 tables covering accounts,
 children, schools, documents/processing jobs, events/change history, OTP
-challenges, notification preferences/jobs, consent records, and audit/config/
-analytics. Full reference: `docs/database/database-schema.md`; diagram:
-`docs/database/erd.md`. Every event's `childId` FK is `NOT NULL` and
-cascades from `children` — Business Rule 1 ("every event belongs to exactly
-one child") is enforced at the database level, not just in application code.
+challenges, notification preferences/jobs, consent records, audit logs,
+system config, and analytics snapshots. Full reference:
+`docs/database/database-schema.md`; diagram: `docs/database/erd.md`. Every
+event's `childId` FK is `NOT NULL` and cascades from `children` — Business
+Rule 1 ("every event belongs to exactly one child") is enforced at the
+database level, not just in application code.
 
 ## 17. Storage Architecture
 
 `StorageProvider` interface (`apps/api/src/providers/storage/`) with
-`LocalDiskStorageProvider` (dev) and `CloudflareR2Provider` (staging/prod).
-Logical prefixes: `quarantine/`, `processing/`, `canonical/`. All documents
-are private; access only via short-lived signed URLs.
+`LocalDiskStorageProvider` (dev/test, real, resolved relative to
+`process.cwd()`) and `CloudflareR2Provider` (production, code-complete,
+credential-gated). Logical prefixes: `quarantine/`, `processing/`,
+`canonical/`. All documents are private; access only via short-lived
+signed URLs.
 
 ## 18. Queue Architecture
 
-`QueueProvider` interface (`apps/api/src/providers/queue/`) with
-`LocalInProcessQueueProvider` (dev) and `AzureServiceBusProvider`
-(staging/prod). Three-hop pipeline: `document.scan.requested` →
-`document.scan.completed` → `document.process.requested` →
-`document.process.completed` (see Decision D4 — the worker never touches
-Postgres directly).
+`QueueProvider` interface (`apps/api/src/providers/queue/`) with three
+implementations: `LocalInProcessQueueProvider` (default dev, in-process,
+async via `setImmediate` — also what the e2e suite publishes directly onto
+to simulate the worker's callbacks), `FileSystemQueueProvider` (a real
+cross-**process** dev queue, proving the genuine Node↔Python round trip
+without needing Azure), and `AzureServiceBusProvider` (production,
+code-complete, credential-gated). Four-topic pipeline:
+`document.scan.requested` → `document.scan.completed` →
+`document.process.requested` → `document.process.completed` (Decision D4 —
+the worker never touches Postgres directly; §7 has the full sequence).
 
 ## 19. AI Architecture
 
-`AIProvider` interfaces on both the Node side (narrow, ambiguous-case
-classification) and the Python worker side (the heavy OCR-text →
-structured-candidate pipeline), both backed by `ClaudeProvider`. AI produces
-schema-validated candidates only — it never determines final database state
-(spec §27, Business Rule 5). Full detail in `docs/architecture/ai-architecture.md`
-(placeholder, Part 34; built out in Parts 4, 20–21).
+`AIProvider` interfaces exist on both sides for two genuinely different
+jobs: the Python worker's is the heavy OCR-text-to-structured-candidates
+pipeline (`ClaudeProvider`/`FixtureAIProvider`/`NullAIProvider`); the
+Node side's is a narrower ambiguous-manual-entry classification path. AI
+produces schema-validated candidates only — it never determines final
+database state (spec §27, Business Rule 5); `BusinessRulesService` is the
+one place a candidate becomes an `Event` row, after independently
+re-checking child assignment, event type, and confidence. Full detail:
+`docs/architecture/ai-architecture.md`.
 
 ## 20. OCR Architecture
 
-`OCRProvider` interface, Python-worker-side only, with `PaddleOCRProvider`
-(real, self-hosted, open-source) and `FixtureOCRProvider` (tests/CI). OCR-first;
-vision-LLM fallback only for low-confidence documents. Built out in Part 19.
+`OCRProvider` interface, Python-worker-side only: `PaddleOCRProvider`
+(text-layer extraction via `pypdf` is real and tested without needing the
+paddleocr package installed at all; image inference via real PaddleOCR is
+dependency-gated, same spirit as `ClaudeProvider`) and `FixtureOCRProvider`
+(deterministic, used by every CI-safe test). OCR-first; vision-LLM fallback
+only below `OCR_CONFIDENCE_THRESHOLD` (spec §25 — "do not use a vision LLM
+for every uploaded document").
 
 ## 21. Environment Variables Reference
 
@@ -267,9 +414,11 @@ pnpm dev                      # runs every app's dev script via Turborepo
 
 Everything defaults to dev-safe local/mock providers (`OTP_PROVIDER=mock`,
 `STORAGE_PROVIDER=local`, `QUEUE_PROVIDER=local`, `WHATSAPP_PROVIDER=console`,
-`PUSH_PROVIDER=console`) so the whole stack runs with **no vendor accounts**
-except an Auth0 tenant (needed for real session tokens, see Decision D1) and
-a Claude API key (needed once AI classification/extraction lands in Part 4/20).
+`EMAIL_PROVIDER=console`, `PUSH_PROVIDER=console`, `AUTH_MODE=local`,
+`AI_PROVIDER`/`OCR_PROVIDER` defaulting to the real vendors but swappable to
+`null`/`fixture`) so the whole stack runs with **no vendor accounts at
+all** — a real Auth0 tenant and Claude API key are only needed to exercise
+those two specific real-vendor code paths, never to run the app itself.
 
 ## 23. Running Database Migrations
 
@@ -286,9 +435,14 @@ pnpm --filter @edubell/mobile start
 ```
 
 Then press `i`/`a`/`w` for iOS Simulator / Android Emulator / web, or scan
-the QR code with Expo Go. All 16 MVP screens are reachable via navigation
-even before their real logic lands (each currently renders a placeholder
-noting which build part wires it up).
+the QR code with Expo Go. All 16 MVP screens are real and wired to the live
+API — auth (phone+email OTP and Google), children, dashboard/calendar,
+add/edit event, document upload + processing status + review, notification
+preferences, and settings (including account deletion). No simulator is
+available in this build environment, so every screen was verified via a
+combination of typechecking and fetching Metro's bundle directly to prove
+the whole workspace dependency graph resolves — see the Part-by-part log in
+§37 for exactly what was checked when.
 
 ## 25. Running the API
 
@@ -310,6 +464,13 @@ docker build -t edubell-document-worker apps/document-worker
 docker run --env-file .env edubell-document-worker
 ```
 
+For the worker to actually see messages the API publishes, both processes
+need `QUEUE_PROVIDER` set to the same real cross-process option —
+`local-fs` (a filesystem-backed dev queue, no Azure account needed,
+proves the genuine round trip) or `azure-service-bus` in staging/production.
+The API's own default (`QUEUE_PROVIDER=local`) is in-process only and
+invisible to a separately-running worker.
+
 ## 27. Running Tests
 
 ```bash
@@ -318,23 +479,51 @@ pnpm --filter @edubell/api test            # API unit tests only
 cd apps/document-worker && pytest          # worker unit tests
 ```
 
-Current coverage (Part 3): `@edubell/validation` (the academic-event-category
-gate and phone-number validator), `@edubell/config` (env schema fail-fast
-behavior), `@edubell/logging` (mandatory OTP/phone redaction), and
-`@edubell/api-client` (auth header attachment, error handling). API/mobile/
-worker test coverage grows alongside each feature part.
+TypeScript coverage: `@edubell/validation` (academic-event-category gate,
+phone-number/email validators), `@edubell/config` (env schema fail-fast
+behavior, including every production-only guard rail), `@edubell/logging`
+(mandatory OTP/phone redaction), `@edubell/api-client` (auth header
+attachment, error handling), and `apps/api` — 245 unit tests
+(FakePrismaService-backed, no live DB) covering every service/guard/
+provider across all 15 feature modules. Python coverage: 65 tests
+(63 real + 2 dependency-gated skips for real-PaddleOCR-only paths) across
+providers, pipeline stages, and handlers.
 
-End-to-end tests covering the 19 critical flows (spec §61) land in Part 31.
+```bash
+pnpm --filter api test:e2e                 # real HTTP round trips against real Postgres
+```
+
+`apps/api/test/critical-flows.e2e-spec.ts` (Part 31) covers all 19 spec §61
+critical flows — registration/OTP through admin access — as one coherent
+parent journey against a real (docker-compose) Postgres, simulating the
+Python worker's queue callbacks directly rather than running the worker
+process. See §7 for why that's a legitimate substitute, and CLAUDE.md for
+the full rationale.
 
 ## 28. CI/CD Pipeline
 
-See `docs/architecture/deployment.md` (placeholder, Part 34; pipelines built
-in Part 32 — GitHub Actions PR checks + merge/deploy workflows).
+Two GitHub Actions workflows (Part 32), YAML-valid and job-graph-verified
+locally but never run against real GitHub Actions infrastructure in this
+build: `.github/workflows/pr-checks.yml` (five parallel jobs on every PR —
+lint+typecheck+build, unit tests, Python worker tests, the e2e suite
+against a Postgres service container, and a security-scan job combining
+`gitleaks` and `pnpm audit`) and `.github/workflows/deploy.yml` (builds and
+pushes both Docker images on merge to `main`, deploys to `staging`
+automatically and to `production` behind a GitHub Environment's
+manual-approval gate). See `docs/architecture/deployment.md`.
 
 ## 29. Deployment Architecture
 
-See `docs/architecture/deployment.md` (placeholder, Part 34; infra built in
-Part 33 — Azure Container Apps + Bicep).
+**Deferred (Part 33) at the user's explicit direction** — not deployed to
+Azure in this build. What exists: `apps/api/Dockerfile` (multi-stage,
+`pnpm deploy`-based; builds through its second-to-last step, with one known
+unresolved bug in its final `prisma generate` step — see §37's Part 32
+entry) and `infrastructure/azure/{main,acr}.bicep` (Container Apps
+Environment, Container Apps for the API and worker, an Azure Service Bus
+namespace with the four pipeline queues, Log Analytics — written but never
+syntax-checked or deployed, since no Azure CLI/subscription was available
+in this build environment). Full intended topology documented as designed
+(not as verified) in `docs/architecture/deployment.md`.
 
 ## 30. Observability & Logging
 
@@ -343,44 +532,90 @@ redaction of OTPs, tokens, API keys, passwords, full phone numbers, and
 document contents at the transport level (spec §52) — see
 `packages/logging/src/redaction.ts`. Correlation IDs (request/document/job/
 event) are attached via `RequestContextInterceptor` and logger child
-contexts (spec §53). Metrics/tracing built out in Part 30.
+contexts (spec §53). No metrics/tracing backend (Application Insights,
+etc.) is wired up — Azure Container Apps' built-in Log Analytics
+integration (see the Bicep in §29) is the only observability surface
+designed for, and it's unverified along with the rest of Part 33.
 
 ## 31. Data Retention Policy
 
-See `docs/architecture/document-processing.md` (placeholder, Part 34).
-Design intent (spec §35): temporary/original uploads and processing copies
-are deleted after successful processing; a canonical compressed copy is
-retained per a configurable policy; events are retained independently of
-their source document.
+Design intent (spec §35), enforced today: soft-delete (`deletedAt`) rather
+than hard-delete on `Account`/`Child`/`Document`/`Event` — a removed
+child's or deleted account's event history is never destroyed (§7's
+pipeline diagram, `docs/architecture/document-processing.md`, and
+`docs/database/database-schema.md`'s "soft-delete" convention section have
+the full reasoning). Not yet implemented: an automated job that actually
+purges quarantine/processing storage objects after a retention window, or
+that hard-deletes soft-deleted rows past a compliance-driven age — both
+are explicit Phase 2 items (§36), not silently dropped scope.
 
 ## 32. Privacy & Consent
 
-See `docs/architecture/security.md` (placeholder, Part 34; built out in
-Part 28 — consent records, account/data deletion, PII/analytics separation).
+Built out in Part 28 — see `docs/architecture/security.md` and
+`docs/security/security-model.md`. `ConsentModule`
+(`GET/POST /consent/*`) tracks consent as opaque, caller-defined
+`(consentType, version, purpose, status, grantedAt, withdrawnAt)` records
+per spec §47 — this repo implements the technical foundation only, never
+inventing actual legal policy text. `DELETE /parents/me`
+(`ParentsService.deleteSelf`) implements account/data deletion: soft-deletes
+the account plus every child and document, leaves event history untouched
+(mirroring single-child removal), and — because `JwtAuthGuard` already
+rejects any token whose account is deleted — doubles as complete session
+revocation with no separate token-blacklist table needed.
 
 ## 33. Security Model
 
-See `docs/security/security-model.md` (placeholder, Part 34; hardened in
-Part 30).
+Full detail: `docs/security/security-model.md` and
+`docs/architecture/security.md`. Summary of what's actually in place:
+helmet + configurable CORS (open in dev, an explicit allowlist required in
+production) + global `ValidationPipe({whitelist, forbidNonWhitelisted})` +
+a global `HttpExceptionFilter` that never leaks a stack trace or raw error
+message; global rate limiting plus a tighter per-route limit on the two
+unauthenticated OTP endpoints (Part 30); every route requires a valid
+session by default (`JwtAuthGuard` as a global `APP_GUARD`, opt-out only
+via `@Public()`); every service method takes the caller's `accountId` as an
+explicit server-resolved argument, never a client-supplied id (Business
+Rule 14) — cross-account access 404s, never 403s, so an id's mere existence
+under someone else's account is never confirmed; admin/analytics routes
+carry a second, separate `AdminGuard` on top of that (Decision D9, spec
+§48); a real authorization re-audit (Part 30) found and fixed one gap
+(`POST /schools` was writable by any parent). `pnpm audit` findings and
+what was/wasn't independently fixable: see Part 30's §37 entry.
 
 ## 34. Cost Optimization Strategy
 
-Scale-to-zero compute (Azure Container Apps), asynchronous document
-processing, OCR-first (AI only when needed), self-hosted OCR/malware
-scanning (no per-call vendor cost), compressed canonical documents,
-configurable retention/quotas, and a provider-abstraction layer that avoids
-lock-in to any single paid vendor before the product needs it.
+Scale-to-zero compute (Azure Container Apps — configured, not yet
+deployed), asynchronous document processing, OCR-first (AI only when
+needed, and only vision-fallback below `OCR_CONFIDENCE_THRESHOLD`),
+self-hosted OCR/malware scanning (no per-call vendor cost), a provider
+abstraction layer that avoids lock-in to any single paid vendor before the
+product needs it, and content-hash deduplication so a byte-identical
+re-upload never re-enters the (relatively expensive) OCR/AI pipeline.
 
 ## 35. Scalability Strategy
 
 MVP intentionally runs as 1 NestJS service + 1 Python worker + 1 Postgres +
-1 object store + 1 queue (spec §66). Additional OCR workers, processing
-queues, caching, or a dedicated analytics warehouse are explicit Phase 2+
-extension points, not built prematurely.
+1 object store + 1 queue (spec §66). The worker's Container App scale rule
+(in the Bicep, `infrastructure/azure/main.bicep`) is KEDA-driven off the
+`document.scan.requested` queue depth, so worker replica count already
+scales independently of the API — the one piece of horizontal scaling
+designed in from the start, since document processing load and API request
+load have very different shapes. Additional OCR workers beyond that,
+processing-stage caching, or a dedicated analytics warehouse are explicit
+Phase 2+ extension points, not built prematurely.
 
 ## 36. Phase 2 Roadmap & Known Limitations
 
-See `docs/product/roadmap-phase2.md` (placeholder, Part 34/35).
+See `docs/product/roadmap-phase2.md` for the full list (spec §67's Phase 2
+extension points, plus what Part 35's launch-readiness review would have
+flagged had it not been explicitly skipped). Headline known limitations as
+of this state of the repo: Part 33 (Azure deployment) never actually ran —
+nothing here has been verified against real Azure, Supabase, Cloudflare
+R2, or Azure Service Bus; the Auth0 ROPG path is code-complete but
+untested against a live tenant; `apps/api/Dockerfile`'s final build step
+has a known unresolved bug; no automated storage-retention purge job
+exists yet (§31); Part 35's full 16-screen/19-flow/Business-Rules-1-15
+manual walkthrough was never performed.
 
 ## 37. Build Roadmap & Current Status
 
@@ -930,4 +1165,30 @@ CLI unavailable in this environment) or deployed. `deploy.yml` references
 both, so it is equally unverified end-to-end, even though it's itself
 valid YAML.
 
-**Next**: Part 34 — Documentation & README Finalization.
+Part 34 — Documentation & README Finalization: every one of this file's 36
+numbered topics now has real content (no remaining "placeholder, Part 34"
+markers) — §5-10 gained a rewritten architecture overview and three new
+Mermaid diagrams (document-processing sequence, notification flow,
+updated high-level architecture reflecting the shared-OTP/Google/admin/
+consent additions that landed after the original diagram was drawn);
+§13-20 were corrected for actual verified-vs-designed-only status per
+technology choice (a new column distinguishing "real, live-verified" from
+"code-complete, credential-gated" from "written, never deployed"); §27-36
+were rewritten from "see docs/X (placeholder)" pointers into real content
+reflecting Parts 28-32's actual work. All 14 previously-placeholder
+`docs/*.md` files (`docs/ai/*`, `docs/api/api-overview.md`,
+`docs/architecture/{ai-architecture,analytics,architecture-overview,
+deployment,document-processing,notifications}.md`, `docs/product/*`,
+`docs/security/security-model.md`) now have genuine content;
+`docs/architecture/security.md` (already substantial from Part 5) was
+updated for the shared-OTP/Google auth rework and Part 29/30's admin-guard
+and hardening additions rather than left describing the superseded
+dual-independent-OTP design. `docs/database/{database-schema,erd}.md` were
+already accurate and needed no changes (confirmed by counting Prisma
+models: 15, matching what both docs already claimed).
+
+**Next**: none — per explicit user instruction, Part 33 (Azure Deployment)
+and Part 35 (MVP Hardening / Launch Readiness Review) are skipped, and
+Part 34 (this entry) is the last part actually worked in this build.
+`docs/product/roadmap-phase2.md` carries the full, honest list of what
+that leaves undone.
