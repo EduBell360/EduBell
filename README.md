@@ -891,5 +891,43 @@ already captured. 245 apps/api unit tests (up from 241 — the new
 `pnpm -r build` clean, `test:e2e` wired into `turbo.json` (uncached —
 needs live Postgres) ready for Part 32's CI to actually run it.
 
-**Next**: Part 32 — CI/CD Pipelines + Part 33 — Deployment to Azure
-(combined).
+Part 32 — CI/CD Pipelines: two GitHub Actions workflows.
+`.github/workflows/pr-checks.yml` runs on every PR into `main` as five
+parallel jobs matching spec §60 exactly — lint+typecheck+build,
+`pnpm test` (every FakePrismaService-backed/Vitest unit suite, no live DB),
+`pytest` for the Python worker, `test:e2e` (Part 31's suite, against a real
+Postgres **service container** — CI gets the same "no live DB needed
+locally beyond Docker Compose" property spec §62 asks for, just via GitHub's
+service-container equivalent), and a security-scan job (`gitleaks` for
+secrets, `pnpm audit --prod` for dependencies — informational for now per
+Part 30's findings, not yet a hard gate). `.github/workflows/deploy.yml`
+builds and pushes both Docker images on every merge to `main`, then deploys
+to `staging` automatically and `production` behind a GitHub Environment's
+manual-approval gate — `environment: production` in the job is what wires
+that up; each environment's `secrets.*` resolve independently, so
+staging/production credentials are never in scope together (spec §60:
+"never mix credentials"). Both workflow files are YAML-valid (parsed and
+job-graph-verified locally); the underlying commands each step runs were
+already independently verified live in Parts 30/31 (`pnpm test`,
+`pnpm --filter api test:e2e`, `pnpm lint`/`typecheck`/`build`) — the
+workflows themselves haven't been run against real GitHub Actions
+infrastructure in this session.
+
+**Part 33 (Deployment to Azure) and Part 35 (MVP Hardening / Launch
+Readiness Review) were explicitly skipped at the user's direction** (deploy
+work and final launch review deferred) — continuing straight to Part 34.
+Draft, **unverified** artifacts from before that instruction are left in
+place rather than discarded, since they're a reasonable starting point
+whenever Part 33 is picked back up: `apps/api/Dockerfile` (multi-stage,
+`pnpm deploy`-based) builds successfully through its own second-to-last
+step but has a known-broken final step (`prisma generate` against the
+pruned `pnpm deploy` output can't resolve `@prisma/client` from
+`node_modules/@edubell/database`, despite the package genuinely being
+present — a real, not-yet-solved pnpm-virtual-store/Prisma CLI resolution
+quirk); `infrastructure/azure/{main,acr}.bicep` and the two
+`.bicepparam` files were written but never syntax-checked (`az`/`bicep`
+CLI unavailable in this environment) or deployed. `deploy.yml` references
+both, so it is equally unverified end-to-end, even though it's itself
+valid YAML.
+
+**Next**: Part 34 — Documentation & README Finalization.

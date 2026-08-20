@@ -1,0 +1,126 @@
+name: PR Checks
+
+# Runs on every pull request into main (spec §60): lint, type check, unit
+# tests, integration tests, security/dependency scan, build. Each concern
+# is its own job so a failure is immediately legible (not "PR Checks
+# failed", but "e2e-tests failed") and so independent jobs run in parallel
+# rather than one long serial script.
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: pr-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # prisma generate/build only need a syntactically valid connection string
+  # (spec's datasource block resolves DATABASE_URL from the environment) —
+  # no live Postgres is required for these jobs, only for e2e-tests below.
+  DATABASE_URL: postgresql://edubell:edubell@localhost:5432/edubell_ci
+
+jobs:
+  lint-typecheck-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @edubell/database exec prisma generate --schema=prisma/schema.prisma
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @edubell/database exec prisma generate --schema=prisma/schema.prisma
+      # Every apps/api unit test is FakePrismaService-backed (no live DB —
+      # see CLAUDE.md's "Testing without a live database"), and every TS
+      # package's own test suite (validation/config/logging/api-client) is
+      # equally self-contained, so `pnpm test` (turbo run test) covers all
+      # of them here without a Postgres service container.
+      - run: pnpm test
+
+  python-worker-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/document-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[ocr,ai,azure,storage,dev]"
+      - run: pytest
+
+  e2e-tests:
+    runs-on: ubuntu-latest
+    # Integration tests (spec §60/§61) — the one job that genuinely needs a
+    # live Postgres, provided as a service container rather than a
+    # dependency on any external environment (spec §62: "do not require
+    # developers to deploy to Azure for local development" applies just as
+    # much to CI as to a laptop).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: edubell
+          POSTGRES_PASSWORD: edubell
+          POSTGRES_DB: edubell_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U edubell"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://edubell:edubell@localhost:5432/edubell_e2e
+      JWT_DEV_SECRET: ci-e2e-secret-never-used-outside-this-job
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @edubell/database exec prisma generate --schema=prisma/schema.prisma
+      - run: pnpm --filter @edubell/database exec prisma migrate deploy --schema=prisma/schema.prisma
+      - run: pnpm --filter api build
+      - run: pnpm --filter api test:e2e
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Secret scanning (spec §60) — scans the PR's diff for hardcoded
+      # credentials before they ever reach main.
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Dependency scanning (spec §60). Informational for now (Part 30's
+      # audit found 50 findings, all transitive-through-pinned-framework-
+      # versions — see README §37) — continue-on-error until a real
+      # upgrade pass makes a hard gate meaningful rather than permanently red.
+      - run: pnpm audit --prod
+        continue-on-error: true
