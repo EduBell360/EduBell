@@ -103,3 +103,16 @@ export interface NotificationPreferences {
   pushEnabled: boolean;
   whatsappWeeklySummaryOptIn: boolean;
 }
+
+/// Mirrors apps/api/src/consent/dto/consent-record-response.dto.ts exactly
+/// (Part 28). `consentType`/`version`/`purpose` are deliberately opaque
+/// strings, not an enum — see the DTO's own comment.
+export interface ConsentRecord {
+  id: string;
+  consentType: string;
+  version: string;
+  purpose: string;
+  status: "GRANTED" | "WITHDRAWN";
+  grantedAt: string;
+  withdrawnAt: string | null;
+}

@@ -82,6 +82,18 @@ export class ChildrenService {
     });
   }
 
+  /// Soft-deletes every active child on the account in one pass — used only
+  /// by account deletion (spec §47 "account/data deletion architecture"),
+  /// never exposed as its own endpoint. Same per-row soft delete as
+  /// `remove()`, just without the single-child ownership lookup.
+  async removeAllForAccount(accountId: string): Promise<number> {
+    const active = await this.prisma.child.findMany({ where: { accountId, deletedAt: null } });
+    for (const child of active) {
+      await this.prisma.child.update({ where: { id: child.id }, data: { status: "ARCHIVED", deletedAt: new Date() } });
+    }
+    return active.length;
+  }
+
   /// Looks a child up scoped to accountId and throws NotFoundException (not
   /// ForbiddenException) for a child that belongs to someone else — matching
   /// "not found" rather than "forbidden" avoids confirming to a caller that

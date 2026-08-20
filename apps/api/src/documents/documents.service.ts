@@ -99,6 +99,19 @@ export class DocumentsService {
     return this.toResponseDto(scanning);
   }
 
+  /// Soft-deletes every non-deleted document on the account — used only by
+  /// account deletion (spec §47), never exposed as its own endpoint. Storage
+  /// bytes are deliberately left alone here (no per-account bulk R2 purge
+  /// implemented yet); `deletedAt` is enough to remove the documents from
+  /// every account-scoped query the moment the account itself is deleted.
+  async removeAllForAccount(accountId: string): Promise<number> {
+    const active = await this.prisma.document.findMany({ where: { accountId, deletedAt: null } });
+    for (const document of active) {
+      await this.prisma.document.update({ where: { id: document.id }, data: { deletedAt: new Date() } });
+    }
+    return active.length;
+  }
+
   private async findOwned(accountId: string, documentId: string): Promise<DocumentRow> {
     const document = await this.prisma.document.findUnique({ where: { id: documentId } });
     if (!document || document.accountId !== accountId || document.deletedAt) {

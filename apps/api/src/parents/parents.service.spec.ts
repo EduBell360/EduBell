@@ -1,11 +1,22 @@
 import { NotFoundException } from "@nestjs/common";
 import { FakePrismaService } from "../database/test-prisma.helper";
+import { ChildrenService } from "../children/children.service";
+import type { DocumentsService } from "../documents/documents.service";
+import { AuditLogService } from "../audit/audit-log.service";
 import { ParentsService } from "./parents.service";
 
 function buildService() {
   const prisma = new FakePrismaService();
-  const service = new ParentsService(prisma as never);
-  return { service, prisma };
+  // ChildrenService has no external deps beyond PrismaService, so it's
+  // cheap to construct for real here and get genuine cross-service
+  // behavior; DocumentsService needs a storage/queue provider it has no
+  // reason to exercise in this file, so it's stubbed to just the one
+  // method ParentsService actually calls.
+  const children = new ChildrenService(prisma as never);
+  const documents = { removeAllForAccount: jest.fn().mockResolvedValue(0) } as unknown as DocumentsService;
+  const auditLog = new AuditLogService(prisma as never);
+  const service = new ParentsService(prisma as never, children, documents, auditLog);
+  return { service, prisma, documents, auditLog };
 }
 
 async function seedAccount(prisma: FakePrismaService, overrides: Partial<Record<string, unknown>> = {}) {
@@ -85,5 +96,72 @@ describe("ParentsService", () => {
     const account = await seedAccount(prisma, { deletedAt: new Date() });
 
     await expect(service.updateSelf(account.id, { displayName: "New Name" })).rejects.toThrow(NotFoundException);
+  });
+
+  describe("deleteSelf (spec §47 — account/data deletion architecture)", () => {
+    it("soft-deletes the account (status DELETED + deletedAt set), never a hard delete", async () => {
+      const { service, prisma } = buildService();
+      const account = await seedAccount(prisma);
+
+      await service.deleteSelf(account.id);
+
+      const [stored] = prisma.account._all();
+      expect(stored.status).toBe("DELETED");
+      expect(stored.deletedAt).not.toBeNull();
+    });
+
+    it("cascades to soft-delete every active child on the account", async () => {
+      const { service, prisma } = buildService();
+      const account = await seedAccount(prisma);
+      await prisma.child.create({ data: { accountId: account.id, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null } as never });
+      await prisma.child.create({ data: { accountId: account.id, firstName: "Priya", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null } as never });
+
+      await service.deleteSelf(account.id);
+
+      const children = prisma.child._all().filter((c) => c.accountId === account.id);
+      expect(children.every((c) => c.status === "ARCHIVED" && c.deletedAt !== null)).toBe(true);
+    });
+
+    it("delegates document cleanup to DocumentsService.removeAllForAccount", async () => {
+      const { service, prisma, documents } = buildService();
+      const account = await seedAccount(prisma);
+
+      await service.deleteSelf(account.id);
+
+      expect(documents.removeAllForAccount).toHaveBeenCalledWith(account.id);
+    });
+
+    it("writes an ACCOUNT_DELETED audit log row", async () => {
+      const { service, prisma } = buildService();
+      const account = await seedAccount(prisma);
+
+      await service.deleteSelf(account.id);
+
+      const [row] = prisma.auditLog._all();
+      expect(row.action).toBe("ACCOUNT_DELETED");
+      expect(row.actorType).toBe("PARENT");
+      expect(row.actorId).toBe(account.id);
+      expect(row.entityId).toBe(account.id);
+    });
+
+    it("throws NotFoundException for an already-deleted account rather than re-running deletion", async () => {
+      const { service, prisma } = buildService();
+      const account = await seedAccount(prisma, { deletedAt: new Date() });
+
+      await expect(service.deleteSelf(account.id)).rejects.toThrow(NotFoundException);
+    });
+
+    it("does not touch another account's children", async () => {
+      const { service, prisma } = buildService();
+      const account = await seedAccount(prisma);
+      const other = await seedAccount(prisma, { auth0UserId: "local|other", phoneNumber: "+919999999998" });
+      await prisma.child.create({ data: { accountId: other.id, firstName: "NotMine", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null } as never });
+
+      await service.deleteSelf(account.id);
+
+      const [otherChild] = prisma.child._all().filter((c) => c.accountId === other.id);
+      expect(otherChild.status).toBe("ACTIVE");
+      expect(otherChild.deletedAt).toBeNull();
+    });
   });
 });
