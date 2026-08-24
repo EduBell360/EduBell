@@ -1,92 +1,60 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { colors, spacing, typography } from "@edubell/ui";
-import { ApiError } from "@edubell/api-client";
-import type { Child } from "@edubell/shared-types";
-import { apiClient } from "../../../src/api/client";
-import { EventForm, type EventFormValues } from "../../../src/components/EventForm";
+import { Ionicons } from "@expo/vector-icons";
+import { colors, radius, shadow, spacing, typography } from "@edubell/ui";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
-import { parseLocalDateTimeInput } from "../../../src/utils/datetime";
 
-/// Add Academic Event (spec §39, screen 7; spec §4). The category picker is
-/// constrained to MANUAL_EVENT_CATEGORIES client-side (Business Rule 9) —
-/// the API's @IsAcademicEventType validator is the authoritative,
-/// server-side enforcement of the same rule; a 400 from it (defense in
-/// depth, shouldn't normally trigger) surfaces via `error` below.
-export default function AddEventScreen() {
-  const [children, setChildren] = useState<Child[]>([]);
-  const [loadingChildren, setLoadingChildren] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-
-  useEffect(() => {
-    apiClient
-      .get<Child[]>("/children")
-      .then(setChildren)
-      .finally(() => setLoadingChildren(false));
-  }, []);
-
-  async function handleSubmit(values: EventFormValues) {
-    const startDateTime = parseLocalDateTimeInput(values.startDateTime);
-    const deadline = parseLocalDateTimeInput(values.deadline);
-    if (startDateTime === null || deadline === null) {
-      setError("Dates must be in YYYY-MM-DD or YYYY-MM-DD HH:mm format.");
-      return;
-    }
-
-    setError(undefined);
-    setSubmitting(true);
-    try {
-      await apiClient.post("/events", {
-        childId: values.childId,
-        title: values.title,
-        eventType: values.eventType,
-        startDateTime,
-        deadline,
-        description: values.description.trim() || undefined,
-        location: values.location.trim() || undefined,
-      });
-      router.back();
-    } catch (err) {
-      if (err instanceof ApiError && Array.isArray((err.body as { message?: unknown })?.message)) {
-        setError(((err.body as { message: string[] }).message)[0]);
-      } else {
-        setError("Couldn't save this event. Please check the details and try again.");
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  if (loadingChildren) {
-    return (
-      <View style={styles.screen}>
-        <ScreenHeader title="Add Academic Event" mode="back" />
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      </View>
-    );
-  }
-
-  if (children.length === 0) {
-    return (
-      <View style={styles.screen}>
-        <ScreenHeader title="Add Academic Event" mode="back" />
-        <View style={styles.centered}>
-          <Text style={styles.emptyTitle}>Add a child first</Text>
-          <Text style={styles.emptyNote}>Every event needs a child to belong to.</Text>
-        </View>
-      </View>
-    );
-  }
-
+/// Add Event chooser (spec wireframe: header's "Add event" button on every
+/// page). Per the user's explicit instruction, document upload now lives
+/// inside this flow rather than as its own separate drawer destination —
+/// both options route into the existing, unmodified flows (manual entry:
+/// events/add-manual.tsx, upload: documents/upload.tsx).
+export default function AddEventChooserScreen() {
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="Add Academic Event" mode="back" />
-      <EventForm children={children} submitLabel="Save Event" submitting={submitting} error={error} onSubmit={handleSubmit} />
+      <ScreenHeader title="Add Event" mode="back" />
+      <View style={styles.container}>
+        <Text style={styles.subheading}>How would you like to add this event?</Text>
+
+        <ChooserOption
+          icon="cloud-upload"
+          label="Upload a document"
+          note="A circular, notice, or screenshot — we'll extract the details"
+          onPress={() => router.push("/(app)/documents/upload")}
+        />
+        <ChooserOption
+          icon="create"
+          label="Enter manually"
+          note="Type in the event details yourself"
+          onPress={() => router.push("/(app)/events/add-manual")}
+        />
+      </View>
     </View>
+  );
+}
+
+function ChooserOption({
+  icon,
+  label,
+  note,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  note: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable style={({ pressed }) => [styles.option, pressed && styles.optionPressed]} onPress={onPress} accessibilityRole="button">
+      <View style={styles.optionIcon}>
+        <Ionicons name={icon} size={22} color={colors.primary} />
+      </View>
+      <View style={styles.optionBody}>
+        <Text style={styles.optionLabel}>{label}</Text>
+        <Text style={styles.optionNote}>{note}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+    </Pressable>
   );
 }
 
@@ -95,20 +63,45 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+  container: {
     padding: spacing.lg,
   },
-  emptyTitle: {
-    ...typography.heading,
-    color: colors.text,
-  },
-  emptyNote: {
+  subheading: {
     ...typography.body,
     color: colors.textMuted,
-    marginTop: spacing.xs,
-    textAlign: "center",
+    marginBottom: spacing.lg,
+  },
+  option: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+    ...shadow.card,
+  },
+  optionPressed: {
+    opacity: 0.85,
+  },
+  optionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryLight,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: spacing.sm + 2,
+  },
+  optionBody: {
+    flex: 1,
+  },
+  optionLabel: {
+    ...typography.bodyBold,
+    color: colors.text,
+  },
+  optionNote: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: 2,
   },
 });

@@ -7,14 +7,16 @@ import { useAuth } from "../src/store/auth-context";
 
 /// Splash screen (spec §39, screen 1). Redirects as soon as AuthProvider
 /// resolves whether a session already exists — "loading" briefly shows this
-/// screen, then either (auth)/login or (app)/dashboard replaces it (never
-/// pushes, so the back button can't return here).
+/// screen, then either (auth)/login or (app)/(tabs)/list replaces it (never
+/// pushes, so the back button can't return here). List View is the landing
+/// tab per the navigation redesign — the old standalone dashboard screen is
+/// retired.
 export default function SplashScreen() {
   const { status } = useAuth();
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.replace("/(app)/dashboard");
+      router.replace("/(app)/(tabs)/list");
     } else if (status === "unauthenticated") {
       router.replace("/(auth)/login");
     }
