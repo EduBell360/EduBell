@@ -4,13 +4,14 @@ import { colors, typography } from "@edubell/ui";
 import { useAuth } from "../../src/store/auth-context";
 
 /// A parent who is already logged in (e.g. deep-links back to /login) is
-/// bounced straight to the dashboard rather than shown the login form again.
+/// bounced straight to List View (the landing tab) rather than shown the
+/// login form again.
 export default function AuthLayout() {
   const { status } = useAuth();
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.replace("/(app)/dashboard");
+      router.replace("/(app)/(tabs)/list");
     }
   }, [status]);
 

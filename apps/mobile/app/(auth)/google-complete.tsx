@@ -50,7 +50,7 @@ export default function GoogleCompleteScreen() {
         lastName: lastName.trim() || undefined,
       });
       await signInWithTokens(result.accessToken, result.refreshToken);
-      router.replace("/(app)/dashboard");
+      router.replace("/(app)/(tabs)/list");
     } catch (err) {
       setError(err instanceof ApiError ? "Couldn't finish signing up. Please try again." : "Network error. Please try again.");
     } finally {

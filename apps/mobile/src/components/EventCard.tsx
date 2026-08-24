@@ -12,9 +12,9 @@ export interface EventCardProps {
   onPress: () => void;
 }
 
-/// Shared list-row for an academic event — used by the dashboard's
-/// "Upcoming" list, the Calendar agenda, and the full Events list, so the
-/// icon/color coding (event-type-meta.ts) stays identical everywhere.
+/// Shared list-row for an academic event — used by List View and History
+/// (via DateGroupedEventList) so the icon/color coding (event-type-meta.ts)
+/// stays identical across both.
 export function EventCard({ event, onPress }: EventCardProps) {
   const meta = eventTypeMeta(event.eventType);
   const when = event.startDateTime

@@ -116,7 +116,7 @@ export default function ProcessingStatusScreen() {
         {document.status === "REVIEW_REQUIRED" ? (
           <Button label="Review Events" onPress={() => router.replace(`/(app)/documents/${document.id}/review`)} />
         ) : null}
-        {isTerminal ? <Button label="Done" variant="secondary" onPress={() => router.replace("/(app)/dashboard")} /> : null}
+        {isTerminal ? <Button label="Done" variant="secondary" onPress={() => router.replace("/(app)/(tabs)/list")} /> : null}
       </View>
     </View>
   );
