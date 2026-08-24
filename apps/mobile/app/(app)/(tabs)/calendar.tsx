@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { colors } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
@@ -12,7 +12,9 @@ import { startOfMonth } from "../../../src/utils/month";
 
 /// Calendar View (spec wireframe, footer item iii) — a conventional
 /// month-grid, distinct from List View's date-grouped agenda (which used to
-/// live at this route name before the tab redesign).
+/// live at this route name before the tab redesign). Unlike the Monthly
+/// (Pie) View, tapping a day lists its events inline on this same screen
+/// rather than handing off to List View — no "Show details" button here.
 export default function CalendarViewScreen() {
   const [monthAnchor, setMonthAnchor] = useState(() => startOfMonth(new Date()));
   const [events, setEvents] = useState<AcademicEvent[]>([]);
@@ -41,12 +43,7 @@ export default function CalendarViewScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
-          <MonthGridCalendar
-            monthAnchor={monthAnchor}
-            events={events}
-            children={children}
-            onShowDetails={(date) => router.push({ pathname: "/(app)/(tabs)/list", params: { date } })}
-          />
+          <MonthGridCalendar monthAnchor={monthAnchor} events={events} children={children} />
         </ScrollView>
       )}
     </View>

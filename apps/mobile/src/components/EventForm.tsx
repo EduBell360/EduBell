@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button, ChipSelect, TextField, colors, spacing, typography, type ChipOption } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
 import { MANUAL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
@@ -26,13 +26,19 @@ interface EventFormProps {
   /// ALL_EVENT_CATEGORY_OPTIONS instead, since an AI-created event may
   /// already be in an extraction-only category (e.g. HOMEWORK).
   categoryOptions?: ChipOption[];
+  /// True (default) wraps the fields in their own ScrollView — correct when
+  /// this form is the screen's only content (Edit Event). Add Event embeds
+  /// this form below its upload buttons/OR divider inside one page-level
+  /// ScrollView, so it passes false to avoid nesting two vertical
+  /// ScrollViews (which fight over scroll gestures).
+  scrollable?: boolean;
 }
 
-/// Shared by "Add Academic Event" and "Edit Event" (Part 14) — the
-/// constrained category picker (Business Rule 9) is the one thing that must
-/// never drift between create and edit, so it lives here once. Date/time
-/// fields are plain text (no native date-picker dependency in this MVP) —
-/// documented simplification, not an oversight.
+/// Shared by "Add Event" and "Edit Event" (Part 14) — the constrained
+/// category picker (Business Rule 9) is the one thing that must never drift
+/// between create and edit, so it lives here once. Date/time fields are
+/// plain text (no native date-picker dependency in this MVP) — documented
+/// simplification, not an oversight.
 export function EventForm({
   children,
   initialValues,
@@ -41,6 +47,7 @@ export function EventForm({
   error,
   onSubmit,
   categoryOptions = MANUAL_EVENT_CATEGORY_OPTIONS,
+  scrollable = true,
 }: EventFormProps) {
   const [childId, setChildId] = useState(initialValues?.childId ?? children[0]?.id ?? "");
   const [title, setTitle] = useState(initialValues?.title ?? "");
@@ -68,8 +75,13 @@ export function EventForm({
     onSubmit({ childId, title: title.trim(), eventType, startDateTime, deadline, description, location });
   }
 
+  const Container = scrollable ? ScrollView : View;
+  const containerProps = scrollable
+    ? { contentContainerStyle: styles.scrollContainer }
+    : { style: styles.embeddedContainer };
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <Container {...containerProps}>
       <ChipSelect
         label="Child"
         options={children.map((c) => ({ value: c.id, label: c.firstName }))}
@@ -96,14 +108,17 @@ export function EventForm({
 
       {(validationError ?? error) ? <Text style={styles.error}>{validationError ?? error}</Text> : null}
       <Button label={submitLabel} onPress={handleSubmit} loading={submitting} />
-    </ScrollView>
+    </Container>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  scrollContainer: {
     padding: spacing.lg,
   },
+  /// No horizontal/vertical padding here — used only when embedded inside
+  /// Add Event's own page-level ScrollView, which already provides it.
+  embeddedContainer: {},
   error: {
     ...typography.caption,
     color: colors.danger,

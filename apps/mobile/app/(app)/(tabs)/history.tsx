@@ -42,7 +42,12 @@ export default function HistoryScreen() {
           <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
-        <DateGroupedEventList events={past} emptyIcon="time-outline" emptyText="No past events yet." />
+        <DateGroupedEventList
+          events={past}
+          emptyIcon="time-outline"
+          emptyText="No past events yet."
+          fromPath="/(app)/(tabs)/history"
+        />
       )}
     </View>
   );

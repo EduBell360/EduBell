@@ -1,35 +1,47 @@
 import type { AcademicEvent } from "@edubell/shared-types";
 import { relevantDate } from "./event-sort";
-import { isSameMonth } from "./month";
+import { endOfWeek, isSameDay, isSameMonth, startOfWeek } from "./month";
 
-/// List View's filter bar state — every field null means "no restriction".
-/// `date` (an exact "YYYY-MM-DD") wins over `monthAnchor` when both are set,
-/// since it only ever arrives from the Monthly/Calendar views' "Show
-/// details" hand-off (see MonthlyPieView/MonthGridCalendar's onShowDetails).
+export type DatePreset = "TODAY" | "THIS_WEEK" | "THIS_MONTH";
+
+/// List View's filter bar state. `date` (an exact "YYYY-MM-DD") only ever
+/// arrives from the Monthly/Calendar views' "Show details" hand-off and
+/// wins over `datePreset` when both are set. `eventTypes`/`childIds` are
+/// multi-select — an empty array means "no restriction", not "match none".
 export interface ListFilters {
-  monthAnchor: Date | null;
+  datePreset: DatePreset | null;
   date: string | null;
-  eventType: string | null;
-  childId: string | null;
+  eventTypes: string[];
+  childIds: string[];
 }
 
-export const ALL_FILTERS: ListFilters = { monthAnchor: null, date: null, eventType: null, childId: null };
+export const ALL_FILTERS: ListFilters = { datePreset: null, date: null, eventTypes: [], childIds: [] };
 
 export function hasActiveFilters(filters: ListFilters): boolean {
-  return Boolean(filters.monthAnchor || filters.date || filters.eventType || filters.childId);
+  return Boolean(filters.datePreset || filters.date || filters.eventTypes.length > 0 || filters.childIds.length > 0);
 }
 
 export function applyListFilters(events: AcademicEvent[], filters: ListFilters): AcademicEvent[] {
+  const now = new Date();
+  const weekStart = startOfWeek(now);
+  const weekEnd = endOfWeek(now);
+
   return events.filter((event) => {
-    if (filters.eventType && event.eventType !== filters.eventType) return false;
-    if (filters.childId && event.childId !== filters.childId) return false;
+    if (filters.eventTypes.length > 0 && !filters.eventTypes.includes(event.eventType)) return false;
+    if (filters.childIds.length > 0 && !filters.childIds.includes(event.childId)) return false;
 
     const date = relevantDate(event);
     if (filters.date) {
       return date !== null && date.toISOString().slice(0, 10) === filters.date;
     }
-    if (filters.monthAnchor) {
-      return date !== null && isSameMonth(date, filters.monthAnchor);
+    if (filters.datePreset === "TODAY") {
+      return date !== null && isSameDay(date, now);
+    }
+    if (filters.datePreset === "THIS_WEEK") {
+      return date !== null && date >= weekStart && date <= weekEnd;
+    }
+    if (filters.datePreset === "THIS_MONTH") {
+      return date !== null && isSameMonth(date, now);
     }
     return true;
   });
