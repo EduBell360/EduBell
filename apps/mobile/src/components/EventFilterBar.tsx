@@ -1,10 +1,17 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, radius, shadow, spacing, typography } from "@edubell/ui";
+import { colors, radius, spacing, typography } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
-import { ALL_EVENT_CATEGORY_OPTIONS, eventTypeLabel } from "../utils/event-type-labels";
-import { ALL_FILTERS, hasActiveFilters, type ListFilters } from "../utils/event-filters";
-import { addMonths, formatDateLong, formatMonthYear, startOfMonth } from "../utils/month";
+import { FilterDropdown } from "./FilterDropdown";
+import { ALL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
+import { ALL_FILTERS, hasActiveFilters, type DatePreset, type ListFilters } from "../utils/event-filters";
+import { formatDateLong } from "../utils/month";
+
+const DATE_PRESET_OPTIONS: Array<{ value: DatePreset; label: string }> = [
+  { value: "TODAY", label: "Today" },
+  { value: "THIS_WEEK", label: "This Week" },
+  { value: "THIS_MONTH", label: "This Month" },
+];
 
 export interface EventFilterBarProps {
   filters: ListFilters;
@@ -13,9 +20,11 @@ export interface EventFilterBarProps {
 }
 
 /// List View's filter bar (spec: "filter on top to filter by date, month,
-/// type of event, and child"). A `date` filter (set only via the Monthly/
-/// Calendar views' "Show details" hand-off) takes over the whole bar with a
-/// single clearable chip, since it's already maximally specific.
+/// type of event, and child") — three dropdowns: Date (single-select preset:
+/// Today/This Week/This Month), Type (multi-select, all EventType values),
+/// Child (multi-select). A `date` filter (set only via the Monthly/Calendar
+/// views' "Show details" hand-off) takes over the whole bar with a single
+/// clearable chip instead, since it's already maximally specific.
 export function EventFilterBar({ filters, onChange, children }: EventFilterBarProps) {
   if (filters.date) {
     return (
@@ -33,31 +42,31 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
 
   return (
     <View style={styles.container}>
-      <View style={styles.monthRow}>
-        <Chip
-          label={filters.monthAnchor ? formatMonthYear(filters.monthAnchor) : "All time"}
-          selected={Boolean(filters.monthAnchor)}
-          onPress={() => onChange({ ...filters, monthAnchor: filters.monthAnchor ? null : startOfMonth(new Date()) })}
+      <View style={styles.row}>
+        <FilterDropdown
+          label="Date"
+          placeholder="All dates"
+          options={DATE_PRESET_OPTIONS}
+          selected={filters.datePreset ? [filters.datePreset] : []}
+          onChange={(values) => onChange({ ...filters, datePreset: (values[0] as DatePreset | undefined) ?? null })}
         />
-        {filters.monthAnchor ? (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Previous month"
-              hitSlop={8}
-              onPress={() => onChange({ ...filters, monthAnchor: addMonths(filters.monthAnchor!, -1) })}
-            >
-              <Ionicons name="chevron-back" size={18} color={colors.text} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-              hitSlop={8}
-              onPress={() => onChange({ ...filters, monthAnchor: addMonths(filters.monthAnchor!, 1) })}
-            >
-              <Ionicons name="chevron-forward" size={18} color={colors.text} />
-            </Pressable>
-          </>
+        <FilterDropdown
+          label="Type"
+          placeholder="All types"
+          multiSelect
+          options={ALL_EVENT_CATEGORY_OPTIONS}
+          selected={filters.eventTypes}
+          onChange={(values) => onChange({ ...filters, eventTypes: values })}
+        />
+        {children.length > 0 ? (
+          <FilterDropdown
+            label="Child"
+            placeholder="All children"
+            multiSelect
+            options={children.map((child) => ({ value: child.id, label: child.firstName }))}
+            selected={filters.childIds}
+            onChange={(values) => onChange({ ...filters, childIds: values })}
+          />
         ) : null}
         {hasActiveFilters(filters) ? (
           <Pressable accessibilityRole="button" onPress={() => onChange(ALL_FILTERS)} style={styles.clearAll}>
@@ -65,46 +74,7 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
           </Pressable>
         ) : null}
       </View>
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-        <Chip label="All Types" selected={!filters.eventType} onPress={() => onChange({ ...filters, eventType: null })} />
-        {ALL_EVENT_CATEGORY_OPTIONS.map((option) => (
-          <Chip
-            key={option.value}
-            label={eventTypeLabel(option.value)}
-            selected={filters.eventType === option.value}
-            onPress={() => onChange({ ...filters, eventType: option.value })}
-          />
-        ))}
-      </ScrollView>
-
-      {children.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          <Chip label="All Children" selected={!filters.childId} onPress={() => onChange({ ...filters, childId: null })} />
-          {children.map((child) => (
-            <Chip
-              key={child.id}
-              label={child.firstName}
-              selected={filters.childId === child.id}
-              onPress={() => onChange({ ...filters, childId: child.id })}
-            />
-          ))}
-        </ScrollView>
-      ) : null}
     </View>
-  );
-}
-
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.chip, selected && styles.chipSelected]}
-    >
-      <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -112,46 +82,22 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-    gap: spacing.xs,
+    paddingBottom: spacing.xs,
   },
-  monthRow: {
+  row: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
     alignItems: "center",
-    gap: spacing.sm,
-    marginBottom: spacing.xxs,
   },
   clearAll: {
-    marginLeft: "auto",
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.xs,
   },
   clearAllLabel: {
     ...typography.caption,
     color: colors.primary,
     fontWeight: "700",
-  },
-  chipRow: {
-    gap: spacing.xs,
-    paddingBottom: spacing.xs,
-  },
-  chip: {
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.xs + 2,
-    paddingHorizontal: spacing.sm + 4,
-  },
-  chipSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-    ...shadow.card,
-  },
-  chipLabel: {
-    ...typography.caption,
-    color: colors.text,
-    fontWeight: "600",
-  },
-  chipLabelSelected: {
-    color: colors.primaryText,
   },
   dateFilterRow: {
     flexDirection: "row",
