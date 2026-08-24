@@ -61,6 +61,7 @@ export default function ListViewScreen() {
           emptyIcon="calendar-outline"
           emptyText="No events match these filters."
           scrollToNewest
+          fromPath="/(app)/(tabs)/list"
         />
       )}
     </View>
