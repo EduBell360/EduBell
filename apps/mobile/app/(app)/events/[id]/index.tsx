@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Badge, Button, Card, colors, radius, spacing, typography } from "@edubell/ui";
@@ -44,6 +44,17 @@ export default function EventDetailsScreen() {
     } else {
       router.back();
     }
+  }
+
+  function confirmDelete() {
+    Alert.alert(
+      "Delete this event?",
+      `"${event?.title ?? "This event"}" will be permanently removed. This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: handleDelete },
+      ],
+    );
   }
 
   async function handleDelete() {
@@ -93,7 +104,7 @@ export default function EventDetailsScreen() {
 
         <View style={styles.actions}>
           <Button label="Edit" onPress={() => router.push(`/(app)/events/${event.id}/edit`)} />
-          <Button label="Delete" variant="danger" loading={deleting} onPress={handleDelete} />
+          <Button label="Delete" variant="danger" loading={deleting} onPress={confirmDelete} />
         </View>
       </ScrollView>
     </View>
