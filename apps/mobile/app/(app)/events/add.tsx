@@ -1,59 +1,180 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, radius, shadow, spacing, typography } from "@edubell/ui";
+import { colors, radius, spacing, typography } from "@edubell/ui";
+import { ApiError } from "@edubell/api-client";
+import type { Child } from "@edubell/shared-types";
+import { apiClient } from "../../../src/api/client";
+import { uploadDocument } from "../../../src/api/upload-document";
+import { EventForm, type EventFormValues } from "../../../src/components/EventForm";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
+import { parseLocalDateTimeInput } from "../../../src/utils/datetime";
 
-/// Add Event chooser (spec wireframe: header's "Add event" button on every
-/// page). Per the user's explicit instruction, document upload now lives
-/// inside this flow rather than as its own separate drawer destination —
-/// both options route into the existing, unmodified flows (manual entry:
-/// events/add-manual.tsx, upload: documents/upload.tsx).
-export default function AddEventChooserScreen() {
+/// Add Event (spec §39, screen 7 + §19 upload combined) — a single page,
+/// no further navigation required. Camera/Choose a file trigger the upload
+/// flow directly from here (was previously its own chooser screen handing
+/// off to two separate routes; folded back per explicit feedback that nothing
+/// should require "one more click to another screen"). The manual entry
+/// form below the OR divider doesn't need a child to exist for the upload
+/// path (child-matching for an uploaded document happens later in the
+/// AI/business-rules pipeline) — only the manual form itself requires at
+/// least one child, since it needs an explicit childId up front.
+export default function AddEventScreen() {
+  const [children, setChildren] = useState<Child[]>([]);
+  const [loadingChildren, setLoadingChildren] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | undefined>();
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | undefined>();
+
+  useEffect(() => {
+    apiClient
+      .get<Child[]>("/children")
+      .then(setChildren)
+      .finally(() => setLoadingChildren(false));
+  }, []);
+
+  async function handleUploaded(uri: string, name: string, mimeType: string) {
+    setUploadError(undefined);
+    setUploading(true);
+    try {
+      const document = await uploadDocument({ uri, name, mimeType });
+      router.replace(`/(app)/documents/${document.id}/status`);
+    } catch (err) {
+      setUploadError(
+        err instanceof ApiError && typeof err.body === "object" && err.body && "message" in err.body
+          ? String((err.body as { message: unknown }).message)
+          : "Couldn't upload this file. Please try again.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleTakePhoto() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setUploadError("Camera permission is required to take a photo.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    await handleUploaded(asset.uri, asset.fileName ?? "photo.jpg", asset.mimeType ?? "image/jpeg");
+  }
+
+  async function handlePickFile() {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ["application/pdf", "image/*"],
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    await handleUploaded(asset.uri, asset.name, asset.mimeType ?? "application/octet-stream");
+  }
+
+  async function handleManualSubmit(values: EventFormValues) {
+    const startDateTime = parseLocalDateTimeInput(values.startDateTime);
+    const deadline = parseLocalDateTimeInput(values.deadline);
+    if (startDateTime === null || deadline === null) {
+      setFormError("Dates must be in YYYY-MM-DD or YYYY-MM-DD HH:mm format.");
+      return;
+    }
+
+    setFormError(undefined);
+    setSubmitting(true);
+    try {
+      await apiClient.post("/events", {
+        childId: values.childId,
+        title: values.title,
+        eventType: values.eventType,
+        startDateTime,
+        deadline,
+        description: values.description.trim() || undefined,
+        location: values.location.trim() || undefined,
+      });
+      router.back();
+    } catch (err) {
+      if (err instanceof ApiError && Array.isArray((err.body as { message?: unknown })?.message)) {
+        setFormError(((err.body as { message: string[] }).message)[0]);
+      } else {
+        setFormError("Couldn't save this event. Please check the details and try again.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Add Event" mode="back" />
-      <View style={styles.container}>
-        <Text style={styles.subheading}>How would you like to add this event?</Text>
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.subheading}>Upload a circular, notice, or screenshot — we'll pull out the details</Text>
 
-        <ChooserOption
-          icon="cloud-upload"
-          label="Upload a document"
-          note="A circular, notice, or screenshot — we'll extract the details"
-          onPress={() => router.push("/(app)/documents/upload")}
-        />
-        <ChooserOption
-          icon="create"
-          label="Enter manually"
-          note="Type in the event details yourself"
-          onPress={() => router.push("/(app)/events/add-manual")}
-        />
-      </View>
+        <View style={styles.uploadRow}>
+          <UploadIconButton icon="camera" label="Camera" onPress={handleTakePhoto} disabled={uploading} />
+          <UploadIconButton icon="cloud-upload" label="Upload File" onPress={handlePickFile} disabled={uploading} />
+        </View>
+
+        {uploading ? <Text style={styles.uploading}>Uploading…</Text> : null}
+        {uploadError ? <Text style={styles.error}>{uploadError}</Text> : null}
+
+        <View style={styles.divider}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerLabel}>OR</Text>
+          <View style={styles.dividerLine} />
+        </View>
+
+        <Text style={styles.subheading}>Enter the event details yourself</Text>
+
+        {loadingChildren ? (
+          <ActivityIndicator color={colors.primary} style={styles.spinner} />
+        ) : children.length === 0 ? (
+          <View style={styles.emptyChildren}>
+            <Text style={styles.emptyTitle}>Add a child first</Text>
+            <Text style={styles.emptyNote}>Every manually-added event needs a child to belong to.</Text>
+          </View>
+        ) : (
+          <EventForm
+            children={children}
+            submitLabel="Save Event"
+            submitting={submitting}
+            error={formError}
+            onSubmit={handleManualSubmit}
+            scrollable={false}
+          />
+        )}
+      </ScrollView>
     </View>
   );
 }
 
-function ChooserOption({
+function UploadIconButton({
   icon,
   label,
-  note,
   onPress,
+  disabled,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  note: string;
   onPress: () => void;
+  disabled: boolean;
 }) {
   return (
-    <Pressable style={({ pressed }) => [styles.option, pressed && styles.optionPressed]} onPress={onPress} accessibilityRole="button">
-      <View style={styles.optionIcon}>
-        <Ionicons name={icon} size={22} color={colors.primary} />
+    <Pressable
+      style={({ pressed }) => [styles.uploadButton, pressed && !disabled && styles.uploadButtonPressed, disabled && styles.uploadButtonDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <View style={styles.uploadIcon}>
+        <Ionicons name={icon} size={26} color={colors.primary} />
       </View>
-      <View style={styles.optionBody}>
-        <Text style={styles.optionLabel}>{label}</Text>
-        <Text style={styles.optionNote}>{note}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+      <Text style={styles.uploadLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -65,43 +186,87 @@ const styles = StyleSheet.create({
   },
   container: {
     padding: spacing.lg,
+    paddingBottom: spacing.xxl,
   },
   subheading: {
     ...typography.body,
     color: colors.textMuted,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
-  option: {
+  uploadRow: {
     flexDirection: "row",
+    gap: spacing.md,
+  },
+  uploadButton: {
+    flex: 1,
     alignItems: "center",
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
-    ...shadow.card,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    paddingVertical: spacing.lg,
   },
-  optionPressed: {
+  uploadButtonPressed: {
     opacity: 0.85,
   },
-  optionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
+  uploadButtonDisabled: {
+    opacity: 0.5,
+  },
+  uploadIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.pill,
     backgroundColor: colors.primaryLight,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: spacing.sm + 2,
+    marginBottom: spacing.sm,
   },
-  optionBody: {
-    flex: 1,
-  },
-  optionLabel: {
+  uploadLabel: {
     ...typography.bodyBold,
     color: colors.text,
   },
-  optionNote: {
+  uploading: {
+    ...typography.body,
+    color: colors.primary,
+    marginTop: spacing.md,
+    textAlign: "center",
+  },
+  error: {
     ...typography.caption,
+    color: colors.danger,
+    marginTop: spacing.md,
+    textAlign: "center",
+  },
+  divider: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: spacing.lg,
+    gap: spacing.sm,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  dividerLabel: {
+    ...typography.overline,
     color: colors.textMuted,
-    marginTop: 2,
+  },
+  spinner: {
+    marginTop: spacing.lg,
+  },
+  emptyChildren: {
+    alignItems: "center",
+    paddingVertical: spacing.xl,
+  },
+  emptyTitle: {
+    ...typography.heading,
+    color: colors.text,
+  },
+  emptyNote: {
+    ...typography.body,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
+    textAlign: "center",
   },
 });
