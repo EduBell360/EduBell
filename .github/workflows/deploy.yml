@@ -1,0 +1,116 @@
+name: Build & Deploy
+
+# Merge workflow (spec §60): build Docker images, deploy to the appropriate
+# environment. Staging deploys automatically on every push to main; production
+# requires the `production` GitHub Environment's configured manual approval
+# (repo Settings → Environments — not expressible in YAML, referenced here via
+# `environment: production`) so a merge never silently reaches real users.
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  # One deploy in flight at a time — never two revisions racing to run
+  # `prisma migrate deploy` against the same database (see apps/api/Dockerfile).
+  group: deploy-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ${{ secrets.ACR_LOGIN_SERVER }}
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.tag.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - uses: azure/docker-login@v2
+        with:
+          login-server: ${{ secrets.ACR_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build & push API image
+        run: |
+          docker build -f apps/api/Dockerfile \
+            -t "$REGISTRY/edubell-api:${{ steps.tag.outputs.value }}" \
+            -t "$REGISTRY/edubell-api:latest" .
+          docker push "$REGISTRY/edubell-api:${{ steps.tag.outputs.value }}"
+          docker push "$REGISTRY/edubell-api:latest"
+
+      - name: Build & push document-worker image
+        run: |
+          docker build -f apps/document-worker/Dockerfile \
+            -t "$REGISTRY/edubell-document-worker:${{ steps.tag.outputs.value }}" \
+            -t "$REGISTRY/edubell-document-worker:latest" \
+            apps/document-worker
+          docker push "$REGISTRY/edubell-document-worker:${{ steps.tag.outputs.value }}"
+          docker push "$REGISTRY/edubell-document-worker:latest"
+
+  deploy-staging:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      # Inline parameters here rather than infrastructure/azure/staging.bicepparam
+      # — that file is for a developer's manual `az deployment group create`
+      # (see infrastructure/azure/README.md); GitHub Environment secrets are
+      # the source of truth for a CI-driven deploy, matching spec §60's
+      # "never mix credentials between environments" (staging's and
+      # production's `secrets.*` here resolve to entirely separate values,
+      # scoped by each job's own `environment:`).
+      - name: Deploy Bicep (staging)
+        uses: azure/arm-deploy@v2
+        with:
+          scope: resourcegroup
+          resourceGroupName: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          template: infrastructure/azure/main.bicep
+          parameters: >
+            environmentName=staging
+            imageTag=${{ needs.build-and-push.outputs.image-tag }}
+            acrLoginServer=${{ secrets.ACR_LOGIN_SERVER }}
+            databaseUrl=${{ secrets.DATABASE_URL }}
+            jwtSigningSecret=${{ secrets.JWT_DEV_SECRET }}
+            adminAllowedEmails=${{ secrets.ADMIN_ALLOWED_EMAILS }}
+            corsAllowedOrigins=${{ secrets.CORS_ALLOWED_ORIGINS }}
+            apiMinReplicas=0
+            workerMinReplicas=0
+
+  deploy-production:
+    needs: [build-and-push, deploy-staging]
+    runs-on: ubuntu-latest
+    # Protected environment — configure required reviewers in repo Settings
+    # → Environments → production (spec §60: never mix credentials between
+    # environments; each GitHub Environment holds its own secret values).
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Deploy Bicep (production)
+        uses: azure/arm-deploy@v2
+        with:
+          scope: resourcegroup
+          resourceGroupName: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          template: infrastructure/azure/main.bicep
+          parameters: >
+            environmentName=production
+            imageTag=${{ needs.build-and-push.outputs.image-tag }}
+            acrLoginServer=${{ secrets.ACR_LOGIN_SERVER }}
+            databaseUrl=${{ secrets.DATABASE_URL }}
+            jwtSigningSecret=${{ secrets.JWT_DEV_SECRET }}
+            adminAllowedEmails=${{ secrets.ADMIN_ALLOWED_EMAILS }}
+            corsAllowedOrigins=${{ secrets.CORS_ALLOWED_ORIGINS }}
+            apiMinReplicas=1
+            workerMinReplicas=1
