@@ -4,17 +4,22 @@ import { router } from "expo-router";
 import { Button, TextField, colors, spacing } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
 import { apiClient } from "../../../src/api/client";
+import { DateOfBirthField } from "../../../src/components/DateOfBirthField";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 
 /// Add Child (spec §39, screen 5) — the first real create screen (Part 12).
 /// schoolId is deliberately not collected here: it's an optional FK with no
 /// UI value yet (school search/picker is explicitly out of scope, spec §14)
-/// and can be set later once a school-picker exists.
+/// and can be set later once a school-picker exists. Date of birth uses a
+/// real native date picker (DateOfBirthField) rather than free text — the
+/// one exception to this app's usual plain-text date convention, added per
+/// explicit feedback; the underlying Date is converted to an ISO
+/// "YYYY-MM-DD" string here before it hits CreateChildDto's @IsDateString.
 export default function AddChildScreen() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [grade, setGrade] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState<Date | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
 
@@ -30,7 +35,7 @@ export default function AddChildScreen() {
         firstName: firstName.trim(),
         lastName: lastName.trim() || undefined,
         grade: grade.trim() || undefined,
-        dateOfBirth: dateOfBirth.trim() || undefined,
+        dateOfBirth: dateOfBirth ? toIsoDate(dateOfBirth) : undefined,
       });
       router.back();
     } catch (err) {
@@ -47,17 +52,16 @@ export default function AddChildScreen() {
         <TextField label="First name" value={firstName} onChangeText={setFirstName} placeholder="Riya" />
         <TextField label="Last name (optional)" value={lastName} onChangeText={setLastName} placeholder="Sharma" />
         <TextField label="Grade (optional)" value={grade} onChangeText={setGrade} placeholder="Grade 5" />
-        <TextField
-          label="Date of birth (optional)"
-          value={dateOfBirth}
-          onChangeText={setDateOfBirth}
-          placeholder="YYYY-MM-DD"
-          error={error}
-        />
+        <DateOfBirthField label="Date of birth (optional)" value={dateOfBirth} onChange={setDateOfBirth} error={error} />
         <Button label="Save" onPress={handleSubmit} loading={loading} disabled={!firstName.trim()} />
       </View>
     </View>
   );
+}
+
+function toIsoDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 const styles = StyleSheet.create({
