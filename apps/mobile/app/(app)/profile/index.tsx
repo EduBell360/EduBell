@@ -15,7 +15,9 @@ import { ScreenHeader } from "../../../src/components/ScreenHeader";
 /// trimmed) Settings screen. Tapping a child row opens Edit Child; the
 /// trash button removes it after an explicit confirmation (previously
 /// deleted immediately on tap, with no way to correct a mis-tap, and
-/// tapping the row itself did nothing at all).
+/// tapping the row itself did nothing at all). Tapping the profile card
+/// itself opens Edit Profile — previously the card was read-only with no
+/// way to change a parent's own display name/email at all.
 export default function ProfileScreen() {
   const [profile, setProfile] = useState<Account | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -76,7 +78,7 @@ export default function ProfileScreen() {
             {loadingProfile ? (
               <ActivityIndicator color={colors.primary} style={styles.profileSpinner} />
             ) : profile ? (
-              <Card style={styles.profileCard}>
+              <Card style={styles.profileCard} onPress={() => router.push("/(app)/profile/edit")}>
                 {/* Initials are derived from the same "Parent" fallback shown
                     below, never the raw phone number — a bare phone number
                     (e.g. "+919876543210") would otherwise produce "+" as the
@@ -86,6 +88,7 @@ export default function ProfileScreen() {
                   <Text style={styles.name}>{profile.displayName ?? "Parent"}</Text>
                   <Text style={styles.phone}>{profile.phoneNumber}</Text>
                 </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
               </Card>
             ) : (
               <Text style={styles.value}>Couldn't load your profile.</Text>
