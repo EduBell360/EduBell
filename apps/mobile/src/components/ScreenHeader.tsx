@@ -10,22 +10,36 @@ export interface ScreenHeaderProps {
   title: string;
   mode?: "menu" | "back";
   trailing?: React.ReactNode;
+  /// Overrides the default router.back() for mode="back" screens. Needed
+  /// for screens reachable by pushing across the (tabs) navigator boundary
+  /// (e.g. Event Details from Calendar/List/History) — router.back() isn't
+  /// reliable there (see events/[id]/index.tsx's doc comment), so those
+  /// callers pass an explicit destination instead of relying on pop-history.
+  onBack?: () => void;
 }
 
 /// Every (app)-group screen renders its own header via this component
 /// rather than the native Stack header (app/(app)/_layout.tsx sets
 /// headerShown: false) — gives full control over the hamburger-vs-back
 /// affordance without restructuring routes into per-section Stack groups.
-export function ScreenHeader({ title, mode = "back", trailing }: ScreenHeaderProps) {
+export function ScreenHeader({ title, mode = "back", trailing, onBack }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   const { open } = useDrawer();
+
+  function handleBackPress() {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    router.back();
+  }
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + spacing.sm }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={mode === "menu" ? "Open menu" : "Go back"}
-        onPress={mode === "menu" ? open : () => router.back()}
+        onPress={mode === "menu" ? open : handleBackPress}
         hitSlop={12}
         style={styles.iconButton}
       >

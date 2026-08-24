@@ -17,6 +17,12 @@ export interface DateGroupedEventListProps {
   /// History has no such requirement and omits this.
   scrollToNewest?: boolean;
   ListHeaderComponent?: React.ReactElement | null;
+  /// The tab route this list is rendered in (e.g. "/(app)/(tabs)/list") —
+  /// passed through to Event Details as `from` so its back button can
+  /// return here directly via router.replace() instead of router.back(),
+  /// which isn't reliable across the (tabs) navigator boundary (reported:
+  /// "no way to get back to original view").
+  fromPath: string;
 }
 
 /// Shared date-grouped agenda renderer — originally the Calendar screen's
@@ -28,6 +34,7 @@ export function DateGroupedEventList({
   emptyText,
   scrollToNewest = false,
   ListHeaderComponent,
+  fromPath,
 }: DateGroupedEventListProps) {
   const listRef = useRef<SectionList<AcademicEvent, EventDateSection>>(null);
   const sections = groupEventsByDate(events);
@@ -70,7 +77,12 @@ export function DateGroupedEventList({
           <Text style={styles.emptyText}>{emptyText}</Text>
         </View>
       }
-      renderItem={({ item }) => <EventCard event={item} onPress={() => router.push(`/(app)/events/${item.id}`)} />}
+      renderItem={({ item }) => (
+        <EventCard
+          event={item}
+          onPress={() => router.push({ pathname: `/(app)/events/${item.id}`, params: { from: fromPath } })}
+        />
+      )}
     />
   );
 }

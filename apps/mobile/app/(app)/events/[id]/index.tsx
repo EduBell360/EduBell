@@ -14,8 +14,16 @@ import { formatForDisplay } from "../../../../src/utils/datetime";
 /// events/[id]/edit.tsx). Deliberately does not surface the provenance
 /// quartet (createdBy/inputSource/origin/processingMethod) — spec §35: "Do
 /// not expose technical provenance fields to parents."
+///
+/// This screen is reachable by pushing across the (tabs) bottom-tab
+/// navigator's boundary (from List View, History, or Calendar View's inline
+/// event rows) — plain router.back() isn't reliable for that hop (reported:
+/// "no way to get back to original view" from Calendar/Pie View), so
+/// callers from inside (tabs) pass an explicit `from` tab route and this
+/// screen navigates there directly via router.replace() instead of relying
+/// on pop-history.
 export default function EventDetailsScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const [event, setEvent] = useState<AcademicEvent | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -30,11 +38,19 @@ export default function EventDetailsScreen() {
     }, [id]),
   );
 
+  function goBack() {
+    if (from) {
+      router.replace(from);
+    } else {
+      router.back();
+    }
+  }
+
   async function handleDelete() {
     setDeleting(true);
     try {
       await apiClient.delete(`/events/${id}`);
-      router.back();
+      goBack();
     } finally {
       setDeleting(false);
     }
@@ -43,7 +59,7 @@ export default function EventDetailsScreen() {
   if (loading || !event) {
     return (
       <View style={styles.screen}>
-        <ScreenHeader title="Event Details" mode="back" />
+        <ScreenHeader title="Event Details" mode="back" onBack={goBack} />
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -55,7 +71,7 @@ export default function EventDetailsScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="Event Details" mode="back" />
+      <ScreenHeader title="Event Details" mode="back" onBack={goBack} />
       <ScrollView contentContainerStyle={styles.container}>
         <Card style={styles.headerCard}>
           <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>

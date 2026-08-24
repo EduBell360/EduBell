@@ -6,11 +6,11 @@ import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { computeMonthBreakdown } from "../utils/event-grouping";
 import { daysInMonth, isSameMonth, isoDateForDay } from "../utils/month";
 
-const SIZE = 280;
+const SIZE = 300;
 const CENTER = SIZE / 2;
-const RING_RADIUS = 108;
-const DOT_RADIUS = 15;
-const CENTER_CIRCLE_DIAMETER = 148;
+const RING_RADIUS = 128;
+const DOT_RADIUS = 10;
+const CENTER_CIRCLE_DIAMETER = 132;
 
 export interface MonthlyPieViewProps {
   monthAnchor: Date;
@@ -20,12 +20,12 @@ export interface MonthlyPieViewProps {
 }
 
 /// The "Monthly (Pie) View" tab (spec wireframe screenshot): a ring of
-/// day-of-month dots around a center circle. Dot fill encodes
-/// presence/status only (grey = no events, filled = has events, a
-/// highlighted ring = today); a small count badge on top shows the exact
-/// total per the user's "date circles will show number of total events"
-/// requirement — reconciling both without overloading the day-number label
-/// itself with a second meaning.
+/// day-of-month dots around a center circle. Dots are spaced wide enough
+/// (RING_RADIUS vs. DOT_RADIUS chosen so even a 31-day month's dots don't
+/// touch) and color-coded purely on presence — green (colors.primary) for a
+/// day with events, grey (colors.border) for none, a yellow ring around
+/// today — with just the day-of-month number printed inside, no separate
+/// count badge.
 export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }: MonthlyPieViewProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
@@ -45,7 +45,7 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
       const hasEvents = Boolean(entry && entry.total > 0);
       const isToday = isCurrentMonth && today.getDate() === day;
       const isSelected = selectedDay === day;
-      return { day, x, y, hasEvents, isToday, isSelected, count: entry?.total ?? 0 };
+      return { day, x, y, hasEvents, isToday, isSelected };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalDays, breakdown, selectedDay, isCurrentMonth]);
@@ -60,9 +60,9 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
               cx={dot.x}
               cy={dot.y}
               r={DOT_RADIUS}
-              fill={dot.isSelected ? colors.primaryDark : dot.hasEvents ? colors.primary : colors.border}
-              stroke={dot.isToday ? colors.accentYellow : "none"}
-              strokeWidth={dot.isToday ? 3 : 0}
+              fill={dot.hasEvents ? colors.primary : colors.border}
+              stroke={dot.isSelected ? colors.primaryDark : dot.isToday ? colors.accentYellow : "none"}
+              strokeWidth={dot.isSelected || dot.isToday ? 3 : 0}
               onPress={() => setSelectedDay(dot.day)}
             />
           ))}
@@ -70,36 +70,16 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
             <SvgText
               key={`${dot.day}-label`}
               x={dot.x}
-              y={dot.y + 4}
-              fontSize={11}
+              y={dot.y + 3.5}
+              fontSize={9}
               fontWeight="700"
-              fill={dot.hasEvents || dot.isSelected ? colors.primaryText : colors.textMuted}
+              fill={dot.hasEvents ? colors.primaryText : colors.textMuted}
               textAnchor="middle"
               onPress={() => setSelectedDay(dot.day)}
             >
               {dot.day}
             </SvgText>
           ))}
-          {dots
-            .filter((dot) => dot.count > 0)
-            .map((dot) => {
-              const bx = dot.x + DOT_RADIUS * 0.72;
-              const by = dot.y - DOT_RADIUS * 0.72;
-              return (
-                <Circle key={`${dot.day}-badge`} cx={bx} cy={by} r={8} fill={colors.danger} />
-              );
-            })}
-          {dots
-            .filter((dot) => dot.count > 0)
-            .map((dot) => {
-              const bx = dot.x + DOT_RADIUS * 0.72;
-              const by = dot.y - DOT_RADIUS * 0.72;
-              return (
-                <SvgText key={`${dot.day}-badge-label`} x={bx} y={by + 3.5} fontSize={9} fontWeight="700" fill="#FFFFFF" textAnchor="middle">
-                  {dot.count}
-                </SvgText>
-              );
-            })}
         </Svg>
 
         <View style={styles.centerCircle} pointerEvents="none">

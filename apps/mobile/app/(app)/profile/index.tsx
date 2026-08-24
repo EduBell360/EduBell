@@ -63,7 +63,11 @@ export default function ProfileScreen() {
               <ActivityIndicator color={colors.primary} style={styles.profileSpinner} />
             ) : profile ? (
               <Card style={styles.profileCard}>
-                <Avatar name={profile.displayName ?? profile.phoneNumber} size={56} />
+                {/* Initials are derived from the same "Parent" fallback shown
+                    below, never the raw phone number — a bare phone number
+                    (e.g. "+919876543210") would otherwise produce "+" as the
+                    initial, which reads as a stray icon rather than a name. */}
+                <Avatar name={profile.displayName ?? "Parent"} size={56} />
                 <View style={styles.profileInfo}>
                   <Text style={styles.name}>{profile.displayName ?? "Parent"}</Text>
                   <Text style={styles.phone}>{profile.phoneNumber}</Text>

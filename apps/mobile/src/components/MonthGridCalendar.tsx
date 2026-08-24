@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Button, colors, radius, spacing, typography } from "@edubell/ui";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
-import { computeMonthBreakdown } from "../utils/event-grouping";
-import { daysInMonth, firstWeekdayOfMonth, isSameMonth, isoDateForDay } from "../utils/month";
+import { EventCard } from "./EventCard";
+import { computeMonthBreakdown, eventsForDay } from "../utils/event-grouping";
+import { daysInMonth, firstWeekdayOfMonth, formatDateLong, isSameMonth, isoDateForDay } from "../utils/month";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -11,16 +14,14 @@ export interface MonthGridCalendarProps {
   monthAnchor: Date;
   events: AcademicEvent[];
   children: Child[];
-  onShowDetails: (date: string) => void;
 }
 
 /// The "Calendar View" tab — a conventional month grid (spec wireframe
 /// screenshot: "all dates of current month... dates having events marked
-/// in a different color and remaining dates marked in grey"). Tapping a day
-/// mirrors the Monthly (Pie) View's interaction for consistency: select →
-/// inline summary → "Show details" into List View, rather than a bare
-/// visual-only grid.
-export function MonthGridCalendar({ monthAnchor, events, children, onShowDetails }: MonthGridCalendarProps) {
+/// in a different color and remaining dates marked in grey"). Unlike the
+/// Monthly (Pie) View, tapping a day doesn't hand off to List View — its
+/// events list inline, below the grid, on this same screen.
+export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);
@@ -28,7 +29,7 @@ export function MonthGridCalendar({ monthAnchor, events, children, onShowDetails
   const breakdown = useMemo(() => computeMonthBreakdown(events, monthAnchor), [events, monthAnchor]);
   const totalDays = daysInMonth(monthAnchor);
   const leadingBlanks = firstWeekdayOfMonth(monthAnchor);
-  const selectedEntry = selectedDay ? breakdown.get(selectedDay) : undefined;
+  const selectedDayEvents = selectedDay ? eventsForDay(events, monthAnchor, selectedDay) : [];
 
   const cells: Array<{ day: number } | null> = [
     ...Array.from({ length: leadingBlanks }, () => null),
@@ -59,50 +60,59 @@ export function MonthGridCalendar({ monthAnchor, events, children, onShowDetails
                 styles.cell,
                 styles.dayCell,
                 hasEvents && styles.dayCellActive,
-                isSelected && styles.dayCellSelected,
                 isToday && styles.dayCellToday,
+                isSelected && styles.dayCellSelected,
               ]}
               onPress={() => setSelectedDay(cell.day)}
               accessibilityRole="button"
               accessibilityLabel={`${cell.day}${hasEvents ? `, ${entry?.total} events` : ", no events"}`}
             >
-              <Text
-                style={[styles.dayLabel, hasEvents && styles.dayLabelActive, isSelected && styles.dayLabelSelected]}
-              >
-                {cell.day}
-              </Text>
-              {hasEvents ? <View style={styles.dayDot} /> : null}
+              <Text style={[styles.dayLabel, hasEvents && styles.dayLabelActive]}>{cell.day}</Text>
             </Pressable>
           );
         })}
       </View>
 
-      <View style={styles.summary}>
-        {selectedDay === null ? (
-          <Text style={styles.summaryHint}>Tap a date to see its events.</Text>
-        ) : !selectedEntry || selectedEntry.total === 0 ? (
-          <Text style={styles.summaryHint}>No events on {selectedDay}.</Text>
-        ) : (
-          <View>
-            <Text style={styles.summaryTotal}>
-              {selectedEntry.total} event{selectedEntry.total === 1 ? "" : "s"} on {selectedDay}
-            </Text>
-            {children
-              .filter((child) => (selectedEntry.byChild.get(child.id) ?? 0) > 0)
-              .map((child) => (
-                <Text key={child.id} style={styles.summaryChild}>
-                  {child.firstName}: {selectedEntry.byChild.get(child.id)}
-                </Text>
-              ))}
-          </View>
-        )}
+      <View style={styles.legend}>
+        <LegendSwatch color={colors.primary} label="Has events" />
+        <LegendSwatch color={colors.border} label="No events" outline />
+        <LegendSwatch color={colors.accentYellow} label="Today" outline />
       </View>
 
-      <Button
-        label="Show details"
-        onPress={() => selectedDay !== null && onShowDetails(isoDateForDay(monthAnchor, selectedDay))}
-        disabled={selectedDay === null}
-      />
+      <View style={styles.eventsSection}>
+        {selectedDay === null ? (
+          <Text style={styles.hint}>Tap a date to see its events.</Text>
+        ) : (
+          <>
+            <Text style={styles.eventsHeading}>{formatDateLong(isoDateForDay(monthAnchor, selectedDay))}</Text>
+            {selectedDayEvents.length === 0 ? (
+              <View style={styles.empty}>
+                <Ionicons name="calendar-outline" size={28} color={colors.textMuted} />
+                <Text style={styles.hint}>No events on this day.</Text>
+              </View>
+            ) : (
+              selectedDayEvents.map((event) => (
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  onPress={() =>
+                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/calendar" } })
+                  }
+                />
+              ))
+            )}
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function LegendSwatch({ color, label, outline }: { color: string; label: string; outline?: boolean }) {
+  return (
+    <View style={styles.legendItem}>
+      <View style={[styles.legendDot, outline ? { borderColor: color, borderWidth: 2 } : { backgroundColor: color }]} />
+      <Text style={styles.legendLabel}>{label}</Text>
     </View>
   );
 }
@@ -138,49 +148,63 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   dayCellActive: {
-    backgroundColor: colors.primaryLight,
-  },
-  dayCellSelected: {
     backgroundColor: colors.primary,
   },
   dayCellToday: {
     borderWidth: 2,
     borderColor: colors.accentYellow,
   },
+  dayCellSelected: {
+    borderWidth: 2,
+    borderColor: colors.primaryDark,
+  },
   dayLabel: {
     ...typography.body,
     color: colors.textMuted,
   },
   dayLabelActive: {
-    color: colors.text,
+    color: colors.primaryText,
     fontWeight: "700",
   },
-  dayLabelSelected: {
-    color: colors.primaryText,
-  },
-  dayDot: {
-    width: 5,
-    height: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary,
-    marginTop: 2,
-  },
-  summary: {
-    minHeight: 44,
+  legend: {
+    flexDirection: "row",
+    gap: spacing.md,
+    flexWrap: "wrap",
     justifyContent: "center",
   },
-  summaryHint: {
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xxs,
+  },
+  legendDot: {
+    width: 12,
+    height: 12,
+    borderRadius: radius.pill,
+  },
+  legendLabel: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  eventsSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.md,
+    gap: spacing.xs,
+  },
+  eventsHeading: {
+    ...typography.heading,
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  hint: {
     ...typography.body,
     color: colors.textMuted,
     textAlign: "center",
   },
-  summaryTotal: {
-    ...typography.bodyBold,
-    color: colors.text,
-    marginBottom: spacing.xxs,
-  },
-  summaryChild: {
-    ...typography.caption,
-    color: colors.textMuted,
+  empty: {
+    alignItems: "center",
+    paddingVertical: spacing.lg,
+    gap: spacing.sm,
   },
 });
