@@ -36,6 +36,7 @@ export default function AppLayout() {
           <Stack.Screen name="documents/[id]/status" />
           <Stack.Screen name="documents/[id]/review" />
           <Stack.Screen name="children/add" />
+          <Stack.Screen name="children/[id]/edit" />
           <Stack.Screen name="notifications/preferences" />
           <Stack.Screen name="settings/index" />
         </Stack>
