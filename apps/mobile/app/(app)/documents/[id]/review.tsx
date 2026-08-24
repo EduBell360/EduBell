@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Button, colors, spacing, typography } from "@edubell/ui";
 import type { AcademicDocument, AcademicEvent, Child } from "@edubell/shared-types";
@@ -51,6 +51,13 @@ export default function ReviewExtractedEventsScreen() {
     } finally {
       setBusyId(null);
     }
+  }
+
+  function confirmRemove(eventId: string, title: string) {
+    Alert.alert("Remove this event?", `"${title}" won't be saved. This can't be undone.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => handleRemove(eventId) },
+    ]);
   }
 
   async function handleRemove(eventId: string) {
@@ -106,7 +113,7 @@ export default function ReviewExtractedEventsScreen() {
               busy={busyId === event.id}
               onConfirm={() => handleConfirm(event.id)}
               onEdit={() => router.push(`/(app)/events/${event.id}/edit`)}
-              onRemove={() => handleRemove(event.id)}
+              onRemove={() => confirmRemove(event.id, event.title)}
             />
           ))}
         </ScrollView>
