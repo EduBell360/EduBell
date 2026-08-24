@@ -28,16 +28,15 @@ export default function AppLayout() {
     <DrawerProvider>
       <View style={styles.container}>
         <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="dashboard" />
-          <Stack.Screen name="calendar" />
-          <Stack.Screen name="events/index" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="profile/index" />
           <Stack.Screen name="events/[id]/index" />
           <Stack.Screen name="events/add" />
+          <Stack.Screen name="events/add-manual" />
           <Stack.Screen name="events/[id]/edit" />
           <Stack.Screen name="documents/upload" />
           <Stack.Screen name="documents/[id]/status" />
           <Stack.Screen name="documents/[id]/review" />
-          <Stack.Screen name="children/index" />
           <Stack.Screen name="children/add" />
           <Stack.Screen name="notifications/preferences" />
           <Stack.Screen name="settings/index" />

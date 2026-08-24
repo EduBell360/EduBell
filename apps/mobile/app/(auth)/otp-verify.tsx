@@ -34,7 +34,7 @@ export default function OtpVerifyScreen() {
     setLoading(true);
     try {
       await verifyOtp(identifiers, code, { firstName, lastName });
-      router.replace("/(app)/dashboard");
+      router.replace("/(app)/(tabs)/list");
     } catch {
       setError("Invalid or expired code. Please try again.");
     } finally {

@@ -92,7 +92,7 @@ export default function ReviewExtractedEventsScreen() {
           <Text style={styles.doneNote}>
             {document?.rejectionReason ?? "Every event from this document has been reviewed."}
           </Text>
-          <Button label="Back to Dashboard" onPress={() => router.replace("/(app)/dashboard")} />
+          <Button label="Back to List View" onPress={() => router.replace("/(app)/(tabs)/list")} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.container}>
