@@ -20,8 +20,10 @@ export interface FilterDropdownProps {
 
 /// A tappable filter chip that opens a bottom-sheet list of options — single
 /// -select (date preset) applies and closes immediately on tap; multi
-/// -select (event type, child) accumulates in a draft until "Apply". No
-/// native picker/dropdown dependency, matching this repo's plain-RN-controls
+/// -select (event type, child) accumulates in a draft until "Apply", with a
+/// "Select All" link above the list (event type has the most options of
+/// any filter, so picking them all one-by-one was tedious). No native
+/// picker/dropdown dependency, matching this repo's plain-RN-controls
 /// convention for form inputs.
 export function FilterDropdown({ label, placeholder, options, selected, multiSelect = false, onChange }: FilterDropdownProps) {
   const insets = useSafeAreaInsets();
@@ -52,6 +54,10 @@ export function FilterDropdown({ label, placeholder, options, selected, multiSel
     setOpen(false);
   }
 
+  function selectAll() {
+    setDraft(options.map((option) => option.value));
+  }
+
   const buttonLabel =
     selected.length === 0
       ? placeholder
@@ -77,6 +83,12 @@ export function FilterDropdown({ label, placeholder, options, selected, multiSel
                 <Ionicons name="close" size={22} color={colors.textMuted} />
               </Pressable>
             </View>
+
+            {multiSelect ? (
+              <Pressable onPress={selectAll} accessibilityRole="button" style={styles.selectAllRow}>
+                <Text style={styles.selectAllLabel}>Select All</Text>
+              </Pressable>
+            ) : null}
 
             <ScrollView style={styles.optionsList}>
               {options.map((option) => {
@@ -168,6 +180,15 @@ const styles = StyleSheet.create({
   sheetTitle: {
     ...typography.heading,
     color: colors.text,
+  },
+  selectAllRow: {
+    alignSelf: "flex-end",
+    paddingVertical: spacing.xs,
+  },
+  selectAllLabel: {
+    ...typography.caption,
+    color: colors.primary,
+    fontWeight: "700",
   },
   optionsList: {
     flexGrow: 0,
