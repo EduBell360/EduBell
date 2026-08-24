@@ -1,14 +1,19 @@
-import { Injectable, NotImplementedException } from "@nestjs/common";
-import { PrismaService } from "../database/prisma.service";
+import { Injectable } from "@nestjs/common";
+import { AnalyticsService } from "../analytics/analytics.service";
+import type { AggregateMetricsDto } from "../analytics/dto/aggregate-metrics.dto";
 
-/// Part 1: wiring only. Real implementation (Part 29) is a one-page aggregate
-/// dashboard backing service — spec §45 explicitly forbids ever surfacing
-/// parent phone numbers, child names, or raw documents here.
+/// One-page aggregate admin dashboard (spec §45) — deliberately just a thin
+/// wrapper over AnalyticsService.computeCurrentMetrics() rather than its own
+/// separate set of queries, so "what the dashboard shows right now" and
+/// "what gets snapshotted for trends" can never drift apart. Never surfaces
+/// parent phone numbers, child names, or raw documents (spec §45) — enforced
+/// structurally by only ever returning AggregateMetricsDto, which has no
+/// field capable of carrying any of those.
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly analyticsService: AnalyticsService) {}
 
-  async getDashboardMetrics() {
-    throw new NotImplementedException("Admin dashboard metrics land in Part 29.");
+  async getDashboardMetrics(): Promise<AggregateMetricsDto> {
+    return this.analyticsService.computeCurrentMetrics();
   }
 }

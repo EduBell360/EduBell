@@ -66,7 +66,7 @@ describe("JwtAuthGuard", () => {
   it("attaches the resolved account to the request and allows the route through on success", async () => {
     const prisma = new FakePrismaService();
     const account = await prisma.account.create({
-      data: { auth0UserId: "auth0|real-user", phoneNumber: "+919876543210", displayName: null, status: "ACTIVE", deletedAt: null },
+      data: { auth0UserId: "auth0|real-user", phoneNumber: "+919876543210", email: "real-user@example.com", displayName: null, status: "ACTIVE", deletedAt: null },
     });
     const verifyAccessToken = jest.fn().mockResolvedValue({ sub: "auth0|real-user", phoneNumber: "+919876543210" });
     const guard = buildGuard(false, verifyAccessToken, prisma);
@@ -75,6 +75,6 @@ describe("JwtAuthGuard", () => {
     const context = buildContext({ authorization: "Bearer sometoken" }, request);
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(request.account).toEqual({ id: account.id, auth0UserId: account.auth0UserId, phoneNumber: account.phoneNumber });
+    expect(request.account).toEqual({ id: account.id, auth0UserId: account.auth0UserId, phoneNumber: account.phoneNumber, email: account.email });
   });
 });

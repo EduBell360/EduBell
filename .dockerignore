@@ -1,0 +1,23 @@
+# Applies to the repo-root build context used by apps/api/Dockerfile (the
+# monorepo has to be built as a whole — workspace packages resolve via
+# each other's compiled dist/, per CLAUDE.md). Keeps the build context
+# small and never bakes local secrets/state into an image layer.
+**/node_modules
+**/dist
+**/.turbo
+**/.expo
+**/coverage
+**/storage/local
+**/.local-queue
+**/*.log
+.git
+.env
+.env.*
+!.env.example
+# NOT excluding apps/mobile, apps/admin, or apps/document-worker entirely —
+# `pnpm install` needs every pnpm-workspace.yaml member's package.json
+# present to resolve the workspace graph, even members this image doesn't
+# build. Only their heavy, irrelevant-to-this-build artifacts are excluded
+# above (node_modules, dist, .expo, .turbo).
+apps/document-worker/.venv
+apps/document-worker/**/__pycache__
