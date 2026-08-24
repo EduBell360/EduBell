@@ -92,7 +92,13 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
               </View>
             ) : (
               selectedDayEvents.map((event) => (
-                <EventCard key={event.id} event={event} onPress={() => router.push(`/(app)/events/${event.id}`)} />
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  onPress={() =>
+                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/calendar" } })
+                  }
+                />
               ))
             )}
           </>
