@@ -50,8 +50,8 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 /// Wraps the whole app (see app/_layout.tsx). Resolves "loading" once on
 /// mount by checking SecureStore for a previously-persisted access token —
-/// this is what lets a returning parent skip straight to the dashboard
-/// instead of the login screen every time they open the app.
+/// this is what lets a returning parent skip straight to List View instead
+/// of the login screen every time they open the app.
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
 

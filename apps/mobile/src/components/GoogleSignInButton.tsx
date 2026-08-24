@@ -76,7 +76,7 @@ export function GoogleSignInButton({ onError }: GoogleSignInButtonProps) {
 
       if (result.status === "SIGNED_IN" && result.accessToken && result.refreshToken) {
         await signInWithTokens(result.accessToken, result.refreshToken);
-        router.replace("/(app)/dashboard");
+        router.replace("/(app)/(tabs)/list");
       } else if (result.status === "NEEDS_PHONE_NUMBER" && result.ticket) {
         router.push({ pathname: "/(auth)/google-complete", params: { ticket: result.ticket, email: result.email ?? "" } });
       } else {

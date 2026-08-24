@@ -15,12 +15,14 @@ interface NavItem {
   path: string;
 }
 
+/// Redesigned per the user's explicit navigation instructions: Home /
+/// Profile & Child Management / Add Event / Notifications / Settings, with
+/// Logout kept as its own separate row below (unchanged) rather than a
+/// sixth item here.
 const NAV_ITEMS: NavItem[] = [
-  { label: "Home", icon: "home-outline", path: "/(app)/dashboard" },
-  { label: "Calendar", icon: "calendar-outline", path: "/(app)/calendar" },
-  { label: "All Events", icon: "list-outline", path: "/(app)/events" },
-  { label: "Children", icon: "people-outline", path: "/(app)/children" },
-  { label: "Upload Document", icon: "cloud-upload-outline", path: "/(app)/documents/upload" },
+  { label: "Home", icon: "home-outline", path: "/(app)/(tabs)/list" },
+  { label: "Profile & Child Management", icon: "person-circle-outline", path: "/(app)/profile" },
+  { label: "Add Event", icon: "add-circle-outline", path: "/(app)/events/add" },
   { label: "Notifications", icon: "notifications-outline", path: "/(app)/notifications/preferences" },
   { label: "Settings", icon: "settings-outline", path: "/(app)/settings" },
 ];
