@@ -9,10 +9,11 @@ import { ApiError } from "@edubell/api-client";
 import { uploadDocument } from "../../../src/api/upload-document";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 
-/// Upload Document (spec §19, §39, screen 11). Three entry points cover
-/// every "how a parent actually gets a circular onto their phone" case:
-/// a saved PDF/photo, a fresh camera shot, or a photo already in the
-/// gallery (the "screenshot from a WhatsApp forward" case, spec §1/§19).
+/// Upload Document (spec §19, §39, screen 11). Two entry points: Camera (a
+/// fresh shot of a circular/notice) and Choose a file (PDF or an existing
+/// screenshot/photo already on the device, via the file browser — this
+/// already covers the "screenshot from a WhatsApp forward" case, spec
+/// §1/§19, so a separate gallery-only picker was redundant and removed).
 /// The file itself is never inspected here — DocumentValidationService
 /// (Part 15) is the one place that decides whether it's acceptable.
 export default function UploadDocumentScreen() {
@@ -56,18 +57,6 @@ export default function UploadDocumentScreen() {
     await handleUploaded(asset.uri, asset.fileName ?? "photo.jpg", asset.mimeType ?? "image/jpeg");
   }
 
-  async function handleChooseFromGallery() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setError("Photo library permission is required.");
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.9 });
-    if (result.canceled || !result.assets?.[0]) return;
-    const asset = result.assets[0];
-    await handleUploaded(asset.uri, asset.fileName ?? "photo.jpg", asset.mimeType ?? "image/jpeg");
-  }
-
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Upload Document" mode="menu" />
@@ -75,18 +64,17 @@ export default function UploadDocumentScreen() {
         <Text style={styles.subheading}>A circular, notice, or screenshot from school</Text>
 
         <UploadOption
-          icon="document-attach"
-          label="Choose a file"
-          note="PDF or photo from your device"
-          onPress={handlePickFile}
+          icon="camera"
+          label="Camera"
+          note="Snap a photo of a circular or notice now"
+          onPress={handleTakePhoto}
           disabled={uploading}
         />
-        <UploadOption icon="camera" label="Take a photo" note="Snap a circular right now" onPress={handleTakePhoto} disabled={uploading} />
         <UploadOption
-          icon="images"
-          label="Choose from gallery"
-          note="A screenshot you already have"
-          onPress={handleChooseFromGallery}
+          icon="document-attach"
+          label="Choose a file"
+          note="Upload a PDF or screenshot from your device"
+          onPress={handlePickFile}
           disabled={uploading}
         />
 
