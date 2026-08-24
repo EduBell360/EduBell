@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { colors } from "./theme";
 
-const PALETTE = ["#2E7D32", "#0D9488", "#2563EB", "#7C3AED", "#DB2777", "#EA580C", "#CA8A04"];
+const PALETTE = ["#4F7965", "#0D9488", "#2563EB", "#7C3AED", "#DB2777", "#EA580C", "#CA8A04"];
 
 function colorForName(name: string): string {
   let hash = 0;
