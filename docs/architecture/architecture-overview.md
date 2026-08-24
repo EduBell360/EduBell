@@ -16,8 +16,10 @@ Four independently deployable pieces:
 - **`apps/document-worker`** — a separate Python deployable with **no
   database access at all** (Decision D4). Talks to the API only via a
   queue and shared object storage.
-- **`apps/admin`** — a separate Vite SPA (Decision D9), so admin
+- **The admin SPA** — a separate Vite SPA (Decision D9), so admin
   auth/role logic never ships inside the public mobile app-store binary.
+  Extracted to its own repo, [EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin),
+  on 2026-08-24, so it deploys and versions independently of this monorepo.
 
 ## The provider-abstraction layer
 
