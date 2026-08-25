@@ -16,11 +16,12 @@ export interface MonthGridCalendarProps {
   children: Child[];
 }
 
-/// The "Calendar View" tab — a conventional month grid (spec wireframe
-/// screenshot: "all dates of current month... dates having events marked
-/// in a different color and remaining dates marked in grey"). Unlike the
-/// Monthly (Pie) View, tapping a day doesn't hand off to List View — its
-/// events list inline, below the grid, on this same screen.
+/// The grid half of the Monthly View's Pie/Calendar toggle (both now live
+/// on one page, (tabs)/monthly.tsx) — a conventional month grid (spec
+/// wireframe screenshot: "all dates of current month... dates having
+/// events marked in a different color and remaining dates marked in
+/// grey"). Unlike the Pie side, tapping a day doesn't hand off to List
+/// View — its events list inline, below the grid, on this same screen.
 export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
@@ -96,7 +97,7 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
                   key={event.id}
                   event={event}
                   onPress={() =>
-                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/calendar" } })
+                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/monthly" } })
                   }
                 />
               ))
