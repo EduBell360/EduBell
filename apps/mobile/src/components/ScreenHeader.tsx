@@ -10,6 +10,15 @@ export interface ScreenHeaderProps {
   title: string;
   mode?: "menu" | "back";
   trailing?: React.ReactNode;
+  /// Overrides the title's text color (default colors.text) — used by the
+  /// Monthly View page to match its mint-header reference design without
+  /// affecting any other screen's header.
+  titleColor?: string;
+  /// Overrides the header bar's own background (default colors.background)
+  /// — needed because the container paints an opaque fill, so a screen
+  /// that wraps ScreenHeader in a colored band (e.g. Monthly View's mint
+  /// header) would otherwise have that color covered up.
+  backgroundColor?: string;
   /// Overrides the default router.back() for mode="back" screens. Needed
   /// for screens reachable by pushing across the (tabs) navigator boundary
   /// (e.g. Event Details from Calendar/List/History) — router.back() isn't
@@ -22,7 +31,7 @@ export interface ScreenHeaderProps {
 /// rather than the native Stack header (app/(app)/_layout.tsx sets
 /// headerShown: false) — gives full control over the hamburger-vs-back
 /// affordance without restructuring routes into per-section Stack groups.
-export function ScreenHeader({ title, mode = "back", trailing, onBack }: ScreenHeaderProps) {
+export function ScreenHeader({ title, mode = "back", trailing, onBack, titleColor, backgroundColor }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   const { open } = useDrawer();
 
@@ -35,7 +44,7 @@ export function ScreenHeader({ title, mode = "back", trailing, onBack }: ScreenH
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + spacing.sm }]}>
+    <View style={[styles.container, { paddingTop: insets.top + spacing.sm }, backgroundColor ? { backgroundColor } : undefined]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={mode === "menu" ? "Open menu" : "Go back"}
@@ -45,7 +54,7 @@ export function ScreenHeader({ title, mode = "back", trailing, onBack }: ScreenH
       >
         <Ionicons name={mode === "menu" ? "menu" : "chevron-back"} size={24} color={colors.text} />
       </Pressable>
-      <Text style={styles.title} numberOfLines={1}>
+      <Text style={[styles.title, titleColor ? { color: titleColor } : undefined]} numberOfLines={1}>
         {title}
       </Text>
       <View style={styles.trailingSlot}>{trailing}</View>

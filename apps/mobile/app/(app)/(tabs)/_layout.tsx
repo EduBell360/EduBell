@@ -29,13 +29,8 @@ export default function TabsLayout() {
         name="monthly"
         options={{
           title: "Monthly",
-          tabBarIcon: ({ color, size }) => <Ionicons name="pie-chart-outline" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="calendar"
-        options={{
-          title: "Calendar",
+          // Pie and Calendar merged onto one page (in-page ViewModeToggle) —
+          // this generic calendar glyph represents both, not just the grid.
           tabBarIcon: ({ color, size }) => <Ionicons name="calendar-outline" size={size} color={color} />,
         }}
       />

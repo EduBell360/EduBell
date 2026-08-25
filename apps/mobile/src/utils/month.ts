@@ -45,6 +45,21 @@ export function formatDateLong(iso: string): string {
   return date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
+/// Full weekday name for a given month anchor + day-of-month — backs the
+/// Pie View's center speech-bubble ("Tuesday").
+export function formatWeekdayLong(anchor: Date, day: number): string {
+  return new Date(anchor.getFullYear(), anchor.getMonth(), day).toLocaleDateString("en-IN", { weekday: "long" });
+}
+
+/// Full date with a long month name ("25 August 2026") — distinct from
+/// formatDateLong's short month, to match the Pie View center bubble's
+/// reference design.
+export function formatFullDate(iso: string): string {
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+}
+
 /// Sunday-start week (matches MonthGridCalendar's WEEKDAY_LABELS ordering)
 /// — backs List View's "This Week" date-preset filter.
 export function startOfWeek(date: Date): Date {

@@ -17,6 +17,7 @@ export const colors = {
   primaryLight: "#E7EFEA",
   primaryText: "#FFFFFF",
   accentYellow: "#D9B854",
+  accentBlue: "#6E93BE",
   brandBackground: "#F0E4BE",
   text: "#1C2B1E",
   textSecondary: "#3F4B41",
