@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { SectionList, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, radius, spacing, typography } from "@edubell/ui";
+import { colors, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent } from "@edubell/shared-types";
 import { EventCard } from "./EventCard";
 import { groupEventsByDate, type EventDateSection } from "../utils/event-grouping";
@@ -87,20 +87,17 @@ export function DateGroupedEventList({
   );
 }
 
+// Plain, box-free stacked date badge — day number over weekday abbreviation,
+// no colored chip — a layout pattern borrowed from a reference screenshot
+// (styling only, per explicit instruction; colors/fonts stay this app's own).
 function DateHeader({ isoDate }: { isoDate: string }) {
   const date = new Date(`${isoDate}T00:00:00`);
   const weekday = date.toLocaleDateString("en-IN", { weekday: "short" });
   const day = date.getDate();
-  const month = date.toLocaleDateString("en-IN", { month: "short" });
   return (
     <View style={styles.dateHeader}>
-      <View style={styles.dateBadge}>
-        <Text style={styles.dateBadgeDay}>{day}</Text>
-      </View>
-      <View>
-        <Text style={styles.dateBadgeWeekday}>{weekday}</Text>
-        <Text style={styles.dateBadgeMonth}>{month}</Text>
-      </View>
+      <Text style={styles.dateBadgeDay}>{day}</Text>
+      <Text style={styles.dateBadgeWeekday}>{weekday}</Text>
     </View>
   );
 }
@@ -111,32 +108,19 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   dateHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
+    alignItems: "flex-start",
     marginTop: spacing.md,
     marginBottom: spacing.sm,
   },
-  dateBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm + 2,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   dateBadgeDay: {
-    ...typography.bodyBold,
-    color: colors.primaryText,
+    ...typography.title,
+    color: colors.text,
   },
   dateBadgeWeekday: {
     ...typography.caption,
-    color: colors.text,
-    fontWeight: "700",
-  },
-  dateBadgeMonth: {
-    ...typography.caption,
     color: colors.textMuted,
+    fontWeight: "700",
+    marginTop: -2,
   },
   empty: {
     alignItems: "center",

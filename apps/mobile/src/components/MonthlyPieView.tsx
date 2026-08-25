@@ -4,13 +4,17 @@ import Svg, { Circle, Text as SvgText } from "react-native-svg";
 import { Button, colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { computeMonthBreakdown } from "../utils/event-grouping";
-import { daysInMonth, isSameMonth, isoDateForDay } from "../utils/month";
+import { daysInMonth, formatFullDate, formatWeekdayLong, isSameMonth, isoDateForDay } from "../utils/month";
 
 const SIZE = 300;
 const CENTER = SIZE / 2;
 const RING_RADIUS = 128;
 const DOT_RADIUS = 10;
-const CENTER_CIRCLE_DIAMETER = 132;
+// Sized relative to the ring so the bubble reads as the dominant element
+// (reference screenshot) while leaving a small gap to the dots rather than
+// overlapping them.
+const CENTER_CIRCLE_DIAMETER = 200;
+const TAIL_SIZE = 22;
 
 export interface MonthlyPieViewProps {
   monthAnchor: Date;
@@ -19,13 +23,12 @@ export interface MonthlyPieViewProps {
   onShowDetails: (date: string) => void;
 }
 
-/// The "Monthly (Pie) View" tab (spec wireframe screenshot): a ring of
-/// day-of-month dots around a center circle. Dots are spaced wide enough
-/// (RING_RADIUS vs. DOT_RADIUS chosen so even a 31-day month's dots don't
-/// touch) and color-coded purely on presence — green (colors.primary) for a
-/// day with events, grey (colors.border) for none, a yellow ring around
-/// today — with just the day-of-month number printed inside, no separate
-/// count badge.
+/// The "Pie Chart View" half of Monthly View: a ring of day-of-month dots
+/// around a center speech-bubble. Dots are spaced wide enough (RING_RADIUS
+/// vs. DOT_RADIUS chosen so even a 31-day month's dots don't touch) and
+/// color-coded purely on presence — green for a day with events, cream for
+/// none, a blue ring around today/selection — with just the day-of-month
+/// number printed inside, no separate count badge.
 export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }: MonthlyPieViewProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
@@ -60,8 +63,8 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
               cx={dot.x}
               cy={dot.y}
               r={DOT_RADIUS}
-              fill={dot.hasEvents ? colors.primary : colors.border}
-              stroke={dot.isSelected ? colors.primaryDark : dot.isToday ? colors.accentYellow : "none"}
+              fill={dot.hasEvents ? colors.primary : colors.brandBackground}
+              stroke={dot.isSelected ? colors.primaryDark : dot.isToday ? colors.accentBlue : "none"}
               strokeWidth={dot.isSelected || dot.isToday ? 3 : 0}
               onPress={() => setSelectedDay(dot.day)}
             />
@@ -73,7 +76,7 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
               y={dot.y + 3.5}
               fontSize={9}
               fontWeight="700"
-              fill={dot.hasEvents ? colors.primaryText : colors.textMuted}
+              fill={dot.hasEvents ? colors.primaryText : colors.text}
               textAnchor="middle"
               onPress={() => setSelectedDay(dot.day)}
             >
@@ -83,24 +86,29 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
         </Svg>
 
         <View style={styles.centerCircle} pointerEvents="none">
+          <View style={styles.centerTail} />
           {selectedDay === null ? (
             <Text style={styles.centerHint}>Tap a date</Text>
-          ) : !selectedEntry || selectedEntry.total === 0 ? (
-            <>
-              <Text style={styles.centerDay}>{selectedDay}</Text>
-              <Text style={styles.centerHint}>No events</Text>
-            </>
           ) : (
             <>
-              <Text style={styles.centerDay}>{selectedDay}</Text>
-              <Text style={styles.centerTotal}>{selectedEntry.total} event{selectedEntry.total === 1 ? "" : "s"}</Text>
-              {children
-                .filter((child) => (selectedEntry.byChild.get(child.id) ?? 0) > 0)
-                .map((child) => (
-                  <Text key={child.id} style={styles.centerChild} numberOfLines={1}>
-                    {child.firstName}: {selectedEntry.byChild.get(child.id)}
+              <Text style={styles.centerWeekday}>{formatWeekdayLong(monthAnchor, selectedDay)}</Text>
+              <Text style={styles.centerDate}>{formatFullDate(isoDateForDay(monthAnchor, selectedDay))}</Text>
+              {!selectedEntry || selectedEntry.total === 0 ? (
+                <Text style={styles.centerStatus}>Status: No events on this day</Text>
+              ) : (
+                <>
+                  <Text style={styles.centerStatus}>
+                    Status: {selectedEntry.total} event{selectedEntry.total === 1 ? "" : "s"}
                   </Text>
-                ))}
+                  {children
+                    .filter((child) => (selectedEntry.byChild.get(child.id) ?? 0) > 0)
+                    .map((child) => (
+                      <Text key={child.id} style={styles.centerChild} numberOfLines={1}>
+                        {child.firstName}: {selectedEntry.byChild.get(child.id)}
+                      </Text>
+                    ))}
+                </>
+              )}
             </>
           )}
         </View>
@@ -108,12 +116,13 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
 
       <View style={styles.legend}>
         <LegendDot color={colors.primary} label="Has events" />
-        <LegendDot color={colors.border} label="No events" />
-        <LegendDot color={colors.accentYellow} label="Today" outline />
+        <LegendDot color={colors.brandBackground} label="No events" />
+        <LegendDot color={colors.accentBlue} label="Today" />
       </View>
 
       <Button
         label="Show details"
+        pill
         onPress={() => selectedDay !== null && onShowDetails(isoDateForDay(monthAnchor, selectedDay))}
         disabled={selectedDay === null}
       />
@@ -121,10 +130,10 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
   );
 }
 
-function LegendDot({ color, label, outline }: { color: string; label: string; outline?: boolean }) {
+function LegendDot({ color, label }: { color: string; label: string }) {
   return (
     <View style={styles.legendItem}>
-      <View style={[styles.legendSwatch, outline ? { borderColor: color, borderWidth: 2 } : { backgroundColor: color }]} />
+      <View style={[styles.legendSwatch, { backgroundColor: color }]} />
       <Text style={styles.legendLabel}>{label}</Text>
     </View>
   );
@@ -147,31 +156,49 @@ const styles = StyleSheet.create({
     width: CENTER_CIRCLE_DIAMETER,
     height: CENTER_CIRCLE_DIAMETER,
     borderRadius: CENTER_CIRCLE_DIAMETER / 2,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
-    padding: spacing.sm,
+    padding: spacing.md,
   },
-  centerDay: {
-    ...typography.title,
-    color: colors.text,
+  // Lightweight speech-bubble tail: a rotated square peeking out from
+  // behind the circle's bottom-right edge, no SVG path needed.
+  centerTail: {
+    position: "absolute",
+    width: TAIL_SIZE,
+    height: TAIL_SIZE,
+    backgroundColor: colors.primary,
+    borderBottomRightRadius: 4,
+    transform: [{ rotate: "45deg" }],
+    right: CENTER_CIRCLE_DIAMETER * 0.16,
+    bottom: -TAIL_SIZE * 0.35,
+    zIndex: -1,
   },
-  centerTotal: {
-    ...typography.caption,
-    color: colors.primary,
-    fontWeight: "700",
+  centerWeekday: {
+    ...typography.body,
+    color: "rgba(255,255,255,0.85)",
+  },
+  centerDate: {
+    ...typography.heading,
+    color: colors.primaryText,
+    textAlign: "center",
+    marginTop: 2,
     marginBottom: spacing.xxs,
   },
   centerHint: {
     ...typography.caption,
-    color: colors.textMuted,
+    color: "rgba(255,255,255,0.85)",
+  },
+  centerStatus: {
+    ...typography.caption,
+    color: "rgba(255,255,255,0.85)",
+    textAlign: "center",
   },
   centerChild: {
     ...typography.caption,
-    color: colors.text,
-    maxWidth: CENTER_CIRCLE_DIAMETER - spacing.md,
+    color: colors.primaryText,
+    fontWeight: "700",
+    maxWidth: CENTER_CIRCLE_DIAMETER - spacing.lg,
   },
   legend: {
     flexDirection: "row",
