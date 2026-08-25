@@ -1,47 +1,37 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { Button, TextField, colors, spacing } from "@edubell/ui";
+import { colors, spacing } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
 import { apiClient } from "../../../src/api/client";
-import { DateOfBirthField } from "../../../src/components/DateOfBirthField";
+import { ChildForm, type ChildFormValues } from "../../../src/components/ChildForm";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
+import { toIsoDate } from "../../../src/utils/month";
 
 /// Add Child (spec §39, screen 5) — the first real create screen (Part 12).
 /// schoolId is deliberately not collected here: it's an optional FK with no
 /// UI value yet (school search/picker is explicitly out of scope, spec §14)
-/// and can be set later once a school-picker exists. Date of birth uses a
-/// real native date picker (DateOfBirthField) rather than free text — the
-/// one exception to this app's usual plain-text date convention, added per
-/// explicit feedback; the underlying Date is converted to an ISO
-/// "YYYY-MM-DD" string here before it hits CreateChildDto's @IsDateString.
+/// and can be set later once a school-picker exists. Form fields/validation
+/// live in the shared ChildForm (also used by Edit Child).
 export default function AddChildScreen() {
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [grade, setGrade] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState<Date | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [loading, setLoading] = useState(false);
 
-  async function handleSubmit() {
-    if (!firstName.trim()) {
-      setError("First name is required.");
-      return;
-    }
+  async function handleSubmit(values: ChildFormValues) {
     setError(undefined);
-    setLoading(true);
+    setSubmitting(true);
     try {
       await apiClient.post("/children", {
-        firstName: firstName.trim(),
-        lastName: lastName.trim() || undefined,
-        grade: grade.trim() || undefined,
-        dateOfBirth: dateOfBirth ? toIsoDate(dateOfBirth) : undefined,
+        firstName: values.firstName,
+        lastName: values.lastName,
+        grade: values.grade,
+        dateOfBirth: toIsoDate(values.dateOfBirth),
       });
       router.back();
     } catch (err) {
       setError(err instanceof ApiError ? "Couldn't save this child. Check the details and try again." : "Network error. Please try again.");
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   }
 
@@ -49,19 +39,10 @@ export default function AddChildScreen() {
     <View style={styles.screen}>
       <ScreenHeader title="Add Child" mode="back" />
       <View style={styles.container}>
-        <TextField label="First name" value={firstName} onChangeText={setFirstName} placeholder="Riya" />
-        <TextField label="Last name (optional)" value={lastName} onChangeText={setLastName} placeholder="Sharma" />
-        <TextField label="Grade (optional)" value={grade} onChangeText={setGrade} placeholder="Grade 5" />
-        <DateOfBirthField label="Date of birth (optional)" value={dateOfBirth} onChange={setDateOfBirth} error={error} />
-        <Button label="Save" onPress={handleSubmit} loading={loading} disabled={!firstName.trim()} />
+        <ChildForm submitLabel="Save" submitting={submitting} error={error} onSubmit={handleSubmit} />
       </View>
     </View>
   );
-}
-
-function toIsoDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 const styles = StyleSheet.create({

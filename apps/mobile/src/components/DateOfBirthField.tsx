@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { colors, radius, spacing, typography } from "@edubell/ui";
@@ -8,6 +7,13 @@ export interface DateOfBirthFieldProps {
   value: Date | null;
   onChange: (date: Date) => void;
   error?: string;
+  /// Controlled visibility, rather than internal state, so a preceding
+  /// TextField's keyboard "next"/"done" action can open this picker
+  /// directly (Add Child chains focus across all its fields, ending here —
+  /// this field has no TextInput of its own for the keyboard to land on).
+  visible: boolean;
+  onRequestOpen: () => void;
+  onRequestClose: () => void;
 }
 
 function formatDDMMYYYY(date: Date): string {
@@ -22,18 +28,18 @@ function formatDDMMYYYY(date: Date): string {
 /// component this control doesn't). Displays DD/MM/YYYY; the caller
 /// converts the underlying Date to an ISO "YYYY-MM-DD" string when
 /// submitting (CreateChildDto's @IsDateString accepts either shape).
-export function DateOfBirthField({ label, value, onChange, error }: DateOfBirthFieldProps) {
-  const [showPicker, setShowPicker] = useState(false);
-
+/// Uses the month-grid calendar display ("inline" on iOS, "calendar" on
+/// Android) rather than a scrolling wheel/spinner, per explicit feedback.
+export function DateOfBirthField({ label, value, onChange, error, visible, onRequestOpen, onRequestClose }: DateOfBirthFieldProps) {
   function handleChange(event: DateTimePickerEvent, selected?: Date) {
     if (Platform.OS === "android") {
-      // Android's picker is a native modal dialog that closes itself —
-      // "dismissed" means the user cancelled, "set" means they confirmed.
-      setShowPicker(false);
+      // Android's "calendar" display is a native modal dialog that closes
+      // itself — "dismissed" means the user cancelled, "set" means confirmed.
+      onRequestClose();
       if (event.type === "set" && selected) onChange(selected);
       return;
     }
-    // iOS renders the spinner inline; it stays open until "Done" below.
+    // iOS's "inline" display stays open (embedded, not a popup) until "Done".
     if (selected) onChange(selected);
   }
 
@@ -43,24 +49,24 @@ export function DateOfBirthField({ label, value, onChange, error }: DateOfBirthF
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${value ? formatDDMMYYYY(value) : "not set"}`}
-        onPress={() => setShowPicker(true)}
+        onPress={onRequestOpen}
         style={[styles.field, !!error && styles.fieldError]}
       >
         <Text style={value ? styles.value : styles.placeholder}>{value ? formatDDMMYYYY(value) : "DD/MM/YYYY"}</Text>
       </Pressable>
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      {showPicker ? (
+      {visible ? (
         <>
           <DateTimePicker
             value={value ?? new Date()}
             mode="date"
-            display={Platform.OS === "ios" ? "spinner" : "default"}
+            display={Platform.OS === "ios" ? "inline" : "calendar"}
             maximumDate={new Date()}
             onChange={handleChange}
           />
           {Platform.OS === "ios" ? (
-            <Pressable style={styles.doneButton} onPress={() => setShowPicker(false)} accessibilityRole="button">
+            <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
               <Text style={styles.doneLabel}>Done</Text>
             </Pressable>
           ) : null}

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { forwardRef, useState } from "react";
 import { StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
 import { colors, radius, spacing, typography } from "./theme";
 
@@ -8,12 +8,20 @@ export interface TextFieldProps extends TextInputProps {
 }
 
 /// Shared text-input primitive — see Button.tsx for the same scoping note.
-export function TextField({ label, error, style, onFocus, onBlur, ...inputProps }: TextFieldProps) {
+/// Forwards its ref to the underlying TextInput so a form can chain
+/// keyboard "next" focus across fields (see apps/mobile's Add Child screen,
+/// which also uses this to hand off from the keyboard to a following
+/// non-TextInput control).
+export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
+  { label, error, style, onFocus, onBlur, ...inputProps },
+  ref,
+) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
+        ref={ref}
         style={[styles.input, focused && styles.inputFocused, !!error && styles.inputError, style]}
         placeholderTextColor={colors.textMuted}
         onFocus={(event) => {
@@ -29,7 +37,7 @@ export function TextField({ label, error, style, onFocus, onBlur, ...inputProps 
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
