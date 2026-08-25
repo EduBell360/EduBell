@@ -16,15 +16,16 @@ interface NavItem {
 }
 
 /// Redesigned per the user's explicit navigation instructions: Home /
-/// Profile & Child Management / Add Event / Notifications / Settings, with
-/// Logout kept as its own separate row below (unchanged) rather than a
-/// sixth item here.
+/// Profile & Child Management / Add Event / Notifications / Settings /
+/// Contact Us, with Logout kept as its own separate row below (unchanged)
+/// rather than another item here.
 const NAV_ITEMS: NavItem[] = [
   { label: "Home", icon: "home-outline", path: "/(app)/(tabs)/list" },
   { label: "Profile & Child Management", icon: "person-circle-outline", path: "/(app)/profile" },
   { label: "Add Event", icon: "add-circle-outline", path: "/(app)/events/add" },
   { label: "Notifications", icon: "notifications-outline", path: "/(app)/notifications/preferences" },
   { label: "Settings", icon: "settings-outline", path: "/(app)/settings" },
+  { label: "Contact Us", icon: "help-circle-outline", path: "/(app)/contact-us" },
 ];
 
 /// Custom slide-in side menu built on a plain Animated.Value rather than
