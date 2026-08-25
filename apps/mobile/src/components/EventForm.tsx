@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Button, ChipSelect, TextField, colors, spacing, typography, type ChipOption } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
+import { EventDateTimeField } from "./EventDateTimeField";
 import { MANUAL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
 
 export interface EventFormValues {
@@ -36,9 +37,14 @@ interface EventFormProps {
 
 /// Shared by "Add Event" and "Edit Event" (Part 14) — the constrained
 /// category picker (Business Rule 9) is the one thing that must never drift
-/// between create and edit, so it lives here once. Date/time fields are
-/// plain text (no native date-picker dependency in this MVP) — documented
-/// simplification, not an oversight.
+/// between create and edit, so it lives here once. Start date/time and
+/// deadline use the real EventDateTimeField picker (bug report: "cannot
+/// open datepicker" — these were plain "YYYY-MM-DD HH:mm" text entry
+/// before, a stale simplification that predated DateOfBirthField's picker
+/// for Add Child). Internally these are Date state; the values object this
+/// form emits still carries plain ISO strings (or "" when unset), so
+/// add.tsx/edit.tsx's existing parseLocalDateTimeInput-based submit logic
+/// needed no changes.
 export function EventForm({
   children,
   initialValues,
@@ -52,11 +58,17 @@ export function EventForm({
   const [childId, setChildId] = useState(initialValues?.childId ?? children[0]?.id ?? "");
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [eventType, setEventType] = useState(initialValues?.eventType ?? "");
-  const [startDateTime, setStartDateTime] = useState(initialValues?.startDateTime ?? "");
-  const [deadline, setDeadline] = useState(initialValues?.deadline ?? "");
+  const [startDate, setStartDate] = useState<Date | null>(
+    initialValues?.startDateTime ? new Date(initialValues.startDateTime) : null,
+  );
+  const [deadlineDate, setDeadlineDate] = useState<Date | null>(
+    initialValues?.deadline ? new Date(initialValues.deadline) : null,
+  );
   const [description, setDescription] = useState(initialValues?.description ?? "");
   const [location, setLocation] = useState(initialValues?.location ?? "");
   const [validationError, setValidationError] = useState<string | undefined>();
+  // Only one of the two date pickers is open at a time.
+  const [openDateField, setOpenDateField] = useState<"start" | "deadline" | null>(null);
 
   function handleSubmit() {
     if (!childId) {
@@ -72,7 +84,15 @@ export function EventForm({
       return;
     }
     setValidationError(undefined);
-    onSubmit({ childId, title: title.trim(), eventType, startDateTime, deadline, description, location });
+    onSubmit({
+      childId,
+      title: title.trim(),
+      eventType,
+      startDateTime: startDate ? startDate.toISOString() : "",
+      deadline: deadlineDate ? deadlineDate.toISOString() : "",
+      description,
+      location,
+    });
   }
 
   const Container = scrollable ? ScrollView : View;
@@ -90,13 +110,22 @@ export function EventForm({
       />
       <TextField label="Title" value={title} onChangeText={setTitle} placeholder="Mathematics Examination" />
       <ChipSelect label="Category" options={categoryOptions} value={eventType || null} onChange={setEventType} />
-      <TextField
+      <EventDateTimeField
         label="Start date/time (optional)"
-        value={startDateTime}
-        onChangeText={setStartDateTime}
-        placeholder="2026-09-01 09:00"
+        value={startDate}
+        onChange={setStartDate}
+        visible={openDateField === "start"}
+        onRequestOpen={() => setOpenDateField("start")}
+        onRequestClose={() => setOpenDateField(null)}
       />
-      <TextField label="Deadline (optional)" value={deadline} onChangeText={setDeadline} placeholder="2026-08-30 18:00" />
+      <EventDateTimeField
+        label="Deadline (optional)"
+        value={deadlineDate}
+        onChange={setDeadlineDate}
+        visible={openDateField === "deadline"}
+        onRequestOpen={() => setOpenDateField("deadline")}
+        onRequestClose={() => setOpenDateField(null)}
+      />
       <TextField
         label="Description (optional)"
         value={description}

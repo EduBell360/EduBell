@@ -1,26 +1,27 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import Svg, { Circle, Text as SvgText } from "react-native-svg";
-import { Button, colors, radius, spacing, typography } from "@edubell/ui";
+import { colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
-import { computeMonthBreakdown } from "../utils/event-grouping";
+import { EventCard } from "./EventCard";
+import { computeMonthBreakdown, eventsForDay } from "../utils/event-grouping";
 import { daysInMonth, formatFullDate, formatWeekdayLong, isSameMonth, isoDateForDay } from "../utils/month";
 
-const SIZE = 300;
+const SIZE = 320;
 const CENTER = SIZE / 2;
-const RING_RADIUS = 128;
-const DOT_RADIUS = 10;
+const RING_RADIUS = 142;
+const DOT_RADIUS = 16;
 // Sized relative to the ring so the bubble reads as the dominant element
 // (reference screenshot) while leaving a small gap to the dots rather than
 // overlapping them.
 const CENTER_CIRCLE_DIAMETER = 200;
-const TAIL_SIZE = 22;
 
 export interface MonthlyPieViewProps {
   monthAnchor: Date;
   events: AcademicEvent[];
   children: Child[];
-  onShowDetails: (date: string) => void;
 }
 
 /// The "Pie Chart View" half of Monthly View: a ring of day-of-month dots
@@ -28,8 +29,11 @@ export interface MonthlyPieViewProps {
 /// vs. DOT_RADIUS chosen so even a 31-day month's dots don't touch) and
 /// color-coded purely on presence — green for a day with events, cream for
 /// none, a blue ring around today/selection — with just the day-of-month
-/// number printed inside, no separate count badge.
-export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }: MonthlyPieViewProps) {
+/// number printed inside, no separate count badge. Unlike the old "Show
+/// details" hand-off to List View, tapping a day lists its events inline
+/// below the dial on this same screen — mirroring Calendar View's inline
+/// list exactly, per explicit instruction.
+export function MonthlyPieView({ monthAnchor, events, children }: MonthlyPieViewProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);
@@ -37,6 +41,7 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
   const breakdown = useMemo(() => computeMonthBreakdown(events, monthAnchor), [events, monthAnchor]);
   const totalDays = daysInMonth(monthAnchor);
   const selectedEntry = selectedDay ? breakdown.get(selectedDay) : undefined;
+  const selectedDayEvents = selectedDay ? eventsForDay(events, monthAnchor, selectedDay) : [];
 
   const dots = useMemo(() => {
     return Array.from({ length: totalDays }, (_, i) => {
@@ -73,8 +78,8 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
             <SvgText
               key={`${dot.day}-label`}
               x={dot.x}
-              y={dot.y + 3.5}
-              fontSize={9}
+              y={dot.y + 4}
+              fontSize={12}
               fontWeight="700"
               fill={dot.hasEvents ? colors.primaryText : colors.text}
               textAnchor="middle"
@@ -86,7 +91,6 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
         </Svg>
 
         <View style={styles.centerCircle} pointerEvents="none">
-          <View style={styles.centerTail} />
           {selectedDay === null ? (
             <Text style={styles.centerHint}>Tap a date</Text>
           ) : (
@@ -120,12 +124,31 @@ export function MonthlyPieView({ monthAnchor, events, children, onShowDetails }:
         <LegendDot color={colors.accentBlue} label="Today" />
       </View>
 
-      <Button
-        label="Show details"
-        pill
-        onPress={() => selectedDay !== null && onShowDetails(isoDateForDay(monthAnchor, selectedDay))}
-        disabled={selectedDay === null}
-      />
+      <View style={styles.eventsSection}>
+        {selectedDay === null ? (
+          <Text style={styles.hint}>Tap a date to see its events.</Text>
+        ) : (
+          <>
+            <Text style={styles.eventsHeading}>{formatFullDate(isoDateForDay(monthAnchor, selectedDay))}</Text>
+            {selectedDayEvents.length === 0 ? (
+              <View style={styles.empty}>
+                <Ionicons name="calendar-outline" size={28} color={colors.textMuted} />
+                <Text style={styles.hint}>No events on this day.</Text>
+              </View>
+            ) : (
+              selectedDayEvents.map((event) => (
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  onPress={() =>
+                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/monthly" } })
+                  }
+                />
+              ))
+            )}
+          </>
+        )}
+      </View>
     </View>
   );
 }
@@ -160,19 +183,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: spacing.md,
-  },
-  // Lightweight speech-bubble tail: a rotated square peeking out from
-  // behind the circle's bottom-right edge, no SVG path needed.
-  centerTail: {
-    position: "absolute",
-    width: TAIL_SIZE,
-    height: TAIL_SIZE,
-    backgroundColor: colors.primary,
-    borderBottomRightRadius: 4,
-    transform: [{ rotate: "45deg" }],
-    right: CENTER_CIRCLE_DIAMETER * 0.16,
-    bottom: -TAIL_SIZE * 0.35,
-    zIndex: -1,
   },
   centerWeekday: {
     ...typography.body,
@@ -219,5 +229,27 @@ const styles = StyleSheet.create({
   legendLabel: {
     ...typography.caption,
     color: colors.textMuted,
+  },
+  eventsSection: {
+    width: "100%",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.md,
+    gap: spacing.xs,
+  },
+  eventsHeading: {
+    ...typography.heading,
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  hint: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: "center",
+  },
+  empty: {
+    alignItems: "center",
+    paddingVertical: spacing.lg,
+    gap: spacing.sm,
   },
 });

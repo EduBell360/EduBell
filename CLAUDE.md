@@ -181,12 +181,16 @@ login rather than seeing a 401 from its first API call.
 (`src/api/upload-document.ts`), which does a raw multipart `fetch` directly since file
 uploads need a browser/RN-generated boundary that a JSON-only client can't produce.
 
-No native date-picker or item-picker dependency is installed — `ChipSelect`
-(`packages/ui/src/ChipSelect.tsx`) backs single-select choices (e.g. the constrained
-event-category picker) and date/time fields are plain text (`YYYY-MM-DD[ HH:mm]`,
-parsed in `src/utils/datetime.ts`). This is a deliberate, documented simplification, not
-an oversight — don't "fix" it by adding a native picker dependency without checking
-whether that's actually in scope for the current roadmap part.
+No native item-picker dependency is installed — `ChipSelect` (`packages/ui/src/
+ChipSelect.tsx`) backs single-select choices (e.g. the constrained event-category
+picker). Date/time entry, however, now goes through `@react-native-community/
+datetimepicker` everywhere it appears — `DateOfBirthField` (date-only, Add/Edit Child)
+and `EventDateTimeField` (date+time, Add/Edit Event's start/deadline fields) — after an
+earlier "plain text, no picker dependency" simplification for event dates turned out to
+read as a bug ("cannot open datepicker") once `DateOfBirthField` had already set the
+expectation of a real picker elsewhere in the app. `EventForm` still emits plain ISO
+strings from these fields (parsed via `src/utils/datetime.ts` as before), so the
+add/edit submit code didn't need to change, only the input control did.
 
 `apps/mobile/metro.config.js` sets `watchFolders`/`unstable_enableSymlinks` for
 pnpm-workspace symlink resolution — do not add `disableHierarchicalLookup`, which breaks
