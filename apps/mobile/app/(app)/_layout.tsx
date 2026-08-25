@@ -40,6 +40,7 @@ export default function AppLayout() {
           <Stack.Screen name="children/[id]/edit" />
           <Stack.Screen name="notifications/preferences" />
           <Stack.Screen name="settings/index" />
+          <Stack.Screen name="contact-us/index" />
         </Stack>
         <AppDrawer />
       </View>

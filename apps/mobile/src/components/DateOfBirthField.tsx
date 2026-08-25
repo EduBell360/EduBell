@@ -21,11 +21,10 @@ function formatDDMMYYYY(date: Date): string {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
 
-/// Date-of-birth picker for Add Child — the one field in the app where a
-/// real native date picker earns its dependency (spec-scoped; the
-/// event start/deadline fields elsewhere stay plain "YYYY-MM-DD[ HH:mm]"
-/// text per EventForm's documented convention, since those need a time
-/// component this control doesn't). Displays DD/MM/YYYY; the caller
+/// Date-of-birth picker for Add Child — date-only, no time component, so it
+/// stays a single native "date" mode picker (unlike EventForm's start/
+/// deadline fields, which need a time component too — see
+/// EventDateTimeField). Displays DD/MM/YYYY; the caller
 /// converts the underlying Date to an ISO "YYYY-MM-DD" string when
 /// submitting (CreateChildDto's @IsDateString accepts either shape).
 /// Uses the month-grid calendar display ("inline" on iOS, "calendar" on

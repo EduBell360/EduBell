@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { colors } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
@@ -71,12 +71,7 @@ export default function MonthlyViewScreen() {
         ) : (
           <ScrollView contentContainerStyle={styles.scroll}>
             {viewMode === "pie" ? (
-              <MonthlyPieView
-                monthAnchor={monthAnchor}
-                events={events}
-                children={children}
-                onShowDetails={(date) => router.push({ pathname: "/(app)/(tabs)/list", params: { date } })}
-              />
+              <MonthlyPieView monthAnchor={monthAnchor} events={events} children={children} />
             ) : (
               <MonthGridCalendar monthAnchor={monthAnchor} events={events} children={children} />
             )}
