@@ -30,12 +30,14 @@ export default function AppLayout() {
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="profile/index" />
+          <Stack.Screen name="profile/edit" />
           <Stack.Screen name="events/[id]/index" />
           <Stack.Screen name="events/add" />
           <Stack.Screen name="events/[id]/edit" />
           <Stack.Screen name="documents/[id]/status" />
           <Stack.Screen name="documents/[id]/review" />
           <Stack.Screen name="children/add" />
+          <Stack.Screen name="children/[id]/edit" />
           <Stack.Screen name="notifications/preferences" />
           <Stack.Screen name="settings/index" />
         </Stack>

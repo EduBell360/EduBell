@@ -58,3 +58,11 @@ export function endOfWeek(date: Date): Date {
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
   return end;
 }
+
+/// Plain Date -> "YYYY-MM-DD", local time (not UTC via toISOString, which
+/// would roll a late-evening local date to the next day). Shared by Add
+/// Child and Edit Child when submitting DateOfBirthField's value.
+export function toIsoDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

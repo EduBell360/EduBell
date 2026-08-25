@@ -92,7 +92,10 @@ separate deployable, the Python document-processing worker — connected only
 via a queue and object storage, never a shared database connection
 (Decision D4). The mobile app and the admin SPA are two *separate*
 deployables too (Decision D9: admin auth/role logic must never ship inside
-the public app-store binary). Every external dependency (storage, queue,
+the public app-store binary) — as of 2026-08-24 the admin SPA also lives in
+its own repo, [EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin),
+so it can be versioned/deployed independently of this monorepo; see §15 for
+what that repo vendors from here. Every external dependency (storage, queue,
 OTP/email/WhatsApp/push delivery, AI, billing-shaped future needs) sits
 behind a small provider interface with a working dev/mock implementation
 and a credential-gated real-vendor one, selected at runtime by a `*_PROVIDER`
@@ -105,7 +108,7 @@ topology: `docs/architecture/architecture-overview.md`.
 ```mermaid
 flowchart TD
     Mobile["Mobile App (Expo)"] -->|phone+email OTP / Google| API["NestJS API (/api/v1)"]
-    Admin["Admin SPA (Vite)"] -->|same OTP/Google login,\nAdminGuard email allowlist| API
+    Admin["Admin SPA (Vite, separate repo: EduBell-Admin)"] -->|same OTP/Google login,\nAdminGuard email allowlist| API
     API --> Auth0["Auth0 (session tokens)"]
     API --> DB[("Postgres — Supabase in prod")]
     API --> Storage[("Object storage — R2 in prod")]
@@ -250,7 +253,7 @@ through the same deterministic academic-category gate and event model.
 |---|---|---|
 | Mobile | React Native + TypeScript, Expo (managed), Expo Router | Built, verified via Metro bundle fetch every part |
 | Backend | Node.js + NestJS + TypeScript | Built, verified live against real Postgres throughout |
-| Admin | Vite + React SPA (separate app, Decision D9) | Built, verified |
+| Admin | Vite + React SPA (separate app, Decision D9) | Built, verified; extracted to its own repo ([EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin)) 2026-08-24 |
 | Database | PostgreSQL — Supabase in production, self-hosted Docker locally/in tests | Real (local); Supabase itself never provisioned (Part 33 deferred) |
 | Object storage | Cloudflare R2 (S3-compatible) in production, local disk in dev/tests | `LocalDiskStorageProvider` real; `CloudflareR2Provider` code-complete, credential-gated |
 | Compute | Azure Container Apps | Bicep written (Part 32/33), never deployed |
@@ -299,7 +302,12 @@ D1–D9) has the reasoning behind every non-spec-mandated choice. Summary:
 - **D8 (Bicep over Terraform)**: Azure-native, no separate state file to
   manage/lock.
 - **D9 (separate admin SPA)**: keeps admin auth/role logic out of the
-  public app-store binary entirely, rather than a hidden mobile screen.
+  public app-store binary entirely, rather than a hidden mobile screen —
+  taken further on 2026-08-24 by extracting it into its own repo,
+  [EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin), so it
+  deploys and versions independently of this monorepo (it vendors local
+  copies of `@edubell/api-client`/`@edubell/shared-types` rather than a
+  workspace dependency — see that repo's README for the drift caveat).
 
 ## 15. Repository Structure
 
@@ -308,16 +316,24 @@ apps/
   mobile/            React Native (Expo) app — 16 MVP screens, all wired to the real API
   api/               NestJS API — 15 feature modules + provider abstraction layer
   document-worker/   Python OCR/AI processing worker (Dockerized)
-  admin/             Vite + React admin dashboard (aggregate metrics only)
 
 packages/
   shared-types/      Cross-app TypeScript enums/models (hand-authored to mirror API DTOs)
   validation/        Shared class-validator rules (e.g. academic-category gate)
   config/            Typed, validated environment schema (fail-fast at boot)
   logging/           Structured logging with mandatory redaction rules
-  api-client/        Typed fetch wrapper used by mobile and the admin SPA
+  api-client/        Typed fetch wrapper used by mobile
   ui/                Minimal shared design tokens/components (mobile only)
   database/          Prisma schema, migrations, seed script
+```
+
+The admin dashboard (`apps/admin`, Vite + React SPA, aggregate metrics
+only) was extracted to its own repo,
+[EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin), on
+2026-08-24 (Decision D9) — it vendors local copies of
+`packages/shared-types`/`packages/api-client` rather than depending on this
+workspace. See that repo's README for build/deploy instructions and the
+package-drift caveat.
 
 infrastructure/
   azure/             Bicep IaC (written, unverified — Part 33 deferred)
@@ -1192,3 +1208,18 @@ and Part 35 (MVP Hardening / Launch Readiness Review) are skipped, and
 Part 34 (this entry) is the last part actually worked in this build.
 `docs/product/roadmap-phase2.md` carries the full, honest list of what
 that leaves undone.
+
+**2026-08-24 — Admin SPA extracted to its own repo** (ad hoc infra change,
+outside the numbered roadmap, done on the `feature_ui/ux` branch alongside
+mobile UI work): `apps/admin` was removed from this monorepo and now lives
+at [EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin) as a
+standalone pnpm workspace, so the admin dashboard and the mobile app can be
+deployed and versioned independently ahead of a possible future move away
+from this monorepo's single-service architecture. The new repo vendors
+local copies of `@edubell/shared-types`/`@edubell/api-client` (not a
+workspace dependency or git submodule back to this repo) — a deliberate
+stepping stone that builds/deploys standalone today with no private
+registry required, at the cost of needing manual re-sync if those two
+packages' API-relevant shape changes here. No API-side changes were needed
+(`CORS_ALLOWED_ORIGINS` was already env-driven, not hardcoded to a
+same-repo admin origin).

@@ -2,17 +2,22 @@
 /// cap on a warm cream background). Brand colors (primary green, accentYellow)
 /// drive actions/highlights; content screens stay on a warm off-white
 /// background so dense lists and forms stay readable — the brand palette is
-/// an accent, not a wash over every screen.
+/// an accent, not a wash over every screen. Softened to cooler, muted sage/
+/// champagne tones (per user feedback comparing against reference calendar
+/// mockups) rather than the original saturated forest-green + bright-yellow
+/// pairing — same hues, lower saturation, so every screen built against
+/// these tokens (buttons, tab bar, calendar highlights) picked up the softer
+/// look automatically with no per-screen changes.
 export const colors = {
   background: "#FBFBF6",
   surface: "#FFFFFF",
   surfaceMuted: "#FFF8E1",
-  primary: "#2E7D32",
-  primaryDark: "#1B5E20",
-  primaryLight: "#E8F5E9",
+  primary: "#4F7965",
+  primaryDark: "#35544A",
+  primaryLight: "#E7EFEA",
   primaryText: "#FFFFFF",
-  accentYellow: "#FFC531",
-  brandBackground: "#FDE9A0",
+  accentYellow: "#D9B854",
+  brandBackground: "#F0E4BE",
   text: "#1C2B1E",
   textSecondary: "#3F4B41",
   textMuted: "#6B7280",
@@ -21,8 +26,8 @@ export const colors = {
   borderStrong: "#D4D2C9",
   danger: "#DC2626",
   dangerLight: "#FEE2E2",
-  success: "#2E7D32",
-  successLight: "#E8F5E9",
+  success: "#4F7965",
+  successLight: "#E7EFEA",
   warning: "#D97706",
   warningLight: "#FEF3C7",
   overlay: "rgba(17, 24, 21, 0.45)",

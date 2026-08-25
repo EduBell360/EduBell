@@ -76,12 +76,12 @@ this environment.
 - `apps/mobile` — React Native (Expo, managed) + Expo Router (file-based routes under `app/`)
 - `apps/api` — NestJS, one feature module per domain concept, versioned REST (`/api/v1/...`)
 - `apps/document-worker` — Python OCR/AI processing worker (Dockerized; still mostly skeleton — Part 17 wires the queue round-trip)
-- `apps/admin` — Vite + React admin SPA (kept as a **separate app**, not a hidden mobile screen, so admin auth/role logic never ships in the public app-store binary — Decision D9)
-- `packages/shared-types` — enums/models shared TS-side; hand-authored to mirror API response DTOs exactly (not generated from Prisma) — when a DTO's shape changes, update the matching interface here too
+- `apps/admin` — **extracted to its own repo, [EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin), on 2026-08-24** so the admin SPA and mobile app can be deployed/versioned independently (Decision D9's rationale — admin auth/role logic never shipping in the public app-store binary — still holds, it's now enforced by being a separate repo rather than just a separate app in this one). It vendors its own local copies of `@edubell/api-client`/`@edubell/shared-types` — see that repo's README for the drift caveat and the path to real published versions.
+- `packages/shared-types` — enums/models shared TS-side; hand-authored to mirror API response DTOs exactly (not generated from Prisma) — when a DTO's shape changes, update the matching interface here too, **and manually re-sync `EduBell-Admin`'s local copy if the change affects the admin dashboard's API surface**
 - `packages/validation` — shared class-validator decorators (e.g. the academic-event-category gate, E.164 phone check)
 - `packages/config` — `packages/config/src/env.schema.ts` is the single source of truth for every env var; `loadEnv()` fails fast on boot with a readable error rather than failing deep inside a provider
 - `packages/logging` — Pino-based structured logging with mandatory redaction (`REDACTED_PATHS`) of OTPs/tokens/passwords/phone numbers
-- `packages/api-client` — thin typed `fetch` wrapper (`ApiClient`) used by mobile/admin; deliberately JSON-only — multipart uploads bypass it (see `apps/mobile/src/api/upload-document.ts`)
+- `packages/api-client` — thin typed `fetch` wrapper (`ApiClient`) used by mobile (and, via a vendored copy, `EduBell-Admin`); deliberately JSON-only — multipart uploads bypass it (see `apps/mobile/src/api/upload-document.ts`)
 - `packages/database` — `prisma/schema.prisma` is the domain-model source of truth (15 tables, 14 enums); `prisma/seed.ts` loads illustrative reference schools
 
 **Internal `@edubell/*` packages resolve via each package's compiled `dist/` output**, not

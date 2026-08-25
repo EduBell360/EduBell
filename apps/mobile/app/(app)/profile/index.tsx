@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Avatar, Card, colors, radius, shadow, spacing, typography } from "@edubell/ui";
@@ -12,7 +12,12 @@ import { ScreenHeader } from "../../../src/components/ScreenHeader";
 /// Children list/add/delete screen, per the user's explicit navigation
 /// redesign instructions. Logout and Delete account are deliberately not
 /// here: Logout stays in the drawer, Delete account moved to the (now
-/// trimmed) Settings screen.
+/// trimmed) Settings screen. Tapping a child row opens Edit Child; the
+/// trash button removes it after an explicit confirmation (previously
+/// deleted immediately on tap, with no way to correct a mis-tap, and
+/// tapping the row itself did nothing at all). Tapping the profile card
+/// itself opens Edit Profile — previously the card was read-only with no
+/// way to change a parent's own display name/email at all.
 export default function ProfileScreen() {
   const [profile, setProfile] = useState<Account | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -40,6 +45,17 @@ export default function ProfileScreen() {
 
   useFocusEffect(loadChildren);
 
+  function confirmRemove(childId: string, fullName: string) {
+    Alert.alert(
+      "Remove this child?",
+      `This removes ${fullName} and their event history from EduBell. This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Remove", style: "destructive", onPress: () => handleRemove(childId) },
+      ],
+    );
+  }
+
   async function handleRemove(childId: string) {
     setRemovingId(childId);
     try {
@@ -62,7 +78,7 @@ export default function ProfileScreen() {
             {loadingProfile ? (
               <ActivityIndicator color={colors.primary} style={styles.profileSpinner} />
             ) : profile ? (
-              <Card style={styles.profileCard}>
+              <Card style={styles.profileCard} onPress={() => router.push("/(app)/profile/edit")}>
                 {/* Initials are derived from the same "Parent" fallback shown
                     below, never the raw phone number — a bare phone number
                     (e.g. "+919876543210") would otherwise produce "+" as the
@@ -72,6 +88,7 @@ export default function ProfileScreen() {
                   <Text style={styles.name}>{profile.displayName ?? "Parent"}</Text>
                   <Text style={styles.phone}>{profile.phoneNumber}</Text>
                 </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
               </Card>
             ) : (
               <Text style={styles.value}>Couldn't load your profile.</Text>
@@ -92,7 +109,7 @@ export default function ProfileScreen() {
         renderItem={({ item }) => {
           const fullName = `${item.firstName} ${item.lastName ?? ""}`.trim();
           return (
-            <Card style={styles.card}>
+            <Card style={styles.card} onPress={() => router.push(`/(app)/children/${item.id}/edit`)}>
               <Avatar name={fullName} />
               <View style={styles.cardInfo}>
                 <Text style={styles.childName}>{fullName}</Text>
@@ -101,7 +118,7 @@ export default function ProfileScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${fullName}`}
-                onPress={() => handleRemove(item.id)}
+                onPress={() => confirmRemove(item.id, fullName)}
                 disabled={removingId === item.id}
                 hitSlop={8}
                 style={styles.removeButton}
@@ -112,6 +129,7 @@ export default function ProfileScreen() {
                   <Ionicons name="trash-outline" size={20} color={colors.danger} />
                 )}
               </Pressable>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </Card>
           );
         }}
