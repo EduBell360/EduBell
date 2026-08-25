@@ -8,6 +8,11 @@ export interface ButtonProps {
   variant?: "primary" | "secondary" | "danger" | "ghost";
   disabled?: boolean;
   loading?: boolean;
+  /// Full pill radius + raised shadow instead of the default rounded-rect +
+  /// flat card shadow — opt-in, for screens matching a pill-button
+  /// reference design (e.g. Monthly View's "Show details") without
+  /// changing every other Button call site.
+  pill?: boolean;
 }
 
 const SPINNER_COLOR: Record<NonNullable<ButtonProps["variant"]>, string> = {
@@ -19,7 +24,7 @@ const SPINNER_COLOR: Record<NonNullable<ButtonProps["variant"]>, string> = {
 
 /// Shared action primitive — expand variants only as real screens need
 /// them. Not a full design system.
-export function Button({ label, onPress, variant = "primary", disabled = false, loading = false }: ButtonProps) {
+export function Button({ label, onPress, variant = "primary", disabled = false, loading = false, pill = false }: ButtonProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -29,6 +34,7 @@ export function Button({ label, onPress, variant = "primary", disabled = false, 
       style={({ pressed }) => [
         styles.base,
         styles[variant],
+        pill && styles.pill,
         (disabled || loading) && styles.disabled,
         pressed && !disabled && !loading && styles.pressed,
       ]}
@@ -71,6 +77,10 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
     minHeight: 40,
     paddingVertical: spacing.xs,
+  },
+  pill: {
+    borderRadius: radius.pill,
+    ...shadow.raised,
   },
   disabled: {
     opacity: 0.5,

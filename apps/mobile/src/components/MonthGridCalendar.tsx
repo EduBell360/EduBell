@@ -57,18 +57,24 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
           return (
             <Pressable
               key={cell.day}
-              style={[
-                styles.cell,
-                styles.dayCell,
-                hasEvents && styles.dayCellActive,
-                isToday && styles.dayCellToday,
-                isSelected && styles.dayCellSelected,
-              ]}
+              style={styles.cell}
               onPress={() => setSelectedDay(cell.day)}
               accessibilityRole="button"
               accessibilityLabel={`${cell.day}${hasEvents ? `, ${entry?.total} events` : ", no events"}`}
             >
-              <Text style={[styles.dayLabel, hasEvents && styles.dayLabelActive]}>{cell.day}</Text>
+              {/* A small circular badge carries the visual state (reference
+                  screenshot: only has-events/today/selected days get a ring
+                  or fill, plain days stay bare text) rather than the whole
+                  square cell being tinted. */}
+              <View
+                style={[
+                  styles.dayBadge,
+                  hasEvents && styles.dayBadgeActive,
+                  isSelected ? styles.dayBadgeSelected : isToday && styles.dayBadgeToday,
+                ]}
+              >
+                <Text style={[styles.dayLabel, hasEvents && styles.dayLabelActive]}>{cell.day}</Text>
+              </View>
             </Pressable>
           );
         })}
@@ -76,8 +82,8 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
 
       <View style={styles.legend}>
         <LegendSwatch color={colors.primary} label="Has events" />
-        <LegendSwatch color={colors.border} label="No events" outline />
-        <LegendSwatch color={colors.accentYellow} label="Today" outline />
+        <LegendSwatch color={colors.brandBackground} label="No events" />
+        <LegendSwatch color={colors.accentBlue} label="Today" />
       </View>
 
       <View style={styles.eventsSection}>
@@ -109,10 +115,10 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
   );
 }
 
-function LegendSwatch({ color, label, outline }: { color: string; label: string; outline?: boolean }) {
+function LegendSwatch({ color, label }: { color: string; label: string }) {
   return (
     <View style={styles.legendItem}>
-      <View style={[styles.legendDot, outline ? { borderColor: color, borderWidth: 2 } : { backgroundColor: color }]} />
+      <View style={[styles.legendDot, { backgroundColor: color }]} />
       <Text style={styles.legendLabel}>{label}</Text>
     </View>
   );
@@ -132,7 +138,7 @@ const styles = StyleSheet.create({
     width: CELL_SIZE,
     textAlign: "center",
     ...typography.caption,
-    color: colors.textMuted,
+    color: colors.primary,
     fontWeight: "700",
   },
   grid: {
@@ -145,23 +151,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  dayCell: {
-    borderRadius: radius.md,
+  dayBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  dayCellActive: {
+  dayBadgeActive: {
     backgroundColor: colors.primary,
   },
-  dayCellToday: {
+  dayBadgeToday: {
     borderWidth: 2,
-    borderColor: colors.accentYellow,
+    borderColor: colors.accentBlue,
   },
-  dayCellSelected: {
+  dayBadgeSelected: {
     borderWidth: 2,
     borderColor: colors.primaryDark,
   },
   dayLabel: {
     ...typography.body,
-    color: colors.textMuted,
+    color: colors.text,
   },
   dayLabelActive: {
     color: colors.primaryText,
