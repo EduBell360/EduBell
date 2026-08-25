@@ -9,15 +9,14 @@ import { EventCard } from "./EventCard";
 import { computeMonthBreakdown, eventsForDay } from "../utils/event-grouping";
 import { daysInMonth, formatFullDate, formatWeekdayLong, isSameMonth, isoDateForDay } from "../utils/month";
 
-const SIZE = 300;
+const SIZE = 320;
 const CENTER = SIZE / 2;
-const RING_RADIUS = 134;
-const DOT_RADIUS = 13;
+const RING_RADIUS = 142;
+const DOT_RADIUS = 16;
 // Sized relative to the ring so the bubble reads as the dominant element
 // (reference screenshot) while leaving a small gap to the dots rather than
 // overlapping them.
 const CENTER_CIRCLE_DIAMETER = 200;
-const TAIL_SIZE = 22;
 
 export interface MonthlyPieViewProps {
   monthAnchor: Date;
@@ -80,7 +79,7 @@ export function MonthlyPieView({ monthAnchor, events, children }: MonthlyPieView
               key={`${dot.day}-label`}
               x={dot.x}
               y={dot.y + 4}
-              fontSize={11}
+              fontSize={12}
               fontWeight="700"
               fill={dot.hasEvents ? colors.primaryText : colors.text}
               textAnchor="middle"
@@ -92,7 +91,6 @@ export function MonthlyPieView({ monthAnchor, events, children }: MonthlyPieView
         </Svg>
 
         <View style={styles.centerCircle} pointerEvents="none">
-          <View style={styles.centerTail} />
           {selectedDay === null ? (
             <Text style={styles.centerHint}>Tap a date</Text>
           ) : (
@@ -185,19 +183,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: spacing.md,
-  },
-  // Lightweight speech-bubble tail: a rotated square peeking out from
-  // behind the circle's bottom-right edge, no SVG path needed.
-  centerTail: {
-    position: "absolute",
-    width: TAIL_SIZE,
-    height: TAIL_SIZE,
-    backgroundColor: colors.primary,
-    borderBottomRightRadius: 4,
-    transform: [{ rotate: "45deg" }],
-    right: CENTER_CIRCLE_DIAMETER * 0.16,
-    bottom: -TAIL_SIZE * 0.35,
-    zIndex: -1,
   },
   centerWeekday: {
     ...typography.body,
