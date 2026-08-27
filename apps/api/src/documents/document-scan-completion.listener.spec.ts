@@ -65,6 +65,16 @@ describe("DocumentScanCompletionListener", () => {
     const processRequested = enqueued.find((e) => e.queueName === QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED);
     expect(processRequested).toBeDefined();
     expect(processRequested!.payload).toMatchObject({ documentId: document.id, storageKeyProcessing: "processing/acc-1/doc.pdf" });
+
+    // Per-stage DocumentProcessingJob row (Phase 3, Part A): a CLEAN scan
+    // writes exactly one SCAN row, COMPLETED, no error.
+    const scanJobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id);
+    expect(scanJobs).toHaveLength(1);
+    expect(scanJobs[0].stage).toBe("SCAN");
+    expect(scanJobs[0].status).toBe("COMPLETED");
+    expect(scanJobs[0].errorMessage).toBeNull();
+    expect(scanJobs[0].startedAt).toBeInstanceOf(Date);
+    expect(scanJobs[0].completedAt).toBeInstanceOf(Date);
   });
 
   it("moves an INFECTED scan to REJECTED with a reason, and does not enqueue further processing", async () => {
@@ -82,6 +92,12 @@ describe("DocumentScanCompletionListener", () => {
     const updated = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updated!.status).toBe("REJECTED");
     expect(updated!.rejectionReason).toContain("Eicar-Test-Signature");
+
+    const scanJobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id);
+    expect(scanJobs).toHaveLength(1);
+    expect(scanJobs[0].stage).toBe("SCAN");
+    expect(scanJobs[0].status).toBe("FAILED");
+    expect(scanJobs[0].errorMessage).toContain("Eicar-Test-Signature");
   });
 
   it("moves a FAILED scan to FAILED with a reason", async () => {
@@ -99,6 +115,12 @@ describe("DocumentScanCompletionListener", () => {
     const updated = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updated!.status).toBe("FAILED");
     expect(updated!.rejectionReason).toBe("storage unreachable");
+
+    const scanJobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id);
+    expect(scanJobs).toHaveLength(1);
+    expect(scanJobs[0].stage).toBe("SCAN");
+    expect(scanJobs[0].status).toBe("FAILED");
+    expect(scanJobs[0].errorMessage).toBe("storage unreachable");
   });
 
   it("ignores a duplicate completion once the document has already moved past the scan stage (idempotency)", async () => {
@@ -115,6 +137,41 @@ describe("DocumentScanCompletionListener", () => {
 
     const updated = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updated!.status).toBe("COMPLETED"); // unchanged
+
+    // The document was already past the scan stage, so the handler
+    // short-circuits before ever reaching the SCAN-job write.
+    expect(prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id)).toHaveLength(0);
+  });
+
+  it("does not create a second SCAN row for a redelivered message once one already exists for the document", async () => {
+    const { prisma, queue } = buildListener();
+    const document = await seedDocument(prisma);
+    await prisma.documentProcessingJob.create({
+      data: {
+        documentId: document.id,
+        stage: "SCAN",
+        attemptCount: 1,
+        status: "COMPLETED",
+        errorMessage: null,
+        startedAt: new Date(),
+        completedAt: new Date(),
+      } as never,
+    });
+
+    await queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_COMPLETED, {
+      documentId: document.id,
+      accountId: "acc-1",
+      scanResult: "CLEAN",
+      storageKeyProcessing: "processing/acc-1/doc.pdf",
+      mimeType: "application/pdf",
+      pageCount: 1,
+    });
+    await flush();
+
+    // Document-level idempotency didn't apply here (status was still
+    // QUARANTINED), but the SCAN-row guard still prevents a duplicate.
+    const scanJobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id && j.stage === "SCAN");
+    expect(scanJobs).toHaveLength(1);
   });
 
   it("logs and ignores a completion for a document id that doesn't exist", async () => {
