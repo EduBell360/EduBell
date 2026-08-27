@@ -107,10 +107,20 @@ const baseEnvSchema = z.object({
   WHATSAPP_HTTP_ENDPOINT: z.string().optional(),
   WHATSAPP_HTTP_API_KEY: z.string().optional(),
 
-  EMAIL_PROVIDER: z.enum(["console", "http"]).default("console"),
+  EMAIL_PROVIDER: z.enum(["console", "http", "smtp"]).default("console"),
   EMAIL_HTTP_ENDPOINT: z.string().optional(),
   EMAIL_HTTP_API_KEY: z.string().optional(),
   EMAIL_FROM_ADDRESS: z.string().optional(),
+  // GoDaddy Professional Email (Phase 6 of the Azure production plan) — a
+  // plain mailbox product with no REST send API, so it needs real SMTP
+  // (unlike EMAIL_PROVIDER=http's generic HTTP-POST vendor shape). Also
+  // doubles as the initial real (non-mock) OTP delivery channel, since
+  // shared-OTP already emails the same code sent by SMS — see
+  // SmtpEmailProvider's doc comment.
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
   WHATSAPP_WEEKLY_SUMMARY_CRON: z.string().default("0 20 * * FRI"),
 
   // Push reminder scheduling (Part 26) — spec §41 asks for reminder

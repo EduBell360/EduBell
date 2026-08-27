@@ -23,6 +23,7 @@ import { ConfigurableHttpWhatsAppProvider } from "./whatsapp/configurable-http-w
 import { EMAIL_PROVIDER } from "./email/email-provider.interface";
 import { ConsoleEmailProvider } from "./email/console-email.provider";
 import { ConfigurableHttpEmailProvider } from "./email/configurable-http-email.provider";
+import { SmtpEmailProvider } from "./email/smtp-email.provider";
 
 import { PUSH_PROVIDER } from "./push/push-provider.interface";
 import { ConsolePushNotificationProvider } from "./push/console-push.provider";
@@ -100,11 +101,21 @@ import { AzureFoundryProvider } from "./ai/azure-foundry.provider";
 
     ConsoleEmailProvider,
     ConfigurableHttpEmailProvider,
+    SmtpEmailProvider,
     {
       provide: EMAIL_PROVIDER,
-      useFactory: (config: AppConfigService, dev: ConsoleEmailProvider, http: ConfigurableHttpEmailProvider) =>
-        config.get("EMAIL_PROVIDER") === "http" ? http : dev,
-      inject: [AppConfigService, ConsoleEmailProvider, ConfigurableHttpEmailProvider],
+      useFactory: (
+        config: AppConfigService,
+        dev: ConsoleEmailProvider,
+        http: ConfigurableHttpEmailProvider,
+        smtp: SmtpEmailProvider,
+      ) => {
+        const setting = config.get("EMAIL_PROVIDER");
+        if (setting === "smtp") return smtp;
+        if (setting === "http") return http;
+        return dev;
+      },
+      inject: [AppConfigService, ConsoleEmailProvider, ConfigurableHttpEmailProvider, SmtpEmailProvider],
     },
 
     ConsolePushNotificationProvider,
