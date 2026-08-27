@@ -28,8 +28,8 @@
     "plugins": ["expo-router", "expo-secure-store"],
     "extra": {
       "apiBaseUrl": "http://localhost:3000",
-      "auth0Domain": "",
-      "auth0NativeClientId": ""
+      "auth0Domain": "dev-0zww2bk3o8xp8ll1.us.auth0.com",
+      "auth0NativeClientId": "773Q8EJBLC3MxmAeGPj6ITf5UsA1fzU2"
     }
   }
 }
