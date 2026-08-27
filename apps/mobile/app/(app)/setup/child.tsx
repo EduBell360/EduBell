@@ -3,11 +3,11 @@ import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, colors, spacing, typography } from "@edubell/ui";
-import { ApiError } from "@edubell/api-client";
 import { apiClient } from "../../../src/api/client";
 import { ChildForm, type ChildFormValues } from "../../../src/components/ChildForm";
 import { SetupStepHeader } from "../../../src/components/SetupStepHeader";
 import { useSetupStatus } from "../../../src/store/setup-status";
+import { describeApiError } from "../../../src/utils/api-error";
 import { toIsoDate } from "../../../src/utils/month";
 
 /// Mandatory setup, step 2 of 2 — reuses ChildForm unchanged (it's already
@@ -38,15 +38,20 @@ export default function SetupChildScreen() {
         grade: values.grade,
         dateOfBirth: toIsoDate(values.dateOfBirth),
       });
-      await setupStatus.refresh();
-      setLastAddedName(values.firstName);
     } catch (err) {
-      setError(
-        err instanceof ApiError ? "Couldn't save this child. Check the details and try again." : "Network error. Please try again.",
-      );
-    } finally {
+      setError(describeApiError(err, "Couldn't save this child. Check the details and try again."));
       setSubmitting(false);
+      return;
     }
+    // The add itself succeeded — a hiccup in this best-effort refresh
+    // shouldn't be reported as "couldn't save" (it wasn't).
+    try {
+      await setupStatus.refresh();
+    } catch {
+      // ignored — see setup/profile.tsx's identical comment
+    }
+    setLastAddedName(values.firstName);
+    setSubmitting(false);
   }
 
   function handleDone() {

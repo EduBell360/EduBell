@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
-import { ApiError } from "@edubell/api-client";
 import type { Account } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
 import { SetupStepHeader } from "../../../src/components/SetupStepHeader";
 import { useSetupStatus } from "../../../src/store/setup-status";
+import { describeApiError } from "../../../src/utils/api-error";
 
 /// Mandatory setup, step 1 of 2 — collects the parent's display name (the
 /// field that's actually blank; email is already required non-null at
@@ -50,17 +50,23 @@ export default function SetupProfileScreen() {
         displayName: displayName.trim(),
         email: email.trim() || undefined,
       });
-      await setupStatus.refresh();
-      router.replace("/(app)/setup/child");
     } catch (err) {
-      if (err instanceof ApiError && Array.isArray((err.body as { message?: unknown })?.message)) {
-        setError(((err.body as { message: string[] }).message)[0]);
-      } else {
-        setError("Couldn't save your details. Please try again.");
-      }
-    } finally {
+      setError(describeApiError(err, "Couldn't save your details. Please try again."));
       setSaving(false);
+      return;
     }
+    // The save itself succeeded — a hiccup in this best-effort refresh
+    // shouldn't be reported as "couldn't save" (it wasn't). Both /setup
+    // routes count as "already on a setup route" for (app)/_layout.tsx's
+    // gate either way, so a stale setup.state here can't bounce back to
+    // this screen.
+    try {
+      await setupStatus.refresh();
+    } catch {
+      // ignored — see comment above
+    }
+    setSaving(false);
+    router.replace("/(app)/setup/child");
   }
 
   if (loading) {
