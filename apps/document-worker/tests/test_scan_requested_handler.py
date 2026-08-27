@@ -53,6 +53,8 @@ def _config() -> WorkerConfig:
         r2_secret_access_key=None,
         r2_bucket_name=None,
         r2_endpoint=None,
+        azure_storage_connection_string=None,
+        azure_storage_container_name=None,
         ocr_provider="fixture",
         paddleocr_lang="en",
         ocr_confidence_threshold=0.6,

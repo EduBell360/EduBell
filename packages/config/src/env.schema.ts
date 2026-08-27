@@ -37,7 +37,7 @@ const baseEnvSchema = z.object({
   OTP_TTL_SECONDS: z.coerce.number().default(300),
   OTP_MAX_ATTEMPTS: z.coerce.number().default(5),
 
-  STORAGE_PROVIDER: z.enum(["local", "r2"]).default("local"),
+  STORAGE_PROVIDER: z.enum(["local", "r2", "azure-blob"]).default("local"),
   LOCAL_STORAGE_ROOT: z.string().default("./storage/local"),
   R2_ACCOUNT_ID: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(),
@@ -45,6 +45,12 @@ const baseEnvSchema = z.object({
   R2_BUCKET_NAME: z.string().optional(),
   R2_ENDPOINT: z.string().optional(),
   R2_SIGNED_URL_TTL_SECONDS: z.coerce.number().default(300),
+  // Azure Blob Storage (Phase 4 of the Azure production plan) — an
+  // account-key connection string, not a SAS-token-only or Azure AD one,
+  // since getSignedUrl needs account-key auth to mint per-blob SAS URLs
+  // (see AzureBlobStorageProvider.getSignedUrl's assertion).
+  AZURE_STORAGE_CONNECTION_STRING: z.string().optional(),
+  AZURE_STORAGE_CONTAINER_NAME: z.string().optional(),
 
   // "local" is a pure in-process stand-in (fast, used by default/tests, but
   // invisible to a separately-running Python worker). "local-fs" is the

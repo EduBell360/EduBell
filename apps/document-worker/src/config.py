@@ -23,6 +23,8 @@ class WorkerConfig:
     r2_secret_access_key: str | None
     r2_bucket_name: str | None
     r2_endpoint: str | None
+    azure_storage_connection_string: str | None
+    azure_storage_container_name: str | None
     ocr_provider: str
     paddleocr_lang: str
     ocr_confidence_threshold: float
@@ -49,6 +51,8 @@ def load_config() -> WorkerConfig:
         r2_secret_access_key=os.environ.get("R2_SECRET_ACCESS_KEY"),
         r2_bucket_name=os.environ.get("R2_BUCKET_NAME"),
         r2_endpoint=os.environ.get("R2_ENDPOINT"),
+        azure_storage_connection_string=os.environ.get("AZURE_STORAGE_CONNECTION_STRING"),
+        azure_storage_container_name=os.environ.get("AZURE_STORAGE_CONTAINER_NAME"),
         ocr_provider=os.environ.get("OCR_PROVIDER", "paddleocr"),
         paddleocr_lang=os.environ.get("PADDLEOCR_LANG", "en"),
         ocr_confidence_threshold=float(os.environ.get("OCR_CONFIDENCE_THRESHOLD", "0.6")),

@@ -5,6 +5,7 @@ import { AppConfigService } from "../config/app-config.service";
 import { STORAGE_PROVIDER } from "./storage/storage-provider.interface";
 import { LocalDiskStorageProvider } from "./storage/local-disk-storage.provider";
 import { CloudflareR2Provider } from "./storage/cloudflare-r2.provider";
+import { AzureBlobStorageProvider } from "./storage/azure-blob-storage.provider";
 
 import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
 import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
@@ -39,11 +40,21 @@ import { ClaudeProvider } from "./ai/claude.provider";
   providers: [
     LocalDiskStorageProvider,
     CloudflareR2Provider,
+    AzureBlobStorageProvider,
     {
       provide: STORAGE_PROVIDER,
-      useFactory: (config: AppConfigService, local: LocalDiskStorageProvider, r2: CloudflareR2Provider) =>
-        config.get("STORAGE_PROVIDER") === "r2" ? r2 : local,
-      inject: [AppConfigService, LocalDiskStorageProvider, CloudflareR2Provider],
+      useFactory: (
+        config: AppConfigService,
+        local: LocalDiskStorageProvider,
+        r2: CloudflareR2Provider,
+        azureBlob: AzureBlobStorageProvider,
+      ) => {
+        const setting = config.get("STORAGE_PROVIDER");
+        if (setting === "azure-blob") return azureBlob;
+        if (setting === "r2") return r2;
+        return local;
+      },
+      inject: [AppConfigService, LocalDiskStorageProvider, CloudflareR2Provider, AzureBlobStorageProvider],
     },
 
     LocalInProcessQueueProvider,
