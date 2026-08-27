@@ -100,13 +100,33 @@ resource serviceBusAuthRule 'Microsoft.ServiceBus/namespaces/AuthorizationRules@
   }
 }
 
+// A *user-assigned* identity, not system-assigned — this is the actual fix
+// for a real deadlock hit on the first live deploy, not a style choice.
+// A system-assigned identity's principalId only exists once its owning
+// Container App resource is created, and Container Apps' resource PUT
+// blocks until the revision itself starts — but the revision can't start
+// without reading its Key Vault secrets, which needs the role assignment,
+// which needs the (not-yet-existent) principalId. Circular, and it doesn't
+// resolve itself: both apps' first deploy hit "Operation expired" after
+// ~20 minutes stuck exactly here. A user-assigned identity is its own
+// resource with a stable principalId the instant *it* is created,
+// completely decoupled from whether either Container App ever succeeds —
+// the role assignment below can run immediately, well before either app
+// starts, breaking the cycle entirely. One identity shared by both apps
+// (not one each): both only ever need read access to the same Key Vault,
+// so there's no real least-privilege boundary between them worth the
+// extra resource.
+resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'edubell-apps-identity${resourceSuffix}'
+  location: location
+}
+
 // Phase 1c: every app-runtime secret lives here, read back by both
-// Container Apps via their own system-assigned managed identity + a
-// Key Vault Secrets User role assignment (below) — never a plain literal
-// `value:` in a Container App secret. RBAC-mode authorization (not the
-// legacy access-policy model), since it composes with standard role
-// assignments like every other Azure resource rather than a
-// vault-specific permissions list.
+// Container Apps via appIdentity above + a Key Vault Secrets User role
+// assignment (below) — never a plain literal `value:` in a Container App
+// secret. RBAC-mode authorization (not the legacy access-policy model),
+// since it composes with standard role assignments like every other Azure
+// resource rather than a vault-specific permissions list.
 //
 // What still does NOT live here: AZURE_CREDENTIALS/ACR_* — those
 // authenticate the deploy pipeline to Azure in the first place, before
@@ -159,6 +179,21 @@ resource kvSecretAcrPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
 // the apps only ever need to read the four secrets above.
 var keyVaultSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 
+// Grants appIdentity read access to this vault's secrets. Depends only on
+// appIdentity and keyVault — both independent of whether either Container
+// App below ever succeeds, which is exactly what breaks the deadlock
+// described on appIdentity's own comment above. Runs early, well before
+// either app starts.
+resource appKvAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, appIdentity.id, keyVaultSecretsUserRoleId)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultSecretsUserRoleId)
+    principalId: appIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 resource containerAppsEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'edubell-env${resourceSuffix}'
   location: location
@@ -177,7 +212,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-api${resourceSuffix}'
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${appIdentity.id}': {}
+    }
   }
   properties: {
     managedEnvironmentId: containerAppsEnv.id
@@ -187,23 +225,15 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 3000
         transport: 'auto'
       }
-      // Key Vault references, not literal values (Phase 1c) — each reads
-      // through this app's own system-assigned identity, granted access
-      // by the role assignment below. NOTE (known first-deploy race,
-      // inherent to Container Apps + a brand-new system-assigned identity
-      // — not fixable within a single linear deployment): the role
-      // assignment needs this app's identity to exist first, so it can
-      // only be created *after* this resource, which means the very
-      // first revision may attempt to start before RBAC has propagated
-      // and fail to pull these secrets. If that happens on first deploy,
-      // `az containerapp revision restart` once the role assignment has
-      // landed (usually well under a minute) resolves it — every
-      // redeploy after that is unaffected.
+      // Key Vault references via appIdentity (see its own comment above
+      // for why this must be a user-assigned identity, not
+      // system-assigned) — appKvAccess already granted it read access
+      // before this app even starts, so there's no first-deploy race here.
       secrets: [
-        { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: 'system' }
-        { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: 'system' }
-        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: 'system' }
-        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: 'system' }
+        { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
+        { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: appIdentity.id }
+        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
+        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
       ]
       registries: [
         {
@@ -251,17 +281,20 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-worker${resourceSuffix}'
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${appIdentity.id}': {}
+    }
   }
   properties: {
     managedEnvironmentId: containerAppsEnv.id
     configuration: {
       ingress: null // internal queue consumer — spec §24: independently deployable/scalable, never publicly reachable
-      // Key Vault references — see apiApp's identical secrets block above
-      // for the known first-deploy RBAC-propagation race and its fix.
+      // Key Vault references via appIdentity — see apiApp's identical
+      // secrets block above for why this must be a user-assigned identity.
       secrets: [
-        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: 'system' }
-        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: 'system' }
+        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
+        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
       ]
       registries: [
         {
@@ -304,32 +337,6 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
         ]
       }
     }
-  }
-}
-
-// Grants each Container App's own system-assigned identity read access to
-// this vault's secrets — nothing more (least privilege). Must come after
-// both apps exist (needs their identity.principalId, only assigned once
-// the resource is created), which is also exactly why the first-deploy
-// race documented on both apps' `secrets:` blocks above is unavoidable
-// within one linear deployment.
-resource apiKvAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(keyVault.id, apiApp.id, keyVaultSecretsUserRoleId)
-  scope: keyVault
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultSecretsUserRoleId)
-    principalId: apiApp.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
-resource workerKvAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(keyVault.id, workerApp.id, keyVaultSecretsUserRoleId)
-  scope: keyVault
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultSecretsUserRoleId)
-    principalId: workerApp.identity.principalId
-    principalType: 'ServicePrincipal'
   }
 }
 
