@@ -14,9 +14,10 @@ function looksLikeEmail(value: string): boolean {
 
 export interface IdentifierOtpFormProps {
   /// Extra route params forwarded to otp-verify.tsx alongside whichever
-  /// identifiers get collected — signup.tsx uses this to carry firstName/
-  /// lastName (from its name step) through to the verifyOtp call that
-  /// actually creates the account.
+  /// identifiers get collected. Unused by both current callers (login.tsx,
+  /// signup.tsx) — name collection was moved off signup entirely and into
+  /// the mandatory post-login setup/profile.tsx screen — but left available
+  /// for a future caller that needs to carry something else through.
   extraVerifyParams?: Record<string, string>;
 }
 
