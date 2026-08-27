@@ -12,11 +12,27 @@ import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
 export function configureApp(app: INestApplication): void {
   app.use(helmet());
 
+  const config = app.get(AppConfigService);
+
+  // Trust exactly one hop of X-Forwarded-For — Azure Container Apps'
+  // ingress (staging/production, per infrastructure/azure/main.bicep's
+  // `external: true` config) is the sole entry point in front of this
+  // container, so the immediate proxy hop is always genuine. Without
+  // this, express's default req.ip falls back to the TCP peer address,
+  // which behind Container Apps' ingress is the ingress itself — every
+  // real client would collapse onto one IP for AuditedThrottlerGuard's
+  // rate-limit keying (either uselessly shared, or one bad actor locking
+  // out everyone). Scoped to staging/production only — `trust proxy`
+  // unconditionally on would let a direct local-dev client spoof its own
+  // X-Forwarded-For, since nothing sits in front of the app there.
+  if (["staging", "production"].includes(config.get("NODE_ENV"))) {
+    app.getHttpAdapter().getInstance().set("trust proxy", 1);
+  }
+
   // CORS_ALLOWED_ORIGINS unset (dev only — enforced at the schema level,
   // see env.schema.ts's superRefine) reflects any origin, matching Expo
   // Go's/the admin SPA's unpredictable local dev origins. Production must
   // name its real origins explicitly — never a wildcard reflection.
-  const config = app.get(AppConfigService);
   const allowedOrigins = config.get("CORS_ALLOWED_ORIGINS");
   app.enableCors(allowedOrigins ? { origin: allowedOrigins.split(",").map((origin) => origin.trim()) } : {});
 

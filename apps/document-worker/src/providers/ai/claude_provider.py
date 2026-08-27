@@ -17,6 +17,7 @@ from typing import Any
 from ...config import WorkerConfig
 from .base import AIProvider
 from .prompts import get_prompt
+from .retry import retry_with_backoff
 from .schema import EXTRACTION_TOOL_SCHEMA, validate_candidates
 
 logger = logging.getLogger(__name__)
@@ -63,13 +64,23 @@ class ClaudeProvider(AIProvider):
             )
         content.append({"type": "text", "text": f"OCR TEXT (may be empty if a document/image is attached above):\n\n{ocr_text}"})
 
-        response = client.messages.create(
-            model=self._config.claude_model,
-            max_tokens=MAX_TOKENS,
-            system=system_prompt,
-            tools=[EXTRACTION_TOOL_SCHEMA],
-            tool_choice={"type": "tool", "name": "record_candidate_events"},
-            messages=[{"role": "user", "content": content}],
+        import anthropic  # deferred, see _get_client — only need the exception types here
+
+        # Phase 2 load resilience: a heavy-upload day can hit Anthropic's
+        # rate limits or a transient 5xx/network blip — retry those with
+        # backoff rather than failing the whole document on one bad call.
+        # Never retries a real rejection (bad request, auth failure, etc.)
+        # — see retry_with_backoff's docstring.
+        response = retry_with_backoff(
+            lambda: client.messages.create(
+                model=self._config.claude_model,
+                max_tokens=MAX_TOKENS,
+                system=system_prompt,
+                tools=[EXTRACTION_TOOL_SCHEMA],
+                tool_choice={"type": "tool", "name": "record_candidate_events"},
+                messages=[{"role": "user", "content": content}],
+            ),
+            retryable_exception_types=(anthropic.APIConnectionError,),
         )
 
         tool_use = next((block for block in response.content if getattr(block, "type", None) == "tool_use"), None)
