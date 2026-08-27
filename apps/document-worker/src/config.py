@@ -34,6 +34,11 @@ class WorkerConfig:
     claude_api_key: str | None
     claude_model: str
     ai_prompt_schema_version: str
+    azure_foundry_endpoint: str | None
+    azure_foundry_api_key: str | None
+    azure_foundry_api_version: str
+    azure_foundry_deployment_text: str | None
+    azure_foundry_deployment_vision: str | None
     clamav_host: str
     clamav_port: int
     upload_max_pdf_pages: int
@@ -62,6 +67,11 @@ def load_config() -> WorkerConfig:
         claude_api_key=os.environ.get("CLAUDE_API_KEY"),
         claude_model=os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-5"),
         ai_prompt_schema_version=os.environ.get("AI_PROMPT_SCHEMA_VERSION", "v1"),
+        azure_foundry_endpoint=os.environ.get("AZURE_FOUNDRY_ENDPOINT"),
+        azure_foundry_api_key=os.environ.get("AZURE_FOUNDRY_API_KEY"),
+        azure_foundry_api_version=os.environ.get("AZURE_FOUNDRY_API_VERSION", "2024-10-21"),
+        azure_foundry_deployment_text=os.environ.get("AZURE_FOUNDRY_DEPLOYMENT_TEXT"),
+        azure_foundry_deployment_vision=os.environ.get("AZURE_FOUNDRY_DEPLOYMENT_VISION"),
         clamav_host=os.environ.get("CLAMAV_HOST", "localhost"),
         clamav_port=int(os.environ.get("CLAMAV_PORT", "3310")),
         upload_max_pdf_pages=int(os.environ.get("UPLOAD_MAX_PDF_PAGES", "30")),

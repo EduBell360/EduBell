@@ -31,6 +31,7 @@ import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 import { AI_PROVIDER } from "./ai/ai-provider.interface";
 import { NullAIProvider } from "./ai/null-ai.provider";
 import { ClaudeProvider } from "./ai/claude.provider";
+import { AzureFoundryProvider } from "./ai/azure-foundry.provider";
 
 /// Single place where every *_PROVIDER env switch resolves to a concrete class.
 /// Feature modules inject the interface tokens (STORAGE_PROVIDER, etc.) and
@@ -120,11 +121,21 @@ import { ClaudeProvider } from "./ai/claude.provider";
 
     NullAIProvider,
     ClaudeProvider,
+    AzureFoundryProvider,
     {
       provide: AI_PROVIDER,
-      useFactory: (config: AppConfigService, nullProvider: NullAIProvider, claude: ClaudeProvider) =>
-        config.get("AI_PROVIDER") === "null" ? nullProvider : claude,
-      inject: [AppConfigService, NullAIProvider, ClaudeProvider],
+      useFactory: (
+        config: AppConfigService,
+        nullProvider: NullAIProvider,
+        claude: ClaudeProvider,
+        azureFoundry: AzureFoundryProvider,
+      ) => {
+        const setting = config.get("AI_PROVIDER");
+        if (setting === "null") return nullProvider;
+        if (setting === "azure-foundry") return azureFoundry;
+        return claude;
+      },
+      inject: [AppConfigService, NullAIProvider, ClaudeProvider, AzureFoundryProvider],
     },
   ],
   exports: [STORAGE_PROVIDER, QUEUE_PROVIDER, OTP_PROVIDER, WHATSAPP_PROVIDER, EMAIL_PROVIDER, PUSH_PROVIDER, AI_PROVIDER],
