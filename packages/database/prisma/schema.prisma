@@ -154,6 +154,16 @@ model Account {
   updatedAt   DateTime      @updatedAt @map("updated_at")
   deletedAt   DateTime?     @map("deleted_at")
 
+  // Admin console (Phase 1, Module 2): a denormalized cache of the *current*
+  // suspend/reactivate state for O(1) list display on the admin Users
+  // screen — the full history of every status change stays in AuditLog via
+  // AdminUsersService's ADMIN_SUSPENDED_ACCOUNT/ADMIN_REACTIVATED_ACCOUNT
+  // rows; these three columns are never treated as the source of truth,
+  // only a display-convenience mirror of the latest one.
+  statusReason    String?   @map("status_reason")
+  statusUpdatedAt DateTime? @map("status_updated_at")
+  statusUpdatedBy String?   @map("status_updated_by")
+
   members                  AccountMember[]
   children                 Child[]
   documents                Document[]
@@ -161,6 +171,11 @@ model Account {
   notificationJobs         NotificationJob[]
   consentRecords           ConsentRecord[]
 
+  // Admin console indexes (Phase 0 of the admin build): status filtering
+  // and createdAt-ordered listing are the admin Users screen's two most
+  // common query shapes.
+  @@index([status])
+  @@index([createdAt])
   @@map("accounts")
 }
 
@@ -219,6 +234,10 @@ model Child {
 
   @@index([accountId])
   @@index([schoolId])
+  // Admin console indexes (Phase 0): grade/status filtering on the admin
+  // Users & Children screen.
+  @@index([grade])
+  @@index([status])
   @@map("children")
 }
 
@@ -250,6 +269,9 @@ model Document {
 
   @@index([accountId])
   @@index([status])
+  // Admin console index (Phase 0): createdAt-ordered listing on the admin
+  // Documents/Uploads screen.
+  @@index([createdAt])
   // Duplicate-upload detection is scoped per account — never cross-account
   // (Business Rule 14: never expose one parent's documents to another).
   @@unique([accountId, contentHash])
@@ -277,6 +299,9 @@ model DocumentProcessingJob {
   document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@index([documentId])
+  // Admin console index (Phase 0): AI Quality's per-stage failure-rate
+  // queries filter/group by (stage, status) together.
+  @@index([stage, status])
   @@map("document_processing_jobs")
 }
 
@@ -324,6 +349,12 @@ model Event {
   @@index([startDateTime])
   @@index([eventType])
   @@index([sourceDocumentId])
+  // Admin console indexes (Phase 0): the admin Events screen filters by
+  // confidenceOutcome/status, and "isParentCorrected" derivation groups by
+  // (createdBy, updatedBy) together.
+  @@index([confidenceOutcome])
+  @@index([status])
+  @@index([createdBy, updatedBy])
   @@map("events")
 }
 
@@ -411,6 +442,10 @@ model NotificationJob {
 
   @@index([accountId])
   @@index([scheduledFor])
+  // Admin console indexes (Phase 0): the admin Notifications screen's
+  // per-channel/status metrics queries.
+  @@index([status])
+  @@index([channel])
   @@map("notification_jobs")
 }
 
@@ -449,16 +484,26 @@ model AuditLog {
   createdAt  DateTime @default(now()) @map("created_at")
 
   @@index([entityType, entityId])
+  // Admin console indexes (Phase 0): the Admin & Audit log viewer filters by
+  // actorType+date range, and separately by action alone (e.g. all
+  // RATE_LIMIT_EXCEEDED rows for Trust & Safety).
+  @@index([actorType, createdAt])
+  @@index([action])
+  @@index([createdAt])
   @@map("audit_logs")
 }
 
 /// Provider/configuration metadata that doesn't warrant its own env var
 /// (e.g. feature flags, runtime-tunable thresholds) — spec §49.
 model SystemConfig {
-  key       String   @id
-  value     Json
-  updatedBy String?  @map("updated_by")
-  updatedAt DateTime @default(now()) @map("updated_at")
+  key         String   @id
+  value       Json
+  /// Admin-UI-only context ("what is this key for") — never read by any
+  /// business-rule call site (Phase 6/Module 10 explicitly ships CRUD only,
+  /// no wiring into confidence-scoring.ts or similar).
+  description String?
+  updatedBy   String?  @map("updated_by")
+  updatedAt   DateTime @default(now()) @map("updated_at")
 
   @@map("system_config")
 }

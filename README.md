@@ -31,6 +31,7 @@ school management system or a generic family calendar.
 13. [Technology Stack](#13-technology-stack)
 14. [Technology Rationale](#14-technology-rationale)
 15. [Repository Structure](#15-repository-structure)
+    - [15a. Admin Console Architecture](#15a-admin-console-architecture)
 16. [Database Architecture](#16-database-architecture)
 17. [Storage Architecture](#17-storage-architecture)
 18. [Queue Architecture](#18-queue-architecture)
@@ -350,6 +351,179 @@ The 15 `apps/api` feature modules: `auth`, `parents`, `children`, `schools`,
 `documents`, `events`, `event-history`, `business-rules`, `notifications`,
 `preferences`, `consent`, `audit`, `admin`, `analytics`, plus the
 cross-cutting `providers` module.
+
+## 15a. Admin Console Architecture
+
+Part 29 originally shipped the admin backend as a single dashboard endpoint
+(§37's Part 29 entry). It has since been substantially expanded into a full
+10-module console — Dashboard, Users & Children, Events, Documents/Uploads,
+AI Quality, Notifications, Analytics, Trust & Safety, Admin & Audit, and
+Configuration — without changing the underlying architecture decisions
+(Decision D9, spec §48) that shaped the original MVP: admin access still
+rides the exact same phone+email OTP/Google login every parent uses,
+authorized separately rather than through a second login system, and the
+console frontend still lives entirely outside this monorepo, in
+[EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin) (§15). This
+section documents the backend half of that expansion, which is authoritative
+for the admin API surface; see that repo's own README for frontend
+structure, build commands, and deployment.
+
+**Tech stack — unchanged.** The backend stays exactly what §13 already
+lists: NestJS + Prisma, one sibling module per admin area under
+`apps/api/src/admin/`, no new framework or ORM. The frontend stays Vite +
+React 18 with no router, state library, UI library, or charting dependency
+added — table/`Bar`-style CSS-width primitives stand in for charts, matching
+this repo's running "no unnecessary dependency" discipline (§13, §34).
+
+**Folder structure** (`apps/api/src/admin/`, one subfolder per module, each
+with its own `.controller.ts`/`.service.ts`/`dto/`):
+
+```text
+admin/
+  admin.controller.ts / admin.service.ts   Dashboard + GET /admin/me (root module)
+  admin-role-directory.service.ts          Cosmetic role-label lookup (see RBAC below)
+  guards/admin.guard.ts                    The one authorization mechanism every submodule reuses
+  common/pii-mask.util.ts                  maskPhone / maskEmail — the one place PII masking happens
+  dto/pagination.dto.ts                    PaginationQueryDto + PaginatedDto() mixin, reused everywhere
+  users/            Users & Children
+  events/           Events
+  documents/        Documents/Uploads
+  ai-quality/       AI Quality
+  notifications/    Notifications
+  analytics/        Analytics
+  trust-safety/     Trust & Safety
+  audit/            Admin & Audit
+  config/           Configuration
+```
+
+**Module responsibilities, routes, and backing services** — every controller
+below carries its own explicit `@UseGuards(AdminGuard)` (never inherited)
+and is registered under `/admin/**` (or, for Analytics, `/admin/analytics/**`
+alongside the pre-existing `/analytics/aggregate`):
+
+| Module | Controller | Service(s) | Routes |
+|---|---|---|---|
+| Dashboard | `admin.controller.ts` | `AdminService` | `GET /admin/dashboard`, `GET /admin/me` |
+| Users & Children | `users/admin-users.controller.ts` | `AdminUsersService` | `GET /admin/users`, `GET /admin/users/:id`, `GET /admin/users/:id/children`, `GET /admin/users/:id/pii`, `POST /admin/users/:id/suspend`, `POST /admin/users/:id/reactivate` |
+| Events | `events/admin-events.controller.ts` | `AdminEventsService` (+ `AdminEventHistoryService`, an unscoped sibling of the parent-scoped `EventHistoryService`) | `GET /admin/events`, `GET /admin/events/:id` |
+| Documents/Uploads | `documents/admin-documents.controller.ts` | `AdminDocumentsService` | `GET /admin/documents`, `GET /admin/documents/review-queue`, `GET /admin/documents/:id`, `GET /admin/documents/:id/original` |
+| AI Quality | `ai-quality/admin-ai-quality.controller.ts` | `AdminAiQualityService` | `GET /admin/ai-quality/{funnel,confidence-distribution,parent-correction-rate,failure-rates}` |
+| Notifications | `notifications/admin-notifications.controller.ts` | `AdminNotificationsService` | `GET /admin/notifications/{metrics,jobs,preferences/aggregate}` |
+| Analytics | `analytics/admin-analytics.controller.ts` | `AnalyticsService` (existing service, extended — no separate admin-analytics service file) | `GET /admin/analytics/{registrations,events-by-type,events-by-grade,usage-per-user,trends}` |
+| Trust & Safety | `trust-safety/admin-trust-safety.controller.ts` | `AdminTrustSafetyService` (compositional — see below) | `GET /admin/trust-safety/{suspicious-uploads,rate-limit-events,suspended-accounts}`, `POST /admin/trust-safety/accounts/:id/{suspend,reactivate}` |
+| Admin & Audit | `audit/admin-audit.controller.ts` | `AdminRoleDirectoryService.listAdmins()` + `AdminAuditLogReaderService` | `GET /admin/directory`, `GET /admin/audit-log` |
+| Configuration | `config/admin-config.controller.ts` | `AdminConfigService` (over the pre-existing `SystemConfig` table) | `GET /admin/config`, `GET /admin/config/:key`, `PUT /admin/config/:key` |
+
+One line per module: **Dashboard** shows live aggregate tiles plus the
+caller's own identity/role. **Users & Children** lists/searches accounts
+with masked PII by default, and is the one place suspend/reactivate
+actually lives. **Events** browses any account's events (provenance
+quartet, confidence, change history) with no ownership scoping, unlike the
+parent-facing `EventsService`. **Documents/Uploads** browses uploads and the
+stuck/failed review queue, and gates the original file behind a signed URL.
+**AI Quality** reads pipeline-funnel, confidence-distribution, and
+parent-correction-rate metrics off the per-stage `DocumentProcessingJob`
+rows the pipeline now writes (see below). **Notifications** reads
+delivery/failure metrics and preference aggregates, never a raw per-account
+`payloadSnapshot`. **Analytics** is the fuller sibling of Dashboard — same
+aggregate metrics plus events-by-grade and usage-per-user, and the
+snapshot-backed trend history. **Trust & Safety** is explicitly
+**compositional, not a new mechanism**: `AdminTrustSafetyService` has no
+persistence or query logic of its own — `getSuspiciousUploads` delegates to
+`AdminDocumentsService`, `getRateLimitEvents` delegates to
+`AdminAuditLogReaderService` filtered to `action="RATE_LIMIT_EXCEEDED"`, and
+`getSuspendedAccounts`/`suspendAccount`/`reactivateAccount` delegate to
+`AdminUsersService` — re-exposed under `/admin/trust-safety` purely for
+discoverability ("the natural place an admin looks for 'block this user'"),
+not a second implementation. **Admin & Audit** lists allow-listed admins
+and is the filterable, paginated viewer over every audited action any other
+module produces. **Configuration** is a lightweight CRUD surface over the
+previously-unused `SystemConfig` table; wiring real business-rule
+thresholds (e.g. `confidence-scoring.ts`'s cut points) to actually read
+from it is explicitly deferred, not part of this pass.
+
+**API/data flow.** The admin console (the separate EduBell-Admin SPA) talks
+to this backend exactly the way the mobile app talks to the parent-facing
+API: JSON-only REST under `/admin/**` and `/analytics/**`, through NestJS
+controllers → services → Prisma — there is no direct database access from
+the frontend, and no admin entity is ever returned as a raw Prisma row
+(the same "hand-authored response DTO" convention as every other module).
+PII fields are masked by default on every list/detail response; reaching
+raw PII or a document's original bytes requires calling a distinct,
+separately-audited endpoint rather than a query parameter or flag on the
+default read.
+
+**RBAC model — stated plainly: this is not real role-based access
+control.** `AdminGuard` (`admin/guards/admin.guard.ts`) is a flat email
+allowlist — the caller's session email must appear in the comma-separated
+`ADMIN_ALLOWED_EMAILS` env var, or the request gets the same 403 an
+unauthenticated one would (never a distinguishing error, so a probing
+request can't confirm an account exists). `AdminRoleDirectoryService`'s
+`ADMIN_ROLE_LABELS` mapping (`"email1:Support,email2:Founder"`, same flat
+format) is a purely cosmetic/audit-labeling layer on top of that — it shows
+a role badge in the console UI and stamps `metadata.role` onto audit rows,
+falling back to `"Admin"` for any allow-listed email with no explicit
+label. **It enforces nothing**: every allow-listed admin can call every
+admin endpoint regardless of role label, there is no per-module or
+per-action permission check anywhere in this tree, and Trust & Safety's
+suspend action is reachable by the exact same allowlist as Configuration's
+system-config writes. This was a deliberate scope decision made explicitly
+with the user before this expansion was built, not an oversight — and it's
+the natural place a future real-RBAC pass would go if the admin team ever
+grows past "everyone on the allowlist is equally trusted."
+
+**Analytics approach.** `AnalyticsService.computeCurrentMetrics()` (§10)
+remains the single live-aggregation source of truth, and the daily
+`AnalyticsDailySnapshot` cron remains the read-model that turns it into
+trend history — one aggregation implementation backing both "right now"
+and "over time" so the two can never drift apart. This expansion folds
+three new slices into that same read-model rather than forking a parallel
+computation: an `aiQuality` block (per-stage funnel counts off
+`DocumentProcessingJob`, plus an overall `parentCorrectionRate`), a
+per-channel notification breakdown (`sent`/`failed`/`scheduled`/`skipped`
+per `NotificationChannel`, via `groupBy`), and two genuinely new endpoints
+that stay live-only rather than snapshotted — `computeEventsByGradeMetrics()`
+(a raw `$queryRaw` grouped count joining `Child.grade`, chosen over pulling
+every row into Node given the spec's "millions of users" scale target) and
+`computeUsagePerUserMetrics()` (average, not median, documents/events per
+account — deliberately an aggregate-only metric, never a per-account list,
+so usage patterns can't be tied back to an individual account outside
+Users & Children's own explicit flows). This is deliberately designed so
+raw operational Prisma queries never become the long-term analytics path —
+every number an admin screen shows either comes from this one aggregation
+method or a bounded, explicitly-justified raw query — leaving a future move
+to a real warehouse/BI tool a plausible next step rather than a rewrite,
+without actually building that warehouse now (§34, §36).
+
+**Security/PII approach.** `admin/common/pii-mask.util.ts`'s `maskPhone`/
+`maskEmail` are pure, dependency-free functions that every masked admin DTO
+field routes through, so there is exactly one place a masking bug could
+exist; both are defensive about malformed/short input (mask-and-move-on,
+never throw, so one bad row can't 500 an entire list screen). Reaching
+unmasked PII or a document's original bytes is always a distinct, explicit
+action, never a side effect of the default list/detail read, and always
+separately audited before the sensitive data is returned (so a client
+disconnecting mid-response still leaves a record that the reveal happened).
+The generic, write-only `AuditLogService` (§28) is the single write path
+for every sensitive or state-changing admin action across every module
+above — the action-name strings actually written today are
+`ADMIN_VIEWED_PII` (Users & Children's reveal endpoint),
+`ADMIN_SUSPENDED_ACCOUNT`/`ADMIN_REACTIVATED_ACCOUNT` (before/after status
+in `metadata`), `ADMIN_VIEWED_DOCUMENT_ORIGINAL` (Documents' signed-URL
+endpoint), `ADMIN_UPDATED_SYSTEM_CONFIG` (before/after `value`), and
+`RATE_LIMIT_EXCEEDED`. That last one is written by a new
+`AuditedThrottlerGuard` (`common/guards/audited-throttler.guard.ts`), a
+drop-in subclass of `@nestjs/throttler`'s `ThrottlerGuard` that overrides
+only `throwThrottlingException()` to record the audit row before
+delegating to the base class — swapped in for the global
+`{provide: APP_GUARD, useClass: ThrottlerGuard}` in `app.module.ts`, so it
+is the one piece of this expansion that touches every route in the API, not
+just admin ones, though it changes no throttling *behavior*, only adds
+visibility into when a limit actually trips. Routine, aggregate-only, or
+cross-account browsing reads (Events, AI Quality, Notifications, Analytics,
+and the list/detail routes of Users & Children and Documents) are
+deliberately **not** audited, matching this repo's existing "audit
+state-changes and sensitive reads, not routine GETs" convention (§28).
 
 ## 16. Database Architecture
 
@@ -1223,3 +1397,36 @@ registry required, at the cost of needing manual re-sync if those two
 packages' API-relevant shape changes here. No API-side changes were needed
 (`CORS_ALLOWED_ORIGINS` was already env-driven, not hardcoded to a
 same-repo admin origin).
+
+**2026-08-27 — Admin console expanded from Part 29's dashboard MVP to a
+full 10-module console** (ad hoc build, outside the numbered roadmap,
+spanning both this repo and `EduBell-Admin`): Part 29 shipped exactly one
+admin screen (a live dashboard). It's now Dashboard, Users & Children,
+Events, Documents/Uploads, AI Quality, Notifications, Analytics, Trust &
+Safety, Admin & Audit, and Configuration — nine new backend modules under
+`apps/api/src/admin/` plus the pre-existing root, each with its own
+explicitly-guarded controller, and nine corresponding new screens in the
+separate `EduBell-Admin` repo. Full architecture, module-by-module
+responsibilities, routes, RBAC model, analytics approach, and PII/audit
+approach: [§15a](#15a-admin-console-architecture). Highlights not repeated
+there: the AI Quality module required an actual pipeline behavior change,
+not just a new read endpoint — `DocumentProcessingJob` was designed from
+Part 2 to hold one row per pipeline stage attempt but only ever accumulated
+one (`stage="BUSINESS_RULES"`, written once at the end); the scan-completion
+listener and business-rules service now also write `SCAN`, `OCR`,
+`AI_EXTRACT`, and (on a child-match miss) `CHILD_MATCH` rows, so a
+successful document accumulates 4 job rows instead of 1 — `critical-flows.e2e-spec.ts`
+and the business-rules unit tests were updated to assert the new row counts
+rather than let this regress silently. Schema additions: `Account.statusReason`/
+`statusUpdatedAt`/`statusUpdatedBy` (a denormalized, display-only cache of
+the *current* suspension state — full history stays in `AuditLog`),
+`SystemConfig.description`, and a round of indexing (`Account`, `Child`,
+`Document`, `Event`, `NotificationJob`, `DocumentProcessingJob`, `AuditLog`)
+plus a `pg_trgm` GIN trigram index on `accounts.display_name` for the Users
+screen's fuzzy admin search at scale — no new tables were needed anywhere;
+every module builds on tables that already existed (`SystemConfig` and
+`AnalyticsDailySnapshot` had sat unused since Part 2 specifically for this).
+Zero new frontend dependencies were added to `EduBell-Admin` (still no
+router/state-library/UI-library/charting-library), and `packages/shared-types`'s
+new DTO-mirroring interfaces were manually re-synced into that repo's local
+copy per its own documented drift-caveat process (§15).

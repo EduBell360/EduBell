@@ -47,11 +47,21 @@ class FakeModel<T extends { id: string }> {
   async findMany({
     where,
     orderBy,
+    skip,
+    take,
   }: {
     where?: Partial<Record<keyof T, unknown>> & Record<string, unknown>;
     orderBy?: Partial<Record<keyof T, "asc" | "desc">>;
+    // Admin console pagination (Phase 1): the first real callers of
+    // skip/take against FakePrismaService — every list endpoint under
+    // apps/api/src/admin/{users,audit}/ pages through here.
+    skip?: number;
+    take?: number;
   } = {}): Promise<T[]> {
-    return this.sorted(this.rows.filter((row) => matchesWhere(row, where)), orderBy).map((row) => ({ ...row }));
+    const matches = this.sorted(this.rows.filter((row) => matchesWhere(row, where)), orderBy);
+    const start = skip ?? 0;
+    const end = take === undefined ? undefined : start + take;
+    return matches.slice(start, end).map((row) => ({ ...row }));
   }
 
   /// Returns a shallow copy, never the live stored reference — mirroring
@@ -74,6 +84,49 @@ class FakeModel<T extends { id: string }> {
     if (!row) throw new Error("FakeModel.update: no matching row");
     this.applyData(row, data);
     return { ...row };
+  }
+
+  /// Minimal stand-in for Prisma's `groupBy` — covers the shape the AI
+  /// Quality and Analytics modules need: group matching rows by one or more
+  /// `by` fields and return a per-group row count. Supports both
+  /// `_count: true` (Prisma's shorthand, returns `_count: number`) and
+  /// `_count: { someField: true }` (returns `_count: { someField: number }`)
+  /// since real call sites use either shape depending on what they need —
+  /// this fake accepts both rather than guessing which one is "the" shape.
+  async groupBy<K extends keyof T>({
+    by,
+    where,
+    _count,
+  }: {
+    by: K[];
+    where?: Partial<Record<keyof T, unknown>> & Record<string, unknown>;
+    _count?: true | Partial<Record<keyof T, true>>;
+  }): Promise<(Pick<T, K> & { _count: number | Partial<Record<keyof T, number>> })[]> {
+    const matches = this.rows.filter((row) => matchesWhere(row, where));
+
+    const groups = new Map<string, { keyValues: Pick<T, K>; rows: T[] }>();
+    for (const row of matches) {
+      const keyValues = Object.fromEntries(by.map((field) => [field, row[field]])) as Pick<T, K>;
+      const groupKey = JSON.stringify(by.map((field) => row[field]));
+      const existing = groups.get(groupKey);
+      if (existing) {
+        existing.rows.push(row);
+      } else {
+        groups.set(groupKey, { keyValues, rows: [row] });
+      }
+    }
+
+    return Array.from(groups.values()).map(({ keyValues, rows }) => {
+      let count: number | Partial<Record<keyof T, number>>;
+      if (_count && _count !== true) {
+        count = Object.fromEntries(
+          Object.keys(_count).map((field) => [field, rows.length]),
+        ) as Partial<Record<keyof T, number>>;
+      } else {
+        count = rows.length;
+      }
+      return { ...keyValues, _count: count };
+    });
   }
 
   private applyData(row: T, data: Record<string, unknown>) {
@@ -165,6 +218,11 @@ export interface FakeAccount {
   status: string;
   pushToken?: string | null;
   pushPlatform?: string | null;
+  // Admin console (Phase 1, Module 2): denormalized current-suspension cache
+  // — see schema.prisma's Account model doc comment.
+  statusReason?: string | null;
+  statusUpdatedAt?: Date | null;
+  statusUpdatedBy?: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -329,6 +387,15 @@ export interface FakeAuditLog {
   createdAt: Date;
 }
 
+export interface FakeSystemConfig {
+  id: string; // not a real column (key is the actual @id) — same convention as FakeAnalyticsDailySnapshot
+  key: string;
+  value: unknown;
+  description: string | null;
+  updatedBy: string | null;
+  updatedAt: Date;
+}
+
 export class FakePrismaService {
   otpChallenge = new FakeModel<FakeOtpChallenge>();
   account = new FakeModel<FakeAccount>();
@@ -344,4 +411,5 @@ export class FakePrismaService {
   eventChangeHistory = new FakeModel<FakeEventChangeHistory>();
   document = new FakeModel<FakeDocument>();
   documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();
+  systemConfig = new FakeModel<FakeSystemConfig>();
 }
