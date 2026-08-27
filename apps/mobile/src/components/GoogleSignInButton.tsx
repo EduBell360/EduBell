@@ -42,7 +42,6 @@ export interface GoogleSignInButtonProps {
 export function GoogleSignInButton({ onError }: GoogleSignInButtonProps) {
   const { signInWithTokens } = useAuth();
   const redirectUri = AuthSession.makeRedirectUri({ scheme: "edubell" });
-  console.log("[GoogleSignInButton] redirectUri:", redirectUri);
   const discovery = { authorizationEndpoint: `https://${AUTH0_DOMAIN}/authorize` };
 
   const [request, response, promptAsync] = AuthSession.useAuthRequest(
