@@ -14,12 +14,17 @@ import { toIsoDate } from "../../../src/utils/month";
 /// presentational: onSubmit(values), caller owns the API call). Unlike
 /// children/add.tsx, a successful add doesn't navigate away — it shows an
 /// "Add another child / Done" choice (per explicit instruction), since
-/// "at least one child" allows for more than one during setup too.
+/// "at least one child" allows for more than one during setup too. That
+/// choice is capped at 2 children total: after the 2nd child is saved,
+/// setup goes straight to the list page without offering the choice again
+/// — a parent who wants a 3rd+ child adds them later from the normal
+/// Children screen, not during mandatory setup.
 export default function SetupChildScreen() {
   const setupStatus = useSetupStatus();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [lastAddedName, setLastAddedName] = useState<string | null>(null);
+  const [addedCount, setAddedCount] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -50,8 +55,15 @@ export default function SetupChildScreen() {
     } catch {
       // ignored — see setup/profile.tsx's identical comment
     }
-    setLastAddedName(values.firstName);
+    const newCount = addedCount + 1;
+    setAddedCount(newCount);
     setSubmitting(false);
+    if (newCount >= 2) {
+      // Cap reached — skip the "Add another/Done" choice entirely.
+      router.replace("/(app)/(tabs)/list");
+      return;
+    }
+    setLastAddedName(values.firstName);
   }
 
   function handleDone() {
