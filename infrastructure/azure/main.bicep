@@ -100,6 +100,65 @@ resource serviceBusAuthRule 'Microsoft.ServiceBus/namespaces/AuthorizationRules@
   }
 }
 
+// Phase 1c: every app-runtime secret lives here, read back by both
+// Container Apps via their own system-assigned managed identity + a
+// Key Vault Secrets User role assignment (below) — never a plain literal
+// `value:` in a Container App secret. RBAC-mode authorization (not the
+// legacy access-policy model), since it composes with standard role
+// assignments like every other Azure resource rather than a
+// vault-specific permissions list.
+//
+// What still does NOT live here: AZURE_CREDENTIALS/ACR_* — those
+// authenticate the deploy pipeline to Azure in the first place, before
+// this vault is even reachable, so they stay in GitHub Secrets.
+//
+// Purge protection is deliberately off while this deployment is still
+// being iterated on/torn down repeatedly — turn it on once this is a real,
+// stable environment (soft-delete alone already prevents accidental
+// permanent loss for 7 days).
+resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: 'edubell-kv${resourceSuffix}'
+  location: location
+  properties: {
+    sku: { family: 'A', name: 'standard' }
+    tenantId: subscription().tenantId
+    enableRbacAuthorization: true
+    enableSoftDelete: true
+    softDeleteRetentionInDays: 7
+  }
+}
+
+resource kvSecretDatabaseUrl 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'database-url'
+  properties: { value: databaseUrl }
+}
+
+resource kvSecretJwt 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'jwt-dev-secret'
+  properties: { value: jwtSigningSecret }
+}
+
+resource kvSecretServiceBus 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'service-bus-connection'
+  properties: { value: serviceBusAuthRule.listKeys().primaryConnectionString }
+}
+
+resource kvSecretAcrPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'acr-password'
+  properties: {
+    value: listCredentials(resourceId('Microsoft.ContainerRegistry/registries', split(acrLoginServer, '.')[0]), '2023-07-01').passwords[0].value
+  }
+}
+
+// Built-in "Key Vault Secrets User" role — read-only secret access, no
+// write/manage/list-other-vaults capability. Least-privilege on purpose:
+// the apps only ever need to read the four secrets above.
+var keyVaultSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
+
 resource containerAppsEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'edubell-env${resourceSuffix}'
   location: location
@@ -117,6 +176,9 @@ resource containerAppsEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-api${resourceSuffix}'
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     managedEnvironmentId: containerAppsEnv.id
     configuration: {
@@ -125,11 +187,23 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 3000
         transport: 'auto'
       }
+      // Key Vault references, not literal values (Phase 1c) — each reads
+      // through this app's own system-assigned identity, granted access
+      // by the role assignment below. NOTE (known first-deploy race,
+      // inherent to Container Apps + a brand-new system-assigned identity
+      // — not fixable within a single linear deployment): the role
+      // assignment needs this app's identity to exist first, so it can
+      // only be created *after* this resource, which means the very
+      // first revision may attempt to start before RBAC has propagated
+      // and fail to pull these secrets. If that happens on first deploy,
+      // `az containerapp revision restart` once the role assignment has
+      // landed (usually well under a minute) resolves it — every
+      // redeploy after that is unaffected.
       secrets: [
-        { name: 'database-url', value: databaseUrl }
-        { name: 'jwt-dev-secret', value: jwtSigningSecret }
-        { name: 'service-bus-connection', value: serviceBusAuthRule.listKeys().primaryConnectionString }
-        { name: 'acr-password', value: listCredentials(resourceId('Microsoft.ContainerRegistry/registries', split(acrLoginServer, '.')[0]), '2023-07-01').passwords[0].value }
+        { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: 'system' }
+        { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: 'system' }
+        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: 'system' }
+        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: 'system' }
       ]
       registries: [
         {
@@ -176,13 +250,18 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
 resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-worker${resourceSuffix}'
   location: location
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     managedEnvironmentId: containerAppsEnv.id
     configuration: {
       ingress: null // internal queue consumer — spec §24: independently deployable/scalable, never publicly reachable
+      // Key Vault references — see apiApp's identical secrets block above
+      // for the known first-deploy RBAC-propagation race and its fix.
       secrets: [
-        { name: 'service-bus-connection', value: serviceBusAuthRule.listKeys().primaryConnectionString }
-        { name: 'acr-password', value: listCredentials(resourceId('Microsoft.ContainerRegistry/registries', split(acrLoginServer, '.')[0]), '2023-07-01').passwords[0].value }
+        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: 'system' }
+        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: 'system' }
       ]
       registries: [
         {
@@ -228,5 +307,32 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
   }
 }
 
+// Grants each Container App's own system-assigned identity read access to
+// this vault's secrets — nothing more (least privilege). Must come after
+// both apps exist (needs their identity.principalId, only assigned once
+// the resource is created), which is also exactly why the first-deploy
+// race documented on both apps' `secrets:` blocks above is unavoidable
+// within one linear deployment.
+resource apiKvAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, apiApp.id, keyVaultSecretsUserRoleId)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultSecretsUserRoleId)
+    principalId: apiApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource workerKvAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, workerApp.id, keyVaultSecretsUserRoleId)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', keyVaultSecretsUserRoleId)
+    principalId: workerApp.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 output apiUrl string = 'https://${apiApp.properties.configuration.ingress.fqdn}'
 output serviceBusNamespace string = serviceBus.name
+output keyVaultName string = keyVault.name
