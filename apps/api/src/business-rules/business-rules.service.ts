@@ -59,6 +59,14 @@ export class BusinessRulesService {
       return;
     }
 
+    // Per-stage OCR/AI_EXTRACT rows (spec §54, admin AI-quality pipeline
+    // funnel) — written before any of the three outcome branches below,
+    // since both stages already ran (successfully or not) by the time this
+    // single combined worker message arrives; the worker payload doesn't
+    // distinguish which of the two actually failed, so both share
+    // payload.status's pass/fail verdict.
+    await this.recordOcrAndAiExtractJobs(payload);
+
     if (payload.status === "FAILED") {
       await this.prisma.document.update({
         where: { id: document.id },
@@ -131,6 +139,20 @@ export class BusinessRulesService {
     const match = matchChild(candidate.childClues, children);
     if (!match.childId) {
       this.logger.warn(`Could not determine a child for candidate "${candidate.title}" on document ${documentId}: ${match.reason}.`);
+      // CHILD_MATCH skip tracking (spec, admin AI-quality funnel) — records
+      // only the count + reason, never the discarded candidate's own
+      // content (title/date/etc.), per the plan's explicit scope carve-out.
+      await this.prisma.documentProcessingJob.create({
+        data: {
+          documentId,
+          stage: "CHILD_MATCH",
+          attemptCount: 1,
+          status: "SKIPPED",
+          errorMessage: match.reason,
+          startedAt: new Date(),
+          completedAt: new Date(),
+        },
+      });
       return "skipped";
     }
 
@@ -204,6 +226,47 @@ export class BusinessRulesService {
 
     await this.eventHistory.record(event.id, CreatedByType.SYSTEM, ChangeType.CREATE, []);
     return outcome === ConfidenceOutcome.AUTO_ACCEPT ? "created-auto" : "created-review";
+  }
+
+  /// Writes the OCR and AI_EXTRACT DocumentProcessingJob rows (spec, admin
+  /// AI-quality funnel) — one call site covering both, since the worker's
+  /// combined DOCUMENT_PROCESS_COMPLETED message doesn't distinguish which
+  /// of the two stages actually failed, only an overall payload.status.
+  /// aiSchemaVersion reuses AI_PROMPT_SCHEMA_VERSION (the same config value
+  /// recordJobCompleted's BUSINESS_RULES row already uses below) rather
+  /// than inventing a separate version string.
+  private async recordOcrAndAiExtractJobs(payload: DocumentProcessCompletedPayload): Promise<void> {
+    const status = payload.status === "FAILED" ? "FAILED" : "COMPLETED";
+    const errorMessage = status === "FAILED" ? (payload.reason ?? null) : null;
+    const now = new Date();
+
+    await this.prisma.documentProcessingJob.create({
+      data: {
+        documentId: payload.documentId,
+        stage: "OCR",
+        attemptCount: 1,
+        status,
+        errorMessage,
+        ocrConfidence: payload.ocrConfidence ?? null,
+        startedAt: now,
+        completedAt: now,
+      },
+    });
+
+    await this.prisma.documentProcessingJob.create({
+      data: {
+        documentId: payload.documentId,
+        stage: "AI_EXTRACT",
+        attemptCount: 1,
+        status,
+        errorMessage,
+        aiModel: payload.aiModel ?? null,
+        aiPromptVersion: payload.aiPromptVersion ?? null,
+        aiSchemaVersion: this.config.get("AI_PROMPT_SCHEMA_VERSION"),
+        startedAt: now,
+        completedAt: now,
+      },
+    });
   }
 
   private async recordJobCompleted(payload: DocumentProcessCompletedPayload): Promise<void> {

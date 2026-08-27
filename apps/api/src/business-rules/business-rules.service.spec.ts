@@ -98,6 +98,21 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
 
     const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updatedDoc!.status).toBe("COMPLETED");
+
+    // Per-stage DocumentProcessingJob rows (Phase 3, Part A): a fully
+    // successful document now accumulates OCR, AI_EXTRACT, and BUSINESS_RULES
+    // rows from this service (SCAN is written separately, by
+    // DocumentScanCompletionListener, not exercised here).
+    const jobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id);
+    expect(jobs.map((j) => j.stage)).toEqual(["OCR", "AI_EXTRACT", "BUSINESS_RULES"]);
+    expect(jobs.every((j) => j.status === "COMPLETED")).toBe(true);
+    expect(jobs.every((j) => j.errorMessage === null)).toBe(true);
+    const ocrJob = jobs.find((j) => j.stage === "OCR")!;
+    expect(Number(ocrJob.ocrConfidence)).toBeCloseTo(0.9);
+    const aiJob = jobs.find((j) => j.stage === "AI_EXTRACT")!;
+    expect(aiJob.aiModel).toBe("test-model");
+    expect(aiJob.aiPromptVersion).toBe("v1");
+    expect(aiJob.aiSchemaVersion).toBe("v1");
   });
 
   it("leaves endDateTime null rather than defaulting it to midnight when only a startTime is given", async () => {
@@ -150,6 +165,17 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updatedDoc!.status).toBe("FAILED");
     expect(updatedDoc!.rejectionReason).toBe("OCR crashed");
+
+    // OCR/AI_EXTRACT both share payload.status's pass/fail verdict (the
+    // worker doesn't say which stage actually failed); BUSINESS_RULES is
+    // still written last, unchanged, per the plan.
+    const jobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id);
+    expect(jobs.map((j) => j.stage)).toEqual(["OCR", "AI_EXTRACT", "BUSINESS_RULES"]);
+    expect(jobs.find((j) => j.stage === "OCR")!.status).toBe("FAILED");
+    expect(jobs.find((j) => j.stage === "OCR")!.errorMessage).toBe("OCR crashed");
+    expect(jobs.find((j) => j.stage === "AI_EXTRACT")!.status).toBe("FAILED");
+    expect(jobs.find((j) => j.stage === "AI_EXTRACT")!.errorMessage).toBe("OCR crashed");
+    expect(jobs.find((j) => j.stage === "BUSINESS_RULES")!.status).toBe("COMPLETED");
   });
 
   it("does not create an event for a candidate that scores below the FAILED threshold", async () => {
@@ -190,6 +216,13 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     expect(prisma.event._all()).toHaveLength(0);
     const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updatedDoc!.status).toBe("REVIEW_REQUIRED");
+
+    // CHILD_MATCH skip tracking (Phase 3, Part A): a discarded candidate
+    // records only the count + reason, never the candidate's own content.
+    const childMatchJobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id && j.stage === "CHILD_MATCH");
+    expect(childMatchJobs).toHaveLength(1);
+    expect(childMatchJobs[0].status).toBe("SKIPPED");
+    expect(childMatchJobs[0].errorMessage).toBe("multiple children on the account and no clue identifies which one");
   });
 
   it("resolves an explicit child name mention among multiple children", async () => {
@@ -218,7 +251,10 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     await service.handleProcessCompleted(payload(document.id));
 
     expect(prisma.event._all()).toHaveLength(1);
-    expect(prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id)).toHaveLength(1);
+    // OCR + AI_EXTRACT + BUSINESS_RULES from the first (successful) delivery
+    // only — the second delivery short-circuits on the BUSINESS_RULES
+    // idempotency check before writing anything.
+    expect(prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id)).toHaveLength(3);
   });
 
   it("ignores a completion for a document that has already moved past the process stage", async () => {
