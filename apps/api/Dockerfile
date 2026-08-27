@@ -35,14 +35,22 @@ ENV NODE_ENV=production
 COPY --from=build /prod/api ./
 # Regenerates the Prisma client against the pruned node_modules tree
 # `pnpm deploy` just produced (its own fresh install has the schema and
-# @prisma/client but not yet the schema-derived generated code).
-# Run from inside @edubell/database's own directory, not the app root —
-# prisma resolves @prisma/client relative to the current working
-# directory, and pnpm's virtual-store layout only resolves that correctly
-# from here (running with `--schema=<nested path>` from /app instead
-# reproducibly fails to resolve @prisma/client at all in this pruned
-# `pnpm deploy` tree, even though the package is genuinely present).
-RUN cd node_modules/@edubell/database && ../../.bin/prisma generate
+# @prisma/client but not yet the schema-derived generated code). Must run
+# from inside @edubell/database's own directory — prisma's output-location
+# resolution for `generate` walks up from the current working directory to
+# find the nearest @prisma/client to write generated code into, and running
+# it from /app with `--schema=<nested path>` instead reproducibly fails to
+# resolve @prisma/client at all in this pruned `pnpm deploy` tree.
+#
+# `node_modules/@edubell/database` is a symlink into pnpm's `.pnpm` virtual
+# store (`pnpm deploy`'s own doing) — `cd`ing into it moves the shell's
+# *physical* cwd to wherever that symlink's target actually lives, which is
+# several directory levels deeper than the two `../../` a naive relative
+# path assumes. Use `@edubell/database`'s own local `.bin/prisma` instead
+# (guaranteed to exist one level down from wherever `cd` physically lands,
+# since it declares `prisma` as its own direct dependency) rather than
+# counting `../` levels through a symlink whose physical depth isn't fixed.
+RUN cd node_modules/@edubell/database && node_modules/.bin/prisma generate
 
 EXPOSE 3000
 # Runs pending migrations before starting (Azure Container Apps' single
