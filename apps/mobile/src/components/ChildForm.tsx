@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import { DateOfBirthField } from "./DateOfBirthField";
+import { GradeField } from "./GradeField";
 
 export interface ChildFormValues {
   firstName: string;
@@ -26,10 +27,12 @@ interface ChildFormProps {
 }
 
 /// Shared by Add Child and Edit Child — all four fields are mandatory (per
-/// explicit feedback; first name used to be the only required one).
-/// Keyboard next/done chains across the text fields, ending by opening the
-/// date picker directly — DateOfBirthField has no TextInput of its own for
-/// the keyboard to land on, so its visibility is controlled from here.
+/// explicit feedback; first name used to be the only required one). Grade
+/// is a bottom-sheet single-select (GradeField, Nursery/LKG/UKG/Grade 1-12)
+/// rather than free text, and date of birth is directly typeable
+/// (DateOfBirthField) with a calendar icon as an alternative — neither has
+/// a TextInput the keyboard's "next" chain can reach the normal way, so
+/// last name's submit just dismisses the keyboard.
 export function ChildForm({ initialValues, submitLabel, submitting, error, onSubmit }: ChildFormProps) {
   const [firstName, setFirstName] = useState(initialValues?.firstName ?? "");
   const [lastName, setLastName] = useState(initialValues?.lastName ?? "");
@@ -39,7 +42,6 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
   const [validationError, setValidationError] = useState<string | undefined>();
 
   const lastNameRef = useRef<TextInput>(null);
-  const gradeRef = useRef<TextInput>(null);
 
   const isComplete = Boolean(firstName.trim() && lastName.trim() && grade.trim() && dateOfBirth);
 
@@ -86,19 +88,10 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
         value={lastName}
         onChangeText={setLastName}
         placeholder="Sharma"
-        returnKeyType="next"
-        onSubmitEditing={() => gradeRef.current?.focus()}
-        blurOnSubmit={false}
-      />
-      <TextField
-        ref={gradeRef}
-        label="Grade"
-        value={grade}
-        onChangeText={setGrade}
-        placeholder="Grade 5"
         returnKeyType="done"
-        onSubmitEditing={openDatePicker}
+        onSubmitEditing={() => Keyboard.dismiss()}
       />
+      <GradeField label="Grade" value={grade} onChange={setGrade} />
       <DateOfBirthField
         label="Date of birth"
         value={dateOfBirth}
