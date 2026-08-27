@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { Stack, router } from "expo-router";
+import { Stack, router, usePathname } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { useAuth } from "../../src/store/auth-context";
 import { DrawerProvider } from "../../src/store/drawer-context";
+import { SetupStatusProvider, useSetupStatus } from "../../src/store/setup-status";
 import { AppDrawer } from "../../src/components/AppDrawer";
 
 /// Guards the entire authenticated area — a signed-out parent hitting any
@@ -11,8 +12,29 @@ import { AppDrawer } from "../../src/components/AppDrawer";
 /// first API call. Every screen renders its own ScreenHeader (headerShown:
 /// false here) so the side menu (AppDrawer) can slide in above the whole
 /// Stack rather than per-screen.
+///
+/// SetupStatusProvider wraps the gate itself (AppLayoutGate) rather than
+/// sitting inside it, since the provider must be above the component that
+/// calls useSetupStatus().
 export default function AppLayout() {
+  return (
+    <SetupStatusProvider>
+      <AppLayoutGate />
+    </SetupStatusProvider>
+  );
+}
+
+/// Mandatory first-time setup (parent profile + at least one child) — the
+/// single place that redirects an authenticated-but-incomplete parent into
+/// /setup/* instead of wherever they were headed. This is defense-in-depth
+/// beyond the fresh-login case (app/index.tsx just replaces to
+/// (tabs)/list unconditionally on auth): it also catches a deep link or a
+/// stale route straight into (tabs) while setup is incomplete, and
+/// smart-skips step 1 if only the child is missing.
+function AppLayoutGate() {
   const { status } = useAuth();
+  const setup = useSetupStatus();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -20,7 +42,15 @@ export default function AppLayout() {
     }
   }, [status]);
 
-  if (status !== "authenticated") {
+  useEffect(() => {
+    if (status !== "authenticated" || setup.state === "checking") return;
+    const onSetupRoute = pathname.startsWith("/setup");
+    if (setup.state !== "complete" && !onSetupRoute) {
+      router.replace(setup.state === "needs-profile" ? "/(app)/setup/profile" : "/(app)/setup/child");
+    }
+  }, [status, setup.state, pathname]);
+
+  if (status !== "authenticated" || setup.state === "checking") {
     return null;
   }
 
@@ -41,6 +71,11 @@ export default function AppLayout() {
           <Stack.Screen name="notifications/preferences" />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="contact-us/index" />
+          {/* No way out of these two until setup is complete — no back
+              gesture (there's nothing to press, but iOS's edge-swipe still
+              works by default unless disabled). */}
+          <Stack.Screen name="setup/profile" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="setup/child" options={{ gestureEnabled: false }} />
         </Stack>
         <AppDrawer />
       </View>
