@@ -23,7 +23,7 @@ const SetupStatusContext = createContext<SetupStatusValue | undefined>(undefined
 /// time a session starts (status -> "authenticated"), not just a literal
 /// first-ever login, so it self-heals if a parent quits mid-setup.
 export function SetupStatusProvider({ children }: { children: React.ReactNode }) {
-  const { status } = useAuth();
+  const { status, logout } = useAuth();
   const [state, setState] = useState<SetupState>("checking");
   // Avoids a stale response from a slow refresh() landing after a newer one
   // (e.g. two rapid setup-step submits) overwriting a more current state.
@@ -31,15 +31,24 @@ export function SetupStatusProvider({ children }: { children: React.ReactNode })
 
   const refresh = useCallback(async () => {
     const id = ++requestId.current;
-    const [profile, kids] = await Promise.all([
-      apiClient.get<Account>("/parents/me"),
-      apiClient.get<Child[]>("/children"),
-    ]);
-    if (id !== requestId.current) return;
-    const profileComplete = Boolean(profile.displayName?.trim());
-    const childrenComplete = kids.length > 0;
-    setState(!profileComplete ? "needs-profile" : !childrenComplete ? "needs-child" : "complete");
-  }, []);
+    try {
+      const [profile, kids] = await Promise.all([
+        apiClient.get<Account>("/parents/me"),
+        apiClient.get<Child[]>("/children"),
+      ]);
+      if (id !== requestId.current) return;
+      const profileComplete = Boolean(profile.displayName?.trim());
+      const childrenComplete = kids.length > 0;
+      setState(!profileComplete ? "needs-profile" : !childrenComplete ? "needs-child" : "complete");
+    } catch {
+      // A stale/expired session (or any other failure) must not strand the
+      // gate in "checking" forever, which would render a permanent blank
+      // screen (see (app)/_layout.tsx) with no way to reach Settings/logout.
+      // Clearing the session bounces to login, same as any other 401.
+      if (id !== requestId.current) return;
+      await logout();
+    }
+  }, [logout]);
 
   useEffect(() => {
     if (status === "authenticated") {

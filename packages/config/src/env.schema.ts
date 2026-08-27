@@ -131,6 +131,10 @@ const baseEnvSchema = z.object({
   // resolved account's email against this comma-separated allowlist.
   // Unset/empty means "nobody" (secure-by-default), not "everybody".
   ADMIN_ALLOWED_EMAILS: z.string().optional(),
+  // Cosmetic role labels for the admin console ("email1:Support,email2:Founder")
+  // — NOT authorization (AdminGuard's flat ADMIN_ALLOWED_EMAILS allowlist is
+  // the only access-control check). See AdminRoleDirectoryService.
+  ADMIN_ROLE_LABELS: z.string().optional(),
   // Populates AnalyticsDailySnapshot once a day (spec §44-45) so the admin
   // dashboard can show trends, not just a live snapshot.
   ANALYTICS_SNAPSHOT_CRON: z.string().default("0 0 * * *"),
