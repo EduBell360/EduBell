@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { AnalyticsService } from "../analytics/analytics.service";
 import type { AggregateMetricsDto } from "../analytics/dto/aggregate-metrics.dto";
+import { AdminRoleDirectoryService } from "./admin-role-directory.service";
+import type { AdminMeDto } from "./dto/admin-me.dto";
 
 /// One-page aggregate admin dashboard (spec §45) — deliberately just a thin
 /// wrapper over AnalyticsService.computeCurrentMetrics() rather than its own
@@ -11,9 +13,18 @@ import type { AggregateMetricsDto } from "../analytics/dto/aggregate-metrics.dto
 /// field capable of carrying any of those.
 @Injectable()
 export class AdminService {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(
+    private readonly analyticsService: AnalyticsService,
+    private readonly roleDirectory: AdminRoleDirectoryService,
+  ) {}
 
   async getDashboardMetrics(): Promise<AggregateMetricsDto> {
     return this.analyticsService.computeCurrentMetrics();
+  }
+
+  /// Routine identity check (not audited — see AdminController) resolving
+  /// the caller's cosmetic role label alongside their email.
+  getMe(email: string): AdminMeDto {
+    return { email, role: this.roleDirectory.getRoleLabel(email) };
   }
 }

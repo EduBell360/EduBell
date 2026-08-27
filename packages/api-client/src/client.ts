@@ -58,6 +58,10 @@ export class ApiClient {
     return this.request<T>(path, { method: "PATCH", body: data ? JSON.stringify(data) : undefined });
   }
 
+  put<T>(path: string, data?: unknown): Promise<T> {
+    return this.request<T>(path, { method: "PUT", body: data ? JSON.stringify(data) : undefined });
+  }
+
   delete<T>(path: string): Promise<T> {
     return this.request<T>(path, { method: "DELETE" });
   }

@@ -36,6 +36,11 @@ export class DocumentScanCompletionListener implements OnModuleInit {
   }
 
   private async handle(payload: DocumentScanCompletedPayload): Promise<void> {
+    // Captured at the top of the handler, not derived from any worker-side
+    // timing we don't have — this is "when our side started acting on the
+    // message," which is the only clock this service actually owns.
+    const startedAt = new Date();
+
     const document = await this.prisma.document.findUnique({ where: { id: payload.documentId } });
     if (!document) {
       this.logger.warn(`Received scan completion for unknown document ${payload.documentId} — ignoring.`);
@@ -53,28 +58,43 @@ export class DocumentScanCompletionListener implements OnModuleInit {
       return;
     }
 
+    // Idempotency guard for the SCAN-stage DocumentProcessingJob row itself
+    // (spec §54), mirroring BusinessRulesService.handleProcessCompleted's
+    // own per-stage idempotency check: a redelivered message that somehow
+    // reaches this far (e.g. re-processed within the same still-QUARANTINED
+    // window) must not create a second SCAN row for this document.
+    const existingScanJob = await this.prisma.documentProcessingJob.findFirst({
+      where: { documentId: document.id, stage: "SCAN" },
+    });
+
     if (payload.scanResult === "INFECTED") {
+      const rejectionReason = payload.reason ?? "Malware was detected in this file.";
       await this.prisma.document.update({
         where: { id: document.id },
-        data: { status: DocumentStatus.REJECTED, rejectionReason: payload.reason ?? "Malware was detected in this file." },
+        data: { status: DocumentStatus.REJECTED, rejectionReason },
       });
+      await this.recordScanJob(existingScanJob, document.id, "FAILED", rejectionReason, startedAt);
       return;
     }
 
     if (payload.scanResult === "FAILED") {
+      const rejectionReason = payload.reason ?? "The security scan could not be completed.";
       await this.prisma.document.update({
         where: { id: document.id },
-        data: { status: DocumentStatus.FAILED, rejectionReason: payload.reason ?? "The security scan could not be completed." },
+        data: { status: DocumentStatus.FAILED, rejectionReason },
       });
+      await this.recordScanJob(existingScanJob, document.id, "FAILED", rejectionReason, startedAt);
       return;
     }
 
     if (!payload.storageKeyProcessing || !payload.mimeType) {
       this.logger.error(`Document ${payload.documentId} scan reported CLEAN but is missing storageKeyProcessing/mimeType — marking FAILED.`);
+      const rejectionReason = "The security scan completed but produced no usable output.";
       await this.prisma.document.update({
         where: { id: document.id },
-        data: { status: DocumentStatus.FAILED, rejectionReason: "The security scan completed but produced no usable output." },
+        data: { status: DocumentStatus.FAILED, rejectionReason },
       });
+      await this.recordScanJob(existingScanJob, document.id, "FAILED", rejectionReason, startedAt);
       return;
     }
 
@@ -86,6 +106,7 @@ export class DocumentScanCompletionListener implements OnModuleInit {
         ...(payload.pageCount != null ? { pageCount: payload.pageCount } : {}),
       },
     });
+    await this.recordScanJob(existingScanJob, document.id, "COMPLETED", null, startedAt);
 
     await this.queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED, {
       documentId: document.id,
@@ -99,5 +120,32 @@ export class DocumentScanCompletionListener implements OnModuleInit {
     // state, then immediately advanced to PROCESSING now that the next
     // stage has actually been dispatched.
     await this.prisma.document.update({ where: { id: document.id }, data: { status: DocumentStatus.PROCESSING } });
+  }
+
+  /// One row per document for the SCAN stage (spec §54 idempotency,
+  /// mirrored from BusinessRulesService's own per-stage writes) — `existing`
+  /// is whatever the caller already looked up via `documentProcessingJob
+  /// .findFirst({ documentId, stage: "SCAN" })` before branching, so a
+  /// redelivered message that reaches this point a second time is a no-op
+  /// here rather than a duplicate row.
+  private async recordScanJob(
+    existing: unknown,
+    documentId: string,
+    status: "COMPLETED" | "FAILED",
+    errorMessage: string | null,
+    startedAt: Date,
+  ): Promise<void> {
+    if (existing) return;
+    await this.prisma.documentProcessingJob.create({
+      data: {
+        documentId,
+        stage: "SCAN",
+        attemptCount: 1,
+        status,
+        errorMessage,
+        startedAt,
+        completedAt: new Date(),
+      },
+    });
   }
 }

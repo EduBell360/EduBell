@@ -3,23 +3,28 @@ import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, colors, spacing, typography } from "@edubell/ui";
-import { ApiError } from "@edubell/api-client";
 import { apiClient } from "../../../src/api/client";
 import { ChildForm, type ChildFormValues } from "../../../src/components/ChildForm";
 import { SetupStepHeader } from "../../../src/components/SetupStepHeader";
 import { useSetupStatus } from "../../../src/store/setup-status";
+import { describeApiError } from "../../../src/utils/api-error";
 import { toIsoDate } from "../../../src/utils/month";
 
 /// Mandatory setup, step 2 of 2 — reuses ChildForm unchanged (it's already
 /// presentational: onSubmit(values), caller owns the API call). Unlike
 /// children/add.tsx, a successful add doesn't navigate away — it shows an
 /// "Add another child / Done" choice (per explicit instruction), since
-/// "at least one child" allows for more than one during setup too.
+/// "at least one child" allows for more than one during setup too. That
+/// choice is capped at 2 children total: after the 2nd child is saved,
+/// setup goes straight to the list page without offering the choice again
+/// — a parent who wants a 3rd+ child adds them later from the normal
+/// Children screen, not during mandatory setup.
 export default function SetupChildScreen() {
   const setupStatus = useSetupStatus();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [lastAddedName, setLastAddedName] = useState<string | null>(null);
+  const [addedCount, setAddedCount] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -38,15 +43,27 @@ export default function SetupChildScreen() {
         grade: values.grade,
         dateOfBirth: toIsoDate(values.dateOfBirth),
       });
-      await setupStatus.refresh();
-      setLastAddedName(values.firstName);
     } catch (err) {
-      setError(
-        err instanceof ApiError ? "Couldn't save this child. Check the details and try again." : "Network error. Please try again.",
-      );
-    } finally {
+      setError(describeApiError(err, "Couldn't save this child. Check the details and try again."));
       setSubmitting(false);
+      return;
     }
+    // The add itself succeeded — a hiccup in this best-effort refresh
+    // shouldn't be reported as "couldn't save" (it wasn't).
+    try {
+      await setupStatus.refresh();
+    } catch {
+      // ignored — see setup/profile.tsx's identical comment
+    }
+    const newCount = addedCount + 1;
+    setAddedCount(newCount);
+    setSubmitting(false);
+    if (newCount >= 2) {
+      // Cap reached — skip the "Add another/Done" choice entirely.
+      router.replace("/(app)/(tabs)/list");
+      return;
+    }
+    setLastAddedName(values.firstName);
   }
 
   function handleDone() {
