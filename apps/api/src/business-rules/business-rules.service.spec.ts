@@ -272,6 +272,37 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     expect(prisma.event._all()).toHaveLength(0);
   });
 
+  // Regression coverage for a real production bug: DocumentsService.reprocess()
+  // resets a document back to SCANNING/PROCESSING to force a fresh run, but
+  // the OLD idempotency check ("has a BUSINESS_RULES job ever completed for
+  // this document") fired regardless of the document's current status,
+  // permanently rejecting every reprocess attempt after the first real run —
+  // the document got stuck in PROCESSING forever since the completion that
+  // should have moved it forward was silently dropped.
+  it("accepts a fresh completion for a document reprocessed back into PROCESSING, even though an earlier BUSINESS_RULES job already completed for it", async () => {
+    const { service, prisma } = buildService();
+    const document = await seedDocument(prisma);
+    await seedChild(prisma);
+
+    await service.handleProcessCompleted(payload(document.id));
+    expect(prisma.event._all()).toHaveLength(1);
+    expect((await prisma.document.findUnique({ where: { id: document.id } }))!.status).not.toBe("PROCESSING");
+
+    // Simulates DocumentsService.reprocess(): puts the document back into
+    // PROCESSING so a genuinely new completion is expected again.
+    await prisma.document.update({ where: { id: document.id }, data: { status: "PROCESSING", rejectionReason: null } });
+
+    await service.handleProcessCompleted(payload(document.id));
+
+    // The dedup-by-title guard inside processCandidate() means the *same*
+    // candidate title doesn't create a second Event row even on a genuine
+    // reprocess — this asserts the completion was actually accepted and
+    // acted on this time (not silently dropped), which the job-count below
+    // confirms directly.
+    expect(prisma.event._all()).toHaveLength(1);
+    expect(prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id && j.stage === "BUSINESS_RULES")).toHaveLength(2);
+  });
+
   it("ignores a completion for an unknown document id", async () => {
     const { service, prisma } = buildService();
 

@@ -46,22 +46,24 @@ export class BusinessRulesService {
   ) {}
 
   async handleProcessCompleted(payload: DocumentProcessCompletedPayload): Promise<void> {
-    // Idempotency key (spec §54: "use idempotency keys where appropriate")
-    // — checked first, before even fetching the document, since this is the
-    // authoritative "have we already done this work" check for this stage.
-    const alreadyDone = await this.prisma.documentProcessingJob.findFirst({
-      where: { documentId: payload.documentId, stage: "BUSINESS_RULES", status: "COMPLETED" },
-    });
-    if (alreadyDone) {
-      this.logger.warn(`Document ${payload.documentId} was already processed by business rules — ignoring duplicate delivery.`);
-      return;
-    }
-
     const document = await this.prisma.document.findUnique({ where: { id: payload.documentId } });
     if (!document) {
       this.logger.warn(`Received process completion for unknown document ${payload.documentId} — ignoring.`);
       return;
     }
+    // Idempotency key (spec §54: "use idempotency keys where appropriate") —
+    // deliberately based on the document's *current* status, not "has a
+    // BUSINESS_RULES job ever completed for this document." The latter used
+    // to be checked first and unconditionally, which correctly rejected a
+    // genuine duplicate delivery of the same completion message but also
+    // permanently blocked DocumentsService.reprocess() from ever working a
+    // second time on the same document — confirmed live (a real reprocess
+    // silently no-opped, leaving the document stuck in PROCESSING forever,
+    // since this check returned before ever looking at the document's
+    // current state). Status-based is strictly more correct: reprocess()
+    // puts the document back into SCANNING/PROCESSING before a fresh
+    // completion can legitimately arrive, so a message received while the
+    // document is in neither state really is stale/duplicate either way.
     if (document.status !== DocumentStatus.PROCESSING && document.status !== DocumentStatus.READY_FOR_PROCESSING) {
       this.logger.warn(
         `Document ${payload.documentId} is already past the process stage (status=${document.status}) — ignoring duplicate completion.`,
