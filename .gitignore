@@ -70,3 +70,4 @@ package-lock.json
 
 # Claude Code local session/permission state (machine-specific, not project config)
 .claude/
+.env.foundry-manual

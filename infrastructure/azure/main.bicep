@@ -39,6 +39,13 @@ param databaseUrl string
 @secure()
 param jwtSigningSecret string
 
+@description('Azure AI Foundry (kind: AIServices) base endpoint, e.g. https://<resource>.openai.azure.com/ — shared by staging and production, manually provisioned outside this template (see kvSecretFoundryKey\'s comment).')
+param azureFoundryEndpoint string
+
+@description('API key for the Azure AI Foundry account above.')
+@secure()
+param azureFoundryApiKey string
+
 @description('Comma-separated admin email allowlist (spec §48) — see AdminGuard.')
 param adminAllowedEmails string
 
@@ -54,7 +61,15 @@ param workerMinReplicas int = 0
 var resourceSuffix = '-${environmentName}'
 var nodeEnv = environmentName == 'production' ? 'production' : 'staging'
 
-resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+// Staging-only: this subscription's Central India quota caps Container App
+// managedEnvironments at 1 per region (hit for real on production's first
+// deploy attempt — "MaxNumberOfRegionalEnvironmentsInSubExceeded"), so
+// production reuses staging's environment (see containerAppsEnv below)
+// rather than getting its own. Log Analytics is a property of the
+// environment resource, not of each Container App, so there is nothing for
+// production to attach its own workspace to either — its logs land in this
+// same workspace.
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (environmentName == 'staging') {
   name: 'edubell-logs${resourceSuffix}'
   location: location
   properties: {
@@ -177,68 +192,23 @@ resource kvSecretAcrPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
 resource kvSecretFoundryKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   parent: keyVault
   name: 'foundry-api-key'
-  properties: { value: foundryAccount.listKeys().key1 }
+  properties: { value: azureFoundryApiKey }
 }
 
-// Azure AI Foundry (Phase 5) — Decision-mandated: this account's region is
-// pinned to eastus regardless of `location`, independent of the rest of the
-// stack. Not a style choice — gpt-4o/gpt-4o-mini GlobalStandard deployments
-// have their own regional model-catalog availability separate from where
-// the rest of this app's resources live, and once a Cognitive Services
-// account is created in a region it can never be moved without deleting and
-// recreating it under a new name (the endpoint URL is derived from the
-// name+region pair). eastus is where this account was first provisioned and
-// verified to have both models available.
-resource foundryAccount 'Microsoft.CognitiveServices/accounts@2023-05-01' = {
-  name: 'edubell-foundry${resourceSuffix}'
-  location: 'eastus'
-  kind: 'OpenAI'
-  sku: { name: 'S0' }
-  properties: {
-    customSubDomainName: 'edubell-foundry${resourceSuffix}'
-    publicNetworkAccess: 'Enabled'
-  }
-}
-
-// Two-tier model routing (Phase 5's cost-optimization design, the single
-// biggest lever on AI spend): a cheap deployment for the common case (OCR
-// confidence already cleared the threshold, text-only extraction) and a
-// stronger vision-capable deployment reserved for the vision-fallback path
-// only (low-OCR-confidence documents) — see azure_foundry_provider.py's own
-// deployment-selection logic, which picks between these by env var based on
-// whether document_bytes is populated.
-// Model choice is quota-constrained, not just cost-constrained: this
-// subscription's default free GlobalStandard TPM quota is 0 for every
-// current-generation flagship model (gpt-5, gpt-5.1 through gpt-5.6, all
-// verified via `az cognitiveservices usage list` before picking these) —
-// only gpt-5-mini (500K TPM) and the older gpt-4.1-mini (200K TPM, Legacy
-// but still deployable) have any quota granted at all. Picked accordingly:
-// gpt-4.1-mini for the cheap text tier, gpt-5-mini (newer generation, more
-// capable) as the "stronger" vision-fallback tier — a real two-tier split
-// within what's actually available today, not the ideal pairing. Request a
-// GlobalStandard quota increase for a flagship model (Azure Portal > AI
-// Foundry > Quotas) if gpt-5-mini's vision-fallback extraction quality
-// proves insufficient once there's real data to judge it by.
-resource foundryDeploymentText 'Microsoft.CognitiveServices/accounts/deployments@2023-05-01' = {
-  parent: foundryAccount
-  name: 'gpt-4.1-mini'
-  sku: { name: 'GlobalStandard', capacity: 10 }
-  properties: {
-    model: { format: 'OpenAI', name: 'gpt-4.1-mini', version: '2025-04-14' }
-  }
-}
-
-resource foundryDeploymentVision 'Microsoft.CognitiveServices/accounts/deployments@2023-05-01' = {
-  parent: foundryAccount
-  name: 'gpt-5-mini'
-  sku: { name: 'GlobalStandard', capacity: 10 }
-  properties: {
-    model: { format: 'OpenAI', name: 'gpt-5-mini', version: '2025-08-07' }
-  }
-  dependsOn: [
-    foundryDeploymentText // deployments on one account provision sequentially, not in parallel
-  ]
-}
+// Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
+// attempt was a Bicep-managed `kind: OpenAI` account (edubell-foundry-*),
+// but this subscription caps OpenAI-kind S0 accounts at 1 total (a hard
+// AccountCount quota, confirmed via `az cognitiveservices usage list` —
+// production's deploy failed outright trying to create a second one).
+// Replaced with a single `kind: AIServices` account (the modern unified
+// Azure AI Foundry resource type, capped at 100 accounts instead of 1)
+// created once manually via the Azure AI Foundry portal and shared by both
+// staging and production — same reasoning as containerAppsEnv below reusing
+// one environment. Its endpoint/key are supplied as parameters rather than
+// provisioned here; deployment names ('gpt-4.1-mini' text tier, 'gpt-5-mini'
+// vision-fallback tier — same two-tier design and quota-driven model choice
+// as the original attempt) already exist on that account and are referenced
+// by name below, not as Bicep resources.
 
 // Built-in "Key Vault Secrets User" role — read-only secret access, no
 // write/manage/list-other-vaults capability. Least-privilege on purpose:
@@ -260,8 +230,14 @@ resource appKvAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource containerAppsEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
-  name: 'edubell-env${resourceSuffix}'
+// Only staging creates a real environment — production reuses it (see
+// logAnalytics's comment above for why). Container Apps within one
+// environment stay fully independent (own secrets, own scale, own
+// ingress), so nothing about staging/production isolation is actually
+// weakened by this — it's a shared VNet/logging boundary, not shared app
+// state.
+resource containerAppsEnvNew 'Microsoft.App/managedEnvironments@2024-03-01' = if (environmentName == 'staging') {
+  name: 'edubell-env-staging'
   location: location
   properties: {
     appLogsConfiguration: {
@@ -274,6 +250,12 @@ resource containerAppsEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
+resource containerAppsEnvExisting 'Microsoft.App/managedEnvironments@2024-03-01' existing = if (environmentName == 'production') {
+  name: 'edubell-env-staging'
+}
+
+var containerAppsEnvId = environmentName == 'staging' ? containerAppsEnvNew.id : containerAppsEnvExisting.id
+
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-api${resourceSuffix}'
   location: location
@@ -284,7 +266,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
     }
   }
   properties: {
-    managedEnvironmentId: containerAppsEnv.id
+    managedEnvironmentId: containerAppsEnvId
     configuration: {
       ingress: {
         external: true
@@ -328,10 +310,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'ADMIN_ALLOWED_EMAILS', value: adminAllowedEmails }
             { name: 'CORS_ALLOWED_ORIGINS', value: corsAllowedOrigins }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
-            { name: 'AZURE_FOUNDRY_ENDPOINT', value: foundryAccount.properties.endpoint }
+            { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
-            { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: foundryDeploymentText.name }
+            { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: 'gpt-4.1-mini' }
           ]
         }
       ]
@@ -359,7 +341,7 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
     }
   }
   properties: {
-    managedEnvironmentId: containerAppsEnv.id
+    managedEnvironmentId: containerAppsEnvId
     configuration: {
       ingress: null // internal queue consumer — spec §24: independently deployable/scalable, never publicly reachable
       // Key Vault references via appIdentity — see apiApp's identical
@@ -388,11 +370,11 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
             { name: 'STORAGE_PROVIDER', value: 'r2' }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
-            { name: 'AZURE_FOUNDRY_ENDPOINT', value: foundryAccount.properties.endpoint }
+            { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
-            { name: 'AZURE_FOUNDRY_DEPLOYMENT_TEXT', value: foundryDeploymentText.name }
-            { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: foundryDeploymentVision.name }
+            { name: 'AZURE_FOUNDRY_DEPLOYMENT_TEXT', value: 'gpt-4.1-mini' }
+            { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
           ]
         }
       ]

@@ -10,5 +10,10 @@ param databaseUrl = '<supabase-postgres-connection-string>'
 param jwtSigningSecret = 'unused-in-production-auth-mode-is-auth0'
 param adminAllowedEmails = 'you@example.com'
 param corsAllowedOrigins = 'https://app.edubell.example,https://admin.edubell.example'
+// Shared Azure AI Foundry account (kind: AIServices) — same value as
+// staging.bicepparam, provisioned once outside this template. See
+// kvSecretFoundryKey's comment in main.bicep.
+param azureFoundryEndpoint = '<https://your-foundry-resource.openai.azure.com/>'
+param azureFoundryApiKey = '<azure-ai-foundry-api-key>'
 param apiMinReplicas = 1
 param workerMinReplicas = 1
