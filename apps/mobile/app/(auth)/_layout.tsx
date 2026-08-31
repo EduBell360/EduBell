@@ -23,7 +23,7 @@ export default function AuthLayout() {
         headerStyle: { backgroundColor: colors.background },
         headerTintColor: colors.text,
         headerTitleStyle: { ...typography.heading },
-        headerBackTitleVisible: false,
+        headerBackButtonDisplayMode: "minimal",
       }}
     >
       <Stack.Screen name="login" options={{ title: "Log in" }} />

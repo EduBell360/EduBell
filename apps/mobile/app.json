@@ -8,7 +8,9 @@
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
     "backgroundColor": "#F0E4BE",
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -25,9 +27,13 @@
         "backgroundColor": "#F0E4BE"
       }
     },
-    "plugins": ["expo-router", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font"
+    ],
     "extra": {
-      "apiBaseUrl": "http://localhost:3000",
+      "apiBaseUrl": "https://edubell-api-staging.wonderfulpebble-bcfe1179.centralindia.azurecontainerapps.io",
       "auth0Domain": "dev-0zww2bk3o8xp8ll1.us.auth0.com",
       "auth0NativeClientId": "773Q8EJBLC3MxmAeGPj6ITf5UsA1fzU2"
     }
