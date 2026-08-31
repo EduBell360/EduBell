@@ -140,7 +140,7 @@ export class BusinessRulesService {
       return "skipped";
     }
 
-    const match = matchChild(candidate.childClues, children);
+    const match = matchChild(candidate.childClues, candidate.title, children);
     if (!match.childId) {
       this.logger.warn(`Could not determine a child for candidate "${candidate.title}" on document ${documentId}: ${match.reason}.`);
       // CHILD_MATCH skip tracking (spec, admin AI-quality funnel) — records

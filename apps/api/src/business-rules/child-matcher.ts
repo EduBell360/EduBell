@@ -102,12 +102,21 @@ function extractClueGradeNumbers(clue: string): number[] {
 /// specific grade(s), matching is scoped to those grades only — falling
 /// back to "only child" at that point would defeat the entire point of the
 /// clue.
-export function matchChild(childClues: string | null | undefined, children: ChildLite[]): ChildMatchResult {
+///
+/// eventTitle is folded into the same search text as childClues, not
+/// treated as a separate/weaker signal — confirmed against real AI output
+/// (a live multi-grade datesheet) that the model reliably puts grade info
+/// in the event's own title ("PT2 Examination... Class VI to VIII") without
+/// reliably duplicating it into childClues, which came back empty for
+/// every one of 19 candidates in that run even though most titles named a
+/// specific class. Relying on childClues alone would have silently
+/// attached all 19 to the account's one child regardless of grade.
+export function matchChild(childClues: string | null | undefined, eventTitle: string, children: ChildLite[]): ChildMatchResult {
   if (children.length === 0) {
     return { childId: null, confidence: 0, reason: "the account has no children yet" };
   }
 
-  const clue = (childClues ?? "").toLowerCase().trim();
+  const clue = `${childClues ?? ""} ${eventTitle}`.toLowerCase().trim();
 
   if (clue) {
     // Priority 1: explicit child name mention.
