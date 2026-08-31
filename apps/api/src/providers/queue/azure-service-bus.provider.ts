@@ -5,6 +5,29 @@ import type { EnqueueOptions, QueueMessage, QueueProvider } from "./queue-provid
 
 type Handler<T = unknown> = (message: QueueMessage<T>) => Promise<void>;
 
+/// @azure/service-bus's ServiceBusReceivedMessage.body getter auto-detects
+/// and JSON-deserializes Data-section content that looks like JSON — so a
+/// message published by the Python worker (which sends a plain JSON string
+/// via ServiceBusMessage(json.dumps(payload))) already arrives here as a
+/// parsed object, not a string. Confirmed live in staging: JSON.parse()ing
+/// it unconditionally coerced the object to the literal text "[object
+/// Object]" via JS's implicit ToString, which then failed to parse ("
+/// [object Object]" is not valid JSON") — every document.scan.completed
+/// message was silently dead-lettering, leaving documents stuck in
+/// SCANNING forever with no visible error anywhere. Handles both shapes
+/// defensively: an already-parsed object (the normal case for anything
+/// Python-originated) is used as-is; a string/Buffer (kept only in case a
+/// future sender or SDK version changes this) is parsed.
+function decodeBody<T>(body: unknown): T {
+  if (typeof body === "string") {
+    return JSON.parse(body) as T;
+  }
+  if (Buffer.isBuffer(body)) {
+    return JSON.parse(body.toString("utf-8")) as T;
+  }
+  return body as T;
+}
+
 /// Real Azure Service Bus implementation (spec §6, Phase 2/3 of the Azure
 /// production plan — see infrastructure/azure/main.bicep for the 4 queues
 /// this provisions, each with maxDeliveryCount=5/lockDuration=1min).
@@ -98,11 +121,7 @@ export class AzureServiceBusProvider implements QueueProvider, OnModuleDestroy {
       processMessage: async (sbMessage) => {
         const message: QueueMessage<T> = {
           id: sbMessage.messageId as string,
-          // Mirrors enqueue()'s explicit JSON.stringify — this side must
-          // always be a Node-produced message (either this API or, for the
-          // "completed" queues, the Python worker, which JSON-encodes on
-          // its own send for the identical cross-language reason).
-          body: JSON.parse(sbMessage.body as string) as T,
+          body: decodeBody<T>(sbMessage.body),
           attemptCount: sbMessage.deliveryCount ?? 1,
           enqueuedAt: sbMessage.enqueuedTimeUtc ?? new Date(),
         };

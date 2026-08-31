@@ -133,6 +133,31 @@ describe("AzureServiceBusProvider", () => {
     expect(abandonedMessages).toHaveLength(0);
   });
 
+  it("handles an already-parsed object body without re-JSON-parsing it", async () => {
+    // The real-world shape for anything the Python worker publishes:
+    // @azure/service-bus auto-deserializes JSON-looking Data content on
+    // receive, so `body` is already an object here, not a string — a bug
+    // confirmed live in staging (every document.scan.completed message
+    // silently dead-lettered because JSON.parse() was called on it
+    // unconditionally, coercing the object to "[object Object]" first).
+    const provider = buildProvider();
+    const received: QueueMessage[] = [];
+    provider.subscribe("document.scan.completed", async (message) => {
+      received.push(message);
+    });
+
+    const sbMessage: FakeServiceBusMessage = {
+      messageId: "msg-1b",
+      body: { documentId: "doc-1", scanResult: "CLEAN" },
+      deliveryCount: 1,
+    };
+    await processMessageCallback?.(sbMessage);
+
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ id: "msg-1b", body: { documentId: "doc-1", scanResult: "CLEAN" } });
+    expect(completedMessages).toEqual([sbMessage]);
+  });
+
   it("abandons the message (letting Service Bus's own maxDeliveryCount drive retry/dead-letter) when the handler throws", async () => {
     const provider = buildProvider();
     provider.subscribe("document.scan.completed", async () => {
