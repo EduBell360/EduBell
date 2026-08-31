@@ -243,8 +243,13 @@ resource containerAppsEnvNew 'Microsoft.App/managedEnvironments@2024-03-01' = if
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
-        customerId: logAnalytics.properties.customerId
-        sharedKey: logAnalytics.listKeys().primarySharedKey
+        // Null-forgiving (!): logAnalytics carries the identical
+        // `if (environmentName == 'staging')` condition as this resource,
+        // so it's always non-null exactly when this branch evaluates —
+        // Bicep's analyzer can't prove that correlation across two
+        // independent conditional resources, hence the assertion.
+        customerId: logAnalytics!.properties.customerId
+        sharedKey: logAnalytics!.listKeys().primarySharedKey
       }
     }
   }
