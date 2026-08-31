@@ -50,4 +50,13 @@ export class DocumentsController {
     }
     return this.documentsService.upload(account.id, { buffer: file.buffer, originalname: file.originalname });
   }
+
+  @Post(":id/reprocess")
+  @ApiOkResponse({ type: DocumentResponseDto })
+  // Same rationale as upload()'s throttle — reprocessing re-enters the same
+  // async scan/OCR/AI pipeline, just without the upload step.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  reprocess(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<DocumentResponseDto> {
+    return this.documentsService.reprocess(account.id, id);
+  }
 }

@@ -128,4 +128,50 @@ describe("DocumentsService", () => {
 
     await expect(service.findOneForAccount(ACCOUNT_A, doc.id)).rejects.toThrow(NotFoundException);
   });
+
+  describe("reprocess()", () => {
+    // Re-uploading the identical bytes just returns the already-terminal
+    // document via upload()'s own dedup (confirmed as a real point of
+    // confusion testing against a real document) — reprocess() is the
+    // actual way to force a fresh run against the same storage object.
+    it("re-enqueues a scan for the same storage key without re-validating or re-uploading", async () => {
+      const { service, prisma, uploads, enqueued } = buildService();
+      const doc = await service.upload(ACCOUNT_A, { buffer: await buildPdf(1), originalname: "circular.pdf" });
+      await prisma.document.update({ where: { id: doc.id }, data: { status: "COMPLETED" } });
+      enqueued.length = 0; // clear the upload's own enqueue call
+
+      const result = await service.reprocess(ACCOUNT_A, doc.id);
+
+      expect(result.status).toBe("SCANNING");
+      expect(uploads).toHaveLength(1); // no second storage write
+      expect(enqueued).toHaveLength(1);
+      expect(enqueued[0].queueName).toBe(QUEUE_NAMES.DOCUMENT_SCAN_REQUESTED);
+      expect((enqueued[0].payload as { documentId: string }).documentId).toBe(doc.id);
+    });
+
+    it("clears a prior rejectionReason", async () => {
+      const { service, prisma } = buildService();
+      const doc = await service.upload(ACCOUNT_A, { buffer: await buildPdf(1), originalname: "circular.pdf" });
+      await prisma.document.update({ where: { id: doc.id }, data: { status: "REVIEW_REQUIRED", rejectionReason: "couldn't extract anything" } });
+
+      const result = await service.reprocess(ACCOUNT_A, doc.id);
+
+      expect(result.rejectionReason).toBeNull();
+    });
+
+    it("rejects reprocessing a document that's still in-flight", async () => {
+      const { service, prisma } = buildService();
+      const doc = await service.upload(ACCOUNT_A, { buffer: await buildPdf(1), originalname: "circular.pdf" });
+      await prisma.document.update({ where: { id: doc.id }, data: { status: "PROCESSING" } });
+
+      await expect(service.reprocess(ACCOUNT_A, doc.id)).rejects.toThrow(/still being processed/);
+    });
+
+    it("throws NotFoundException for a document belonging to another account", async () => {
+      const { service } = buildService();
+      const doc = await service.upload(ACCOUNT_B, { buffer: await buildPdf(1), originalname: "not-yours.pdf" });
+
+      await expect(service.reprocess(ACCOUNT_A, doc.id)).rejects.toThrow(NotFoundException);
+    });
+  });
 });

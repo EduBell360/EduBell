@@ -48,6 +48,11 @@ export default function ProcessingStatusScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [document, setDocument] = useState<AcademicDocument | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reprocessing, setReprocessing] = useState(false);
+  // Bumped by handleReprocess to restart the polling effect below — the
+  // document's status flips back to SCANNING (non-terminal), so the same
+  // poll loop that ran after upload needs to run again.
+  const [pollGeneration, setPollGeneration] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +77,26 @@ export default function ProcessingStatusScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, pollGeneration]);
+
+  /// Force a fresh scan/OCR/AI run against the same uploaded file — needed
+  /// because re-uploading the identical bytes just returns the existing,
+  /// already-terminal document via content-hash dedup rather than doing any
+  /// new work (confirmed as a real point of confusion testing this).
+  async function handleReprocess() {
+    if (!document) return;
+    setReprocessing(true);
+    try {
+      const result = await apiClient.post<AcademicDocument>(`/documents/${document.id}/reprocess`);
+      setDocument(result);
+      setLoading(false);
+      setPollGeneration((generation) => generation + 1);
+    } catch {
+      // Best-effort — the button just stays available to try again.
+    } finally {
+      setReprocessing(false);
+    }
+  }
 
   if (loading || !document) {
     return (
@@ -115,6 +139,9 @@ export default function ProcessingStatusScreen() {
 
         {document.status === "REVIEW_REQUIRED" ? (
           <Button label="Review Events" onPress={() => router.replace(`/(app)/documents/${document.id}/review`)} />
+        ) : null}
+        {isTerminal && document.status !== "DELETED" ? (
+          <Button label="Reprocess Document" variant="secondary" onPress={handleReprocess} loading={reprocessing} />
         ) : null}
         {isTerminal ? <Button label="Done" variant="secondary" onPress={() => router.replace("/(app)/(tabs)/list")} /> : null}
       </View>

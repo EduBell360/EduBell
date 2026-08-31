@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { DocumentStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { STORAGE_PREFIXES, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage/storage-provider.interface";
@@ -13,7 +13,20 @@ interface DocumentRow {
   status: string;
   rejectionReason: string | null;
   createdAt: Date;
+  storageKeyQuarantine: string | null;
+  mimeType: string;
 }
+
+// A document already mid-pipeline has no well-defined "reprocess" — the
+// worker is either about to publish a completion for it already, or hasn't
+// even scanned it yet, and re-enqueuing on top of that risks two scans/
+// extractions racing over the same document.
+const IN_FLIGHT_STATUSES = new Set<string>([
+  DocumentStatus.QUARANTINED,
+  DocumentStatus.SCANNING,
+  DocumentStatus.READY_FOR_PROCESSING,
+  DocumentStatus.PROCESSING,
+]);
 
 interface UploadedFile {
   buffer: Buffer;
@@ -96,6 +109,43 @@ export class DocumentsService {
     // which is fine for a dev queue with no real delay; DocumentScanCompletionListener
     // (Part 18) is what moves it past SCANNING once the worker responds.
     const scanning = await this.prisma.document.update({ where: { id: document.id }, data: { status: DocumentStatus.SCANNING } });
+    return this.toResponseDto(scanning);
+  }
+
+  /// Re-runs the scan/OCR/AI pipeline against the exact bytes already sitting
+  /// in quarantine storage — no re-upload needed. Exists because content-hash
+  /// dedup (upload(), above) means re-uploading the identical file just
+  /// returns the existing, already-terminal document rather than doing any
+  /// new work — confirmed as a real point of confusion testing this against
+  /// a real document (re-uploading the same PDF after deleting its events
+  /// silently no-opped, since dedup returned the already-COMPLETED document
+  /// untouched). This is the deliberate way to force a fresh run: same
+  /// storage object, no re-validation, straight back into SCANNING.
+  ///
+  /// Existing events aren't touched here — BusinessRulesService's own
+  /// per-title dedup guard (sourceDocumentId + childId + title) already
+  /// prevents a rerun from duplicating anything it already created,
+  /// confirmed/kept or not.
+  async reprocess(accountId: string, documentId: string): Promise<DocumentResponseDto> {
+    const document = await this.findOwned(accountId, documentId);
+    if (IN_FLIGHT_STATUSES.has(document.status)) {
+      throw new BadRequestException("This document is still being processed — wait for it to finish before reprocessing.");
+    }
+    if (!document.storageKeyQuarantine) {
+      throw new BadRequestException("This document's original file is no longer available to reprocess.");
+    }
+
+    await this.queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_REQUESTED, {
+      documentId: document.id,
+      accountId,
+      storageKeyQuarantine: document.storageKeyQuarantine,
+      mimeType: document.mimeType,
+    });
+
+    const scanning = await this.prisma.document.update({
+      where: { id: document.id },
+      data: { status: DocumentStatus.SCANNING, rejectionReason: null },
+    });
     return this.toResponseDto(scanning);
   }
 
