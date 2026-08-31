@@ -37,7 +37,7 @@ from typing import Any
 
 from ...config import WorkerConfig
 from .base import AIProvider
-from .prompts import get_prompt
+from .prompts import format_known_children, get_prompt
 from .retry import retry_with_backoff
 from .schema import EXTRACTION_TOOL_SCHEMA, validate_candidates
 
@@ -140,6 +140,9 @@ class AzureFoundryProvider(AIProvider):
                         "image_url": {"url": f"data:{image_mime};base64,{base64.b64encode(image_bytes).decode('ascii')}"},
                     },
                 )
+        known_children = format_known_children(context.get("children") or [])
+        if known_children:
+            content.append({"type": "text", "text": f"Known children on this account: {known_children}"})
         content.append({"type": "text", "text": f"OCR TEXT (may be empty if a document/image is attached above):\n\n{ocr_text}"})
 
         tool = _tool_to_function(EXTRACTION_TOOL_SCHEMA)

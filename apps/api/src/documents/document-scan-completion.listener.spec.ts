@@ -77,6 +77,71 @@ describe("DocumentScanCompletionListener", () => {
     expect(scanJobs[0].completedAt).toBeInstanceOf(Date);
   });
 
+  // Real production bug: the AI's own grade tagging (childClues) turned out
+  // to be inconsistent even after two rounds of prompt tuning — the fix was
+  // to tell the model which grades the account's children are actually in,
+  // rather than depending on it to self-report a signal after the fact. The
+  // worker has no DB access (Decision D4), so this listener — the one place
+  // a scan verdict becomes the process-requested enqueue — is where the
+  // account's children need to be looked up and attached.
+  it("includes the account's children (name + grade) in the process-requested payload", async () => {
+    const { prisma, queue } = buildListener();
+    const document = await seedDocument(prisma, { accountId: "acc-with-kids" });
+    await prisma.child.create({
+      data: {
+        accountId: "acc-with-kids",
+        firstName: "Viaan",
+        lastName: null,
+        dateOfBirth: null,
+        grade: "Grade 1",
+        schoolId: null,
+        status: "ACTIVE",
+        deletedAt: null,
+      } as never,
+    });
+    const enqueued: Array<{ queueName: string; payload: unknown }> = [];
+    const originalEnqueue = queue.enqueue.bind(queue);
+    queue.enqueue = async (queueName: string, payload: unknown) => {
+      enqueued.push({ queueName, payload });
+      return originalEnqueue(queueName, payload);
+    };
+
+    await queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_COMPLETED, {
+      documentId: document.id,
+      accountId: "acc-with-kids",
+      scanResult: "CLEAN",
+      storageKeyProcessing: "processing/acc-with-kids/doc.pdf",
+      mimeType: "application/pdf",
+    });
+    await flush();
+
+    const processRequested = enqueued.find((e) => e.queueName === QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED);
+    expect((processRequested!.payload as { children: unknown }).children).toEqual([{ firstName: "Viaan", grade: "Grade 1" }]);
+  });
+
+  it("sends an empty children array when the account has no children yet", async () => {
+    const { prisma, queue } = buildListener();
+    const document = await seedDocument(prisma);
+    const enqueued: Array<{ queueName: string; payload: unknown }> = [];
+    const originalEnqueue = queue.enqueue.bind(queue);
+    queue.enqueue = async (queueName: string, payload: unknown) => {
+      enqueued.push({ queueName, payload });
+      return originalEnqueue(queueName, payload);
+    };
+
+    await queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_COMPLETED, {
+      documentId: document.id,
+      accountId: "acc-1",
+      scanResult: "CLEAN",
+      storageKeyProcessing: "processing/acc-1/doc.pdf",
+      mimeType: "application/pdf",
+    });
+    await flush();
+
+    const processRequested = enqueued.find((e) => e.queueName === QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED);
+    expect((processRequested!.payload as { children: unknown }).children).toEqual([]);
+  });
+
   it("moves an INFECTED scan to REJECTED with a reason, and does not enqueue further processing", async () => {
     const { prisma, queue } = buildListener();
     const document = await seedDocument(prisma);

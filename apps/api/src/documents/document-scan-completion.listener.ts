@@ -108,11 +108,26 @@ export class DocumentScanCompletionListener implements OnModuleInit {
     });
     await this.recordScanJob(existingScanJob, document.id, "COMPLETED", null, startedAt);
 
+    // Real production bug found via a live multi-grade exam datesheet: the
+    // AI reliably extracts grade info into an event's title when it notices
+    // one, but doesn't reliably notice one for every candidate — a table
+    // cell with no obviously-grade-labeled title fell back to "the only
+    // child on the account" regardless of which column it actually came
+    // from, even after child-matcher.ts started rejecting clearly-mismatched
+    // titles. Telling the model up front which grades this account's
+    // children are actually in lets it scope extraction itself, rather than
+    // depending on it to consistently self-report a signal after the fact.
+    const children = await this.prisma.child.findMany({
+      where: { accountId: document.accountId, deletedAt: null },
+      select: { firstName: true, grade: true },
+    });
+
     await this.queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED, {
       documentId: document.id,
       accountId: payload.accountId,
       storageKeyProcessing: payload.storageKeyProcessing,
       mimeType: payload.mimeType,
+      children: children.map((child) => ({ firstName: child.firstName, grade: child.grade })),
     });
 
     // Mirrors DocumentsService.upload()'s QUARANTINED -> (enqueue) -> SCANNING

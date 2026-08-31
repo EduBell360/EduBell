@@ -16,7 +16,7 @@ from typing import Any
 
 from ...config import WorkerConfig
 from .base import AIProvider
-from .prompts import get_prompt
+from .prompts import format_known_children, get_prompt
 from .retry import retry_with_backoff
 from .schema import EXTRACTION_TOOL_SCHEMA, validate_candidates
 
@@ -62,6 +62,9 @@ class ClaudeProvider(AIProvider):
                     "source": {"type": "base64", "media_type": mime_type, "data": base64.b64encode(document_bytes).decode("ascii")},
                 },
             )
+        known_children = format_known_children(context.get("children") or [])
+        if known_children:
+            content.append({"type": "text", "text": f"Known children on this account: {known_children}"})
         content.append({"type": "text", "text": f"OCR TEXT (may be empty if a document/image is attached above):\n\n{ocr_text}"})
 
         import anthropic  # deferred, see _get_client — only need the exception types here

@@ -163,6 +163,34 @@ def test_falls_back_to_no_events_when_the_model_makes_no_tool_call():
     assert result == {"isAcademicallyRelevant": False, "events": [], "model": "fake-text-deployment", "promptVersion": "v1"}
 
 
+def test_prepends_a_known_children_preamble_when_context_has_children_with_a_grade():
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _fake_tool_call_response({"isAcademicallyRelevant": False, "events": []})
+
+    with patch("openai.AzureOpenAI") as mock_azure_openai:
+        mock_azure_openai.return_value = fake_client
+        provider = AzureFoundryProvider(_config())
+        provider.classify_and_extract("v1", "OCR text here", {"children": [{"firstName": "Viaan", "grade": "Grade 1"}]})
+
+    user_content = fake_client.chat.completions.create.call_args.kwargs["messages"][1]["content"]
+    preamble_blocks = [block for block in user_content if block["type"] == "text" and "Known children" in block["text"]]
+    assert len(preamble_blocks) == 1
+    assert preamble_blocks[0]["text"] == "Known children on this account: Viaan (grade: Grade 1)"
+
+
+def test_omits_the_known_children_preamble_when_context_has_no_children():
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _fake_tool_call_response({"isAcademicallyRelevant": False, "events": []})
+
+    with patch("openai.AzureOpenAI") as mock_azure_openai:
+        mock_azure_openai.return_value = fake_client
+        provider = AzureFoundryProvider(_config())
+        provider.classify_and_extract("v1", "OCR text here", {})
+
+    user_content = fake_client.chat.completions.create.call_args.kwargs["messages"][1]["content"]
+    assert all("Known children" not in block.get("text", "") for block in user_content)
+
+
 def test_retries_a_connectivity_blip_via_the_shared_retry_helper():
     fake_client = MagicMock()
 

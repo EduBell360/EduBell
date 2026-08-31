@@ -38,6 +38,7 @@ def handle(
     account_id = message.get("accountId")
     storage_key_processing = message.get("storageKeyProcessing")
     mime_type = message.get("mimeType")
+    children = message.get("children") or []
     logger.info("Received document.process.requested: %s", {"documentId": document_id})
 
     try:
@@ -52,7 +53,7 @@ def handle(
                 ocr_provider,
                 ai_provider,
                 config.ocr_confidence_threshold,
-                context={"documentId": document_id, "accountId": account_id},
+                context={"documentId": document_id, "accountId": account_id, "children": children},
             )
 
         ai_result = result["ai"]
@@ -75,7 +76,7 @@ def handle(
                 "aiPromptVersion": ai_result.get("promptVersion"),
             },
         )
-    except Exception as exc:  # noqa: BLE001 - a failure here must still produce a completion message
+    except Exception as exc:
         logger.exception("Process pipeline failed for document %s", document_id)
         queue_client.publish(
             DOCUMENT_PROCESS_COMPLETED,
