@@ -7,7 +7,8 @@ using 'main.bicep'
 // `az deployment group create --parameters infrastructure/azure/staging.bicepparam`.
 param environmentName = 'staging'
 param acrLoginServer = '<your-acr-name>.azurecr.io'
-param imageTag = 'latest'
+param apiImageTag = 'latest'
+param workerImageTag = 'latest'
 param databaseUrl = '<supabase-postgres-connection-string>'
 param jwtSigningSecret = '<a-real-random-secret-staging-only-uses-AUTH_MODE=local>'
 param adminAllowedEmails = 'you@example.com'
@@ -17,5 +18,7 @@ param corsAllowedOrigins = 'https://staging-admin.edubell.example'
 // by this template.
 param azureFoundryEndpoint = '<https://your-foundry-resource.openai.azure.com/>'
 param azureFoundryApiKey = '<azure-ai-foundry-api-key>'
+// Optional — leave unset (defaults to '') to keep EMAIL_PROVIDER=console.
+// param smtpPassword = '<godaddy-mailbox-password>'
 param apiMinReplicas = 0
 param workerMinReplicas = 0

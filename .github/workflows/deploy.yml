@@ -5,9 +5,13 @@ name: Build & Deploy
 # requires the `production` GitHub Environment's configured manual approval
 # (repo Settings → Environments — not expressible in YAML, referenced here via
 # `environment: production`) so a merge never silently reaches real users.
+#
+# workflow_dispatch (Phase 8): lets a manual re-deploy be triggered directly
+# instead of needing an empty commit to main just to re-run the pipeline.
 on:
   push:
     branches: [main]
+  workflow_dispatch: {}
 
 concurrency:
   # One deploy in flight at a time — never two revisions racing to run
@@ -19,42 +23,118 @@ env:
   REGISTRY: ${{ secrets.ACR_LOGIN_SERVER }}
 
 jobs:
-  build-and-push:
+  # Phase 8: detect which image(s) actually need rebuilding. A change under
+  # apps/api/** or any shared package apps/api depends on (packages/**,
+  # pnpm-lock.yaml/pnpm-workspace.yaml) rebuilds the API image; only
+  # apps/document-worker/** rebuilds the worker image (the Python worker
+  # doesn't depend on the TS packages) — before this, every push to main
+  # rebuilt and repushed *both* images regardless of what changed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      worker: ${{ steps.filter.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'packages/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+            worker:
+              - 'apps/document-worker/**'
+
+  build-push-api:
+    needs: changes
+    runs-on: ubuntu-latest
+    outputs:
+      # 'latest' when this run didn't touch anything api-relevant — the
+      # image tagged 'latest' always reflects the last run that *did*
+      # actually rebuild it, so this is a safe "keep what's already
+      # deployed" fallback, not a stale/wrong reference.
+      image-tag: ${{ steps.tag.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: |
+          if [ "${{ needs.changes.outputs.api }}" = "true" ]; then
+            echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=latest" >> "$GITHUB_OUTPUT"
+          fi
+      - if: needs.changes.outputs.api == 'true'
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - if: needs.changes.outputs.api == 'true'
+        uses: azure/docker-login@v2
+        with:
+          login-server: ${{ secrets.ACR_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - if: needs.changes.outputs.api == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: needs.changes.outputs.api == 'true'
+        name: Build & push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/edubell-api:${{ steps.tag.outputs.value }}
+            ${{ env.REGISTRY }}/edubell-api:latest
+          # Registry-backed layer cache (Phase 8) — every deploy previously
+          # rebuilt this image from scratch; a `:buildcache` tag holds the
+          # layer cache between runs instead.
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/edubell-api:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/edubell-api:buildcache,mode=max
+
+  build-push-worker:
+    needs: changes
     runs-on: ubuntu-latest
     outputs:
       image-tag: ${{ steps.tag.outputs.value }}
     steps:
       - uses: actions/checkout@v4
       - id: tag
-        run: echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-      - uses: azure/login@v2
+        run: |
+          if [ "${{ needs.changes.outputs.worker }}" = "true" ]; then
+            echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=latest" >> "$GITHUB_OUTPUT"
+          fi
+      - if: needs.changes.outputs.worker == 'true'
+        uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
-      - uses: azure/docker-login@v2
+      - if: needs.changes.outputs.worker == 'true'
+        uses: azure/docker-login@v2
         with:
           login-server: ${{ secrets.ACR_LOGIN_SERVER }}
           username: ${{ secrets.ACR_USERNAME }}
           password: ${{ secrets.ACR_PASSWORD }}
-
-      - name: Build & push API image
-        run: |
-          docker build -f apps/api/Dockerfile \
-            -t "$REGISTRY/edubell-api:${{ steps.tag.outputs.value }}" \
-            -t "$REGISTRY/edubell-api:latest" .
-          docker push "$REGISTRY/edubell-api:${{ steps.tag.outputs.value }}"
-          docker push "$REGISTRY/edubell-api:latest"
-
-      - name: Build & push document-worker image
-        run: |
-          docker build -f apps/document-worker/Dockerfile \
-            -t "$REGISTRY/edubell-document-worker:${{ steps.tag.outputs.value }}" \
-            -t "$REGISTRY/edubell-document-worker:latest" \
-            apps/document-worker
-          docker push "$REGISTRY/edubell-document-worker:${{ steps.tag.outputs.value }}"
-          docker push "$REGISTRY/edubell-document-worker:latest"
+      - if: needs.changes.outputs.worker == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: needs.changes.outputs.worker == 'true'
+        name: Build & push document-worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/document-worker
+          file: apps/document-worker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/edubell-document-worker:${{ steps.tag.outputs.value }}
+            ${{ env.REGISTRY }}/edubell-document-worker:latest
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/edubell-document-worker:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/edubell-document-worker:buildcache,mode=max
 
   deploy-staging:
-    needs: build-and-push
+    needs: [build-push-api, build-push-worker]
     runs-on: ubuntu-latest
     environment: staging
     steps:
@@ -77,7 +157,8 @@ jobs:
           template: infrastructure/azure/main.bicep
           parameters: >
             environmentName=staging
-            imageTag=${{ needs.build-and-push.outputs.image-tag }}
+            apiImageTag=${{ needs.build-push-api.outputs.image-tag }}
+            workerImageTag=${{ needs.build-push-worker.outputs.image-tag }}
             acrLoginServer=${{ secrets.ACR_LOGIN_SERVER }}
             databaseUrl=${{ secrets.DATABASE_URL }}
             jwtSigningSecret=${{ secrets.JWT_DEV_SECRET }}
@@ -85,11 +166,12 @@ jobs:
             corsAllowedOrigins=${{ secrets.CORS_ALLOWED_ORIGINS }}
             azureFoundryEndpoint=${{ secrets.AZURE_FOUNDRY_ENDPOINT }}
             azureFoundryApiKey=${{ secrets.AZURE_FOUNDRY_API_KEY }}
+            smtpPassword=${{ secrets.SMTP_PASSWORD }}
             apiMinReplicas=0
             workerMinReplicas=0
 
   deploy-production:
-    needs: [build-and-push, deploy-staging]
+    needs: [build-push-api, build-push-worker, deploy-staging]
     runs-on: ubuntu-latest
     # Protected environment — configure required reviewers in repo Settings
     # → Environments → production (spec §60: never mix credentials between
@@ -108,7 +190,8 @@ jobs:
           template: infrastructure/azure/main.bicep
           parameters: >
             environmentName=production
-            imageTag=${{ needs.build-and-push.outputs.image-tag }}
+            apiImageTag=${{ needs.build-push-api.outputs.image-tag }}
+            workerImageTag=${{ needs.build-push-worker.outputs.image-tag }}
             acrLoginServer=${{ secrets.ACR_LOGIN_SERVER }}
             databaseUrl=${{ secrets.DATABASE_URL }}
             jwtSigningSecret=${{ secrets.JWT_DEV_SECRET }}
@@ -116,5 +199,6 @@ jobs:
             corsAllowedOrigins=${{ secrets.CORS_ALLOWED_ORIGINS }}
             azureFoundryEndpoint=${{ secrets.AZURE_FOUNDRY_ENDPOINT }}
             azureFoundryApiKey=${{ secrets.AZURE_FOUNDRY_API_KEY }}
+            smtpPassword=${{ secrets.SMTP_PASSWORD }}
             apiMinReplicas=1
             workerMinReplicas=1

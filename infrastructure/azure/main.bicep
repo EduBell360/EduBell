@@ -25,8 +25,11 @@ param environmentName string
 @description('Azure region for every resource in this deployment.')
 param location string = resourceGroup().location
 
-@description('Container image tag to deploy (the git SHA the deploy.yml workflow just built and pushed).')
-param imageTag string
+@description('API image tag to deploy. Split from a single imageTag (Phase 8): deploy.yml path-filters the two image builds independently, so each needs to be able to redeploy without forcing a rebuild of the other — "latest" when this deploy run didn\'t touch apps/api or a shared package.')
+param apiImageTag string
+
+@description('document-worker image tag to deploy — see apiImageTag\'s comment.')
+param workerImageTag string
 
 @description('Full ACR login server, e.g. edubellacr.azurecr.io.')
 param acrLoginServer string
@@ -46,6 +49,10 @@ param azureFoundryEndpoint string
 @secure()
 param azureFoundryApiKey string
 
+@description('GoDaddy Professional Email mailbox password for support@edubell360.com (Phase 6). Left empty (the default) until the real mailbox password is available as a GitHub secret — EMAIL_PROVIDER stays "console" until then (see the emailProvider var), so an empty value is safe, not a broken deploy.')
+@secure()
+param smtpPassword string = ''
+
 @description('Comma-separated admin email allowlist (spec §48) — see AdminGuard.')
 param adminAllowedEmails string
 
@@ -60,6 +67,19 @@ param workerMinReplicas int = 0
 
 var resourceSuffix = '-${environmentName}'
 var nodeEnv = environmentName == 'production' ? 'production' : 'staging'
+
+// Phase 6 — GoDaddy Professional Email, shared by both environments (one
+// real mailbox, not one per environment). Host/user/from aren't secret
+// (just the mailbox's own address and GoDaddy's fixed SMTP host), so they're
+// plain vars rather than params — only the password needs to come in as a
+// secure parameter. EMAIL_PROVIDER flips from the existing 'console' default
+// to 'smtp' automatically the moment a real smtpPassword is supplied,
+// without another Bicep change.
+var smtpHost = 'smtpout.secureserver.net'
+var smtpPort = 587
+var smtpUser = 'support@edubell360.com'
+var emailFromAddress = 'support@edubell360.com'
+var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
 
 // Staging-only: this subscription's Central India quota caps Container App
 // managedEnvironments at 1 per region (hit for real on production's first
@@ -112,6 +132,38 @@ resource serviceBusAuthRule 'Microsoft.ServiceBus/namespaces/AuthorizationRules@
   name: 'edubell-app'
   properties: {
     rights: ['Listen', 'Send']
+  }
+}
+
+// Phase 4 — Azure Blob Storage, one account per environment (unlike the
+// shared Foundry account, Storage Accounts have generous per-subscription
+// quota, so no reason to share). Name must be globally unique, lowercase
+// alphanumeric only, <=24 chars — 'edubellst${environmentName}' fits both
+// ('edubellststaging'/'edubellstproduction').
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'edubellst${environmentName}'
+  location: location
+  kind: 'StorageV2'
+  sku: { name: 'Standard_LRS' } // cheapest redundancy tier — matches this deployment's cost-conscious design elsewhere
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    // Every read/write goes through AzureBlobStorageProvider's account-key
+    // SAS URLs (getSignedUrl), never a public container URL — matches how
+    // documents are private, per-account data, not public assets.
+    allowBlobPublicAccess: false
+  }
+}
+
+resource storageBlobService 'Microsoft.Storage/storageAccounts/blobServices@2023-01-01' = {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource storageContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-01-01' = {
+  parent: storageBlobService
+  name: 'documents'
+  properties: {
+    publicAccess: 'None'
   }
 }
 
@@ -195,6 +247,28 @@ resource kvSecretFoundryKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   properties: { value: azureFoundryApiKey }
 }
 
+resource kvSecretStorageConnection 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'storage-connection'
+  properties: {
+    value: 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
+  }
+}
+
+// Conditional, not unconditional like every other KV secret here: an empty
+// string secret VALUE is rejected by Key Vault outright (hit for real on
+// production's DATABASE_URL/JWT_DEV_SECRET before those GitHub secrets
+// existed — the whole deployment failed, not just this one resource), and
+// smtpPassword defaults to '' until the real GoDaddy mailbox password is
+// supplied. See emailProvider's own comment for the other half of this —
+// apiApp's secrets/env arrays below only reference 'smtp-password' when
+// this resource actually exists.
+resource kvSecretSmtpPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(smtpPassword)) {
+  parent: keyVault
+  name: 'smtp-password'
+  properties: { value: smtpPassword }
+}
+
 // Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
 // attempt was a Bicep-managed `kind: OpenAI` account (edubell-foundry-*),
 // but this subscription caps OpenAI-kind S0 accounts at 1 total (a hard
@@ -261,6 +335,37 @@ resource containerAppsEnvExisting 'Microsoft.App/managedEnvironments@2024-03-01'
 
 var containerAppsEnvId = environmentName == 'staging' ? containerAppsEnvNew.id : containerAppsEnvExisting.id
 
+// Secrets/env arrays below are built via concat() rather than as flat
+// literals so the SMTP entries can be conditionally present — a Container
+// App's `secrets:` and `env:` are rejected outright if an env entry's
+// secretRef names a secret that isn't declared in `secrets:`, so both must
+// omit "smtp-password" together, exactly when kvSecretSmtpPassword itself
+// doesn't exist (see that resource's comment).
+var sharedSecrets = [
+  { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
+  { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
+  { name: 'foundry-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/foundry-api-key', identity: appIdentity.id }
+  { name: 'storage-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/storage-connection', identity: appIdentity.id }
+]
+var smtpSecret = !empty(smtpPassword) ? [
+  { name: 'smtp-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/smtp-password', identity: appIdentity.id }
+] : []
+var apiSecrets = concat(sharedSecrets, [
+  { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
+  { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: appIdentity.id }
+], smtpSecret)
+var workerSecrets = sharedSecrets
+
+var emailEnv = concat([
+  { name: 'EMAIL_PROVIDER', value: emailProvider }
+  { name: 'SMTP_HOST', value: smtpHost }
+  { name: 'SMTP_PORT', value: string(smtpPort) }
+  { name: 'SMTP_USER', value: smtpUser }
+  { name: 'EMAIL_FROM_ADDRESS', value: emailFromAddress }
+], !empty(smtpPassword) ? [
+  { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
+] : [])
+
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-api${resourceSuffix}'
   location: location
@@ -282,13 +387,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       // for why this must be a user-assigned identity, not
       // system-assigned) — appKvAccess already granted it read access
       // before this app even starts, so there's no first-deploy race here.
-      secrets: [
-        { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
-        { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: appIdentity.id }
-        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
-        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
-        { name: 'foundry-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/foundry-api-key', identity: appIdentity.id }
-      ]
+      secrets: apiSecrets
       registries: [
         {
           server: acrLoginServer
@@ -301,9 +400,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       containers: [
         {
           name: 'api'
-          image: '${acrLoginServer}/edubell-api:${imageTag}'
+          image: '${acrLoginServer}/edubell-api:${apiImageTag}'
           resources: { cpu: json('0.5'), memory: '1Gi' }
-          env: [
+          env: concat([
             { name: 'NODE_ENV', value: nodeEnv }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'AUTH_MODE', value: environmentName == 'production' ? 'auth0' : 'local' }
@@ -311,7 +410,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'OTP_PROVIDER', value: environmentName == 'production' ? 'http' : 'mock' }
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
-            { name: 'STORAGE_PROVIDER', value: 'r2' }
+            { name: 'STORAGE_PROVIDER', value: 'azure-blob' }
+            { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
+            { name: 'AZURE_STORAGE_CONTAINER_NAME', value: 'documents' }
             { name: 'ADMIN_ALLOWED_EMAILS', value: adminAllowedEmails }
             { name: 'CORS_ALLOWED_ORIGINS', value: corsAllowedOrigins }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
@@ -319,7 +420,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: 'gpt-4.1-mini' }
-          ]
+          ], emailEnv)
         }
       ]
       scale: {
@@ -351,11 +452,7 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
       ingress: null // internal queue consumer — spec §24: independently deployable/scalable, never publicly reachable
       // Key Vault references via appIdentity — see apiApp's identical
       // secrets block above for why this must be a user-assigned identity.
-      secrets: [
-        { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
-        { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
-        { name: 'foundry-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/foundry-api-key', identity: appIdentity.id }
-      ]
+      secrets: workerSecrets
       registries: [
         {
           server: acrLoginServer
@@ -368,12 +465,14 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
       containers: [
         {
           name: 'document-worker'
-          image: '${acrLoginServer}/edubell-document-worker:${imageTag}'
+          image: '${acrLoginServer}/edubell-document-worker:${workerImageTag}'
           resources: { cpu: json('1.0'), memory: '2Gi' } // PaddleOCR/vision-fallback headroom
           env: [
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
-            { name: 'STORAGE_PROVIDER', value: 'r2' }
+            { name: 'STORAGE_PROVIDER', value: 'azure-blob' }
+            { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
+            { name: 'AZURE_STORAGE_CONTAINER_NAME', value: 'documents' }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
             { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }

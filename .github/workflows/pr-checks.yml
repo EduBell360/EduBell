@@ -31,6 +31,21 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @edubell/database exec prisma generate --schema=prisma/schema.prisma
+      # Phase 8: Turborepo's own local cache (.turbo/cache), persisted
+      # across runs — a PR touching one package no longer forces every
+      # other package's unaffected lint/typecheck/build output to
+      # recompute. restore-keys falls back to the most recent cache on a
+      # partial-key miss rather than starting cold. (A hosted remote cache
+      # — Vercel Remote Cache — would share this across branches/PRs too,
+      # but needs its own account/token; this is the no-new-account version
+      # of the same win.)
+      - uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-${{ runner.os }}-${{ github.job }}-
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
@@ -46,6 +61,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @edubell/database exec prisma generate --schema=prisma/schema.prisma
+      - uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-${{ runner.os }}-${{ github.job }}-
       # Every apps/api unit test is FakePrismaService-backed (no live DB —
       # see CLAUDE.md's "Testing without a live database"), and every TS
       # package's own test suite (validation/config/logging/api-client) is
