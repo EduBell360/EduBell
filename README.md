@@ -8,11 +8,18 @@ school management system or a generic family calendar.
 > **Status**: Parts 1–32 and 34 of the 35-part build plan are complete —
 > every feature module, the mobile app, the admin dashboard, the document
 > pipeline, hardening, the automated test suite, and CI are real and
-> verified. Part 33 (Azure deployment) and Part 35 (final launch-readiness
-> review) were explicitly deferred — see
+> verified. Part 33 (Azure deployment), originally deferred, has since been
+> picked back up and is now **live in staging** — real Azure Container Apps
+> running the API and worker, Postgres via Supabase, Azure Service Bus,
+> Azure Blob Storage, Azure AI Foundry, Key Vault-backed secrets, and a
+> working CI/CD pipeline — with production cutover blocked on a single
+> external step (a production Supabase project). Part 35 (final
+> launch-readiness review) remains deferred. See
 > [Build Roadmap](#37-build-roadmap--current-status) for exactly what that
 > means today. The authoritative implementation plan lives at
-> `~/.claude/plans/below-is-the-prompt-distributed-firefly.md` for this project.
+> `~/.claude/plans/below-is-the-prompt-distributed-firefly.md` for this
+> project; the separate Azure deployment plan lives at
+> `~/.claude/plans/atomic-riding-turing.md`.
 
 ## Table of Contents
 
@@ -255,11 +262,11 @@ through the same deterministic academic-category gate and event model.
 | Mobile | React Native + TypeScript, Expo (managed), Expo Router | Built, verified via Metro bundle fetch every part |
 | Backend | Node.js + NestJS + TypeScript | Built, verified live against real Postgres throughout |
 | Admin | Vite + React SPA (separate app, Decision D9) | Built, verified; extracted to its own repo ([EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin)) 2026-08-24 |
-| Database | PostgreSQL — Supabase in production, self-hosted Docker locally/in tests | Real (local); Supabase itself never provisioned (Part 33 deferred) |
-| Object storage | Cloudflare R2 (S3-compatible) in production, local disk in dev/tests | `LocalDiskStorageProvider` real; `CloudflareR2Provider` code-complete, credential-gated |
-| Compute | Azure Container Apps | Bicep written (Part 32/33), never deployed |
-| Document processing | Separate Python worker, Dockerized | Built, verified live |
-| Queue | Azure Service Bus in production, in-process/filesystem locally | Local providers real; `AzureServiceBusProvider` code-complete, credential-gated |
+| Database | PostgreSQL — Supabase in production, self-hosted Docker locally/in tests | Real (local); Supabase staging project live and verified, production project not yet created |
+| Object storage | Azure Blob Storage in production (switched from the originally-planned Cloudflare R2 during Part 33), local disk in dev/tests | `LocalDiskStorageProvider` real; `AzureBlobStorageProvider` real and live in staging |
+| Compute | Azure Container Apps | Live in staging (Part 33); production blocked only on its own Supabase project |
+| Document processing | Separate Python worker, Dockerized | Built, verified live (local and Azure staging) |
+| Queue | Azure Service Bus in production, in-process/filesystem locally | `AzureServiceBusProvider` real and live in staging (both TS and Python sides) |
 | Auth | Auth0 (RS256) in production, HS256 dev signer locally | Dev signer real and what every test runs against; Auth0 path code-complete, untested against a live tenant |
 | AI | Claude, behind an `AIProvider` abstraction (Node + Python) | `NullAIProvider`/`FixtureAIProvider` real; `ClaudeProvider` code-complete, credential-gated |
 | OCR | PaddleOCR (self-hosted), vision-LLM fallback | `FixtureOCRProvider` real; `PaddleOCRProvider`'s PDF-text-layer path real, image-inference path credential/dependency-gated |
@@ -337,7 +344,7 @@ workspace. See that repo's README for build/deploy instructions and the
 package-drift caveat.
 
 infrastructure/
-  azure/             Bicep IaC (written, unverified — Part 33 deferred)
+  azure/             Bicep IaC (Part 33) — deployed and live in staging
   database/ storage/ queues/   Reserved, currently empty (no infra-as-config
                      needed yet beyond the Bicep templates and docker-compose.yml)
 
@@ -704,16 +711,29 @@ manual-approval gate). See `docs/architecture/deployment.md`.
 
 ## 29. Deployment Architecture
 
-**Deferred (Part 33) at the user's explicit direction** — not deployed to
-Azure in this build. What exists: `apps/api/Dockerfile` (multi-stage,
-`pnpm deploy`-based; builds through its second-to-last step, with one known
-unresolved bug in its final `prisma generate` step — see §37's Part 32
-entry) and `infrastructure/azure/{main,acr}.bicep` (Container Apps
-Environment, Container Apps for the API and worker, an Azure Service Bus
-namespace with the four pipeline queues, Log Analytics — written but never
-syntax-checked or deployed, since no Azure CLI/subscription was available
-in this build environment). Full intended topology documented as designed
-(not as verified) in `docs/architecture/deployment.md`.
+**Live in staging on Azure Container Apps** (Consumption plan, scale-to-zero
+capable) as of Part 33's real execution — see
+`~/.claude/plans/atomic-riding-turing.md` for the full phase-by-phase record.
+`apps/api/Dockerfile`'s earlier `prisma generate` bug (a pnpm virtual-store
+path issue, not a Prisma/CLI resolution quirk as originally suspected) is
+fixed. `infrastructure/azure/{main,acr}.bicep` is deployed for real: one
+shared Container Apps Environment (a subscription-level cap of 1 per region
+made a second, production-only environment impossible — production reuses
+staging's), Container Apps for the API and worker (user-assigned managed
+identity, not system-assigned — a system-assigned identity's Key Vault
+access deadlocks on a resource's very first deploy, see the Bicep's
+`appIdentity` comment), an Azure Service Bus namespace with the four
+pipeline queues, Azure Blob Storage (one Storage Account + private
+container per environment), a shared Azure AI Foundry account (two model
+deployments, cost-tiered by document complexity), Key Vault for every
+app-runtime secret, and Log Analytics. **Staging verified live**:
+`/api/docs` returns 200, a protected route correctly 401s, and a real
+`POST /auth/otp/request` against a genuinely empty Supabase database
+returned the correct business-logic response. **Production still blocked**
+on one external step — no production Supabase project exists yet, so
+`DATABASE_URL` was never set for that GitHub Environment. Full topology
+(now describing the live, verified system) in
+`docs/architecture/deployment.md`.
 
 ## 30. Observability & Logging
 
@@ -725,7 +745,10 @@ event) are attached via `RequestContextInterceptor` and logger child
 contexts (spec §53). No metrics/tracing backend (Application Insights,
 etc.) is wired up — Azure Container Apps' built-in Log Analytics
 integration (see the Bicep in §29) is the only observability surface
-designed for, and it's unverified along with the rest of Part 33.
+designed for; it's live in staging (`az monitor log-analytics query`
+against `ContainerAppSystemLogs_CL`/`ContainerAppConsoleLogs_CL` was used
+repeatedly during Part 33's real deploy debugging) but no dashboards or
+alerting are built on top of it yet.
 
 ## 31. Data Retention Policy
 
@@ -774,8 +797,8 @@ what was/wasn't independently fixable: see Part 30's §37 entry.
 
 ## 34. Cost Optimization Strategy
 
-Scale-to-zero compute (Azure Container Apps — configured, not yet
-deployed), asynchronous document processing, OCR-first (AI only when
+Scale-to-zero compute (Azure Container Apps, Consumption plan — live in
+staging), asynchronous document processing, OCR-first (AI only when
 needed, and only vision-fallback below `OCR_CONFIDENCE_THRESHOLD`),
 self-hosted OCR/malware scanning (no per-call vendor cost), a provider
 abstraction layer that avoids lock-in to any single paid vendor before the
@@ -797,15 +820,17 @@ Phase 2+ extension points, not built prematurely.
 ## 36. Phase 2 Roadmap & Known Limitations
 
 See `docs/product/roadmap-phase2.md` for the full list (spec §67's Phase 2
-extension points, plus what Part 35's launch-readiness review would have
-flagged had it not been explicitly skipped). Headline known limitations as
-of this state of the repo: Part 33 (Azure deployment) never actually ran —
-nothing here has been verified against real Azure, Supabase, Cloudflare
-R2, or Azure Service Bus; the Auth0 ROPG path is code-complete but
-untested against a live tenant; `apps/api/Dockerfile`'s final build step
-has a known unresolved bug; no automated storage-retention purge job
-exists yet (§31); Part 35's full 16-screen/19-flow/Business-Rules-1-15
-manual walkthrough was never performed.
+extension points, plus what Part 35's launch-readiness review would still
+flag). Headline known limitations as of this state of the repo: production
+cutover is blocked on a production Supabase project (staging is live and
+verified — see §29); the Auth0 ROPG path is code-complete but untested
+against a live tenant; GoDaddy SMTP email is wired but inert until a real
+mailbox password is supplied (`EMAIL_PROVIDER` stays `console`); WhatsApp
+delivery remains mocked pending a Meta Business app; no concurrent-upload
+load test or KEDA replica-ceiling tuning has been run against the live
+staging environment yet; no automated storage-retention purge job exists
+yet (§31); Part 35's full 16-screen/19-flow/Business-Rules-1-15 manual
+walkthrough was never performed.
 
 ## 37. Build Roadmap & Current Status
 
@@ -1338,22 +1363,35 @@ already independently verified live in Parts 30/31 (`pnpm test`,
 workflows themselves haven't been run against real GitHub Actions
 infrastructure in this session.
 
-**Part 33 (Deployment to Azure) and Part 35 (MVP Hardening / Launch
-Readiness Review) were explicitly skipped at the user's direction** (deploy
-work and final launch review deferred) — continuing straight to Part 34.
-Draft, **unverified** artifacts from before that instruction are left in
-place rather than discarded, since they're a reasonable starting point
-whenever Part 33 is picked back up: `apps/api/Dockerfile` (multi-stage,
-`pnpm deploy`-based) builds successfully through its own second-to-last
-step but has a known-broken final step (`prisma generate` against the
-pruned `pnpm deploy` output can't resolve `@prisma/client` from
-`node_modules/@edubell/database`, despite the package genuinely being
-present — a real, not-yet-solved pnpm-virtual-store/Prisma CLI resolution
-quirk); `infrastructure/azure/{main,acr}.bicep` and the two
-`.bicepparam` files were written but never syntax-checked (`az`/`bicep`
-CLI unavailable in this environment) or deployed. `deploy.yml` references
-both, so it is equally unverified end-to-end, even though it's itself
-valid YAML.
+**Part 33 (Deployment to Azure) was originally deferred, then picked back
+up and executed for real** — not the draft/unverified state described in
+earlier revisions of this README. Summary (full phase-by-phase record:
+`~/.claude/plans/atomic-riding-turing.md`):
+
+- Fixed `apps/api/Dockerfile`'s `prisma generate` bug — root cause was a
+  pnpm virtual-store symlink moving the shell's physical working directory
+  further than a relative `../../` path assumed, not a genuine Prisma/CLI
+  resolution limitation.
+- `infrastructure/azure/{main,acr}.bicep` deployed for real against a live
+  Azure subscription: Key Vault (user-assigned managed identity — a
+  system-assigned identity deadlocks a Container App's very first deploy,
+  see the Bicep's `appIdentity` comment), Azure Service Bus (real queue
+  provider implementations on both the TS and Python sides, not stubs),
+  Azure Blob Storage, a shared Azure AI Foundry account with cost-tiered
+  model deployments, and GoDaddy SMTP email wiring (inert until a real
+  mailbox password is supplied).
+- **Staging is live and verified**: `edubell-api-staging`/
+  `edubell-worker-staging` both `Running`, `/api/docs` returns 200, a
+  protected route correctly 401s, and a real `POST /auth/otp/request`
+  against a genuinely empty Supabase database returned the correct
+  business-logic response.
+- `deploy.yml`/`pr-checks.yml` (Part 32) are no longer just YAML-valid —
+  both have run for real against GitHub Actions, including path-filtered,
+  registry-cached Docker builds and a Turborepo local cache (Phase 8 of the
+  Azure plan).
+- **Production cutover remains blocked** on one external step: no
+  production Supabase project exists yet, so production's `DATABASE_URL`
+  was never set and `deploy-production` fails cleanly on exactly that.
 
 Part 34 — Documentation & README Finalization: every one of this file's 36
 numbered topics now has real content (no remaining "placeholder, Part 34"
@@ -1377,11 +1415,11 @@ dual-independent-OTP design. `docs/database/{database-schema,erd}.md` were
 already accurate and needed no changes (confirmed by counting Prisma
 models: 15, matching what both docs already claimed).
 
-**Next**: none — per explicit user instruction, Part 33 (Azure Deployment)
-and Part 35 (MVP Hardening / Launch Readiness Review) are skipped, and
-Part 34 (this entry) is the last part actually worked in this build.
-`docs/product/roadmap-phase2.md` carries the full, honest list of what
-that leaves undone.
+**Next**: production Supabase project setup (the sole remaining blocker on
+Part 33's production cutover), then Part 35 (MVP Hardening / Launch
+Readiness Review) — the 19-flow/15-business-rule manual walkthrough has
+still never been performed. `docs/product/roadmap-phase2.md` carries the
+full, honest list of what's left.
 
 **2026-08-24 — Admin SPA extracted to its own repo** (ad hoc infra change,
 outside the numbered roadmap, done on the `feature_ui/ux` branch alongside
