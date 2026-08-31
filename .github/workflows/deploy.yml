@@ -1,17 +1,27 @@
 name: Build & Deploy
 
 # Merge workflow (spec §60): build Docker images, deploy to the appropriate
-# environment. Staging deploys automatically on every push to main; production
-# requires the `production` GitHub Environment's configured manual approval
-# (repo Settings → Environments — not expressible in YAML, referenced here via
-# `environment: production`) so a merge never silently reaches real users.
+# environment. Staging deploys automatically on every push to main.
 #
-# workflow_dispatch (Phase 8): lets a manual re-deploy be triggered directly
-# instead of needing an empty commit to main just to re-run the pipeline.
+# Production is deliberately NOT wired to fire automatically here — the
+# `production` GitHub Environment's manual-approval gate can't be configured
+# on this repo (required-reviewer protection rules need a paid org plan,
+# not available on this org), so without an explicit opt-in, every push to
+# main would silently attempt a production deploy the moment its one real
+# blocker (a production Supabase project / DATABASE_URL) is resolved. Until
+# the user is actually ready to cut over, deploy-production only runs when
+# manually requested via workflow_dispatch's deploy_production input
+# (`gh workflow run deploy.yml -f deploy_production=true`) — a plain push
+# only ever touches staging.
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      deploy_production:
+        description: "Also deploy to production (otherwise only staging deploys)"
+        type: boolean
+        default: false
 
 concurrency:
   # One deploy in flight at a time — never two revisions racing to run
@@ -172,6 +182,9 @@ jobs:
 
   deploy-production:
     needs: [build-push-api, build-push-worker, deploy-staging]
+    # Manual opt-in only — see the workflow-level comment at the top of this
+    # file for why a plain push must never reach this job on its own.
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_production == true
     runs-on: ubuntu-latest
     # Protected environment — configure required reviewers in repo Settings
     # → Environments → production (spec §60: never mix credentials between
