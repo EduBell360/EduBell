@@ -48,15 +48,17 @@ export class AzureServiceBusProvider implements QueueProvider, OnModuleDestroy {
     const sender = this.getClient().createSender(queueName);
     try {
       const message = {
-        // Explicit JSON-string body, not the SDK's own AMQP object
-        // marshalling — the receiving side is the Python worker's own
-        // azure-servicebus client (Decision D4: no code shared across the
-        // Node/Python boundary, only a mirrored contract), and relying on
-        // each language SDK's AMQP body-type round-trip to agree exactly
-        // is a real cross-language interop risk not worth taking when an
-        // explicit string contract (matching FileSystemQueueProvider's own
-        // JSON envelope convention) sidesteps it entirely.
-        body: JSON.stringify(payload),
+        // Buffer, not a plain JS string — confirmed live in staging that
+        // @azure/service-bus does NOT send a string `body` as raw UTF-8
+        // Data bytes; it re-JSON-encodes the string itself, so a plain
+        // `JSON.stringify(payload)` body arrives at the Python worker
+        // double-encoded (json.loads() returns a str, not a dict — a real
+        // production bug, root-caused by peeking the actual dead-lettered
+        // message bytes). Wrapping in Buffer.from() forces the SDK to send
+        // it as a raw Data section instead, matching exactly what
+        // azure_service_bus_client.py's `_decode_body` already documents
+        // and expects ("bytes or Iterable[bytes] for the DATA body type").
+        body: Buffer.from(JSON.stringify(payload)),
         // Deduplication requires the queue's own requiresDuplicateDetection
         // setting to be enabled — not currently set in main.bicep, so this
         // is forwarded defensively but has no effect until that's turned on.

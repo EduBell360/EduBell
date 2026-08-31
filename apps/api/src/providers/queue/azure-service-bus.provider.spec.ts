@@ -78,21 +78,31 @@ describe("AzureServiceBusProvider", () => {
     await expect(provider.enqueue("q", { a: 1 })).rejects.toThrow("AZURE_SERVICE_BUS_CONNECTION_STRING is not set");
   });
 
-  it("sends a message via sendMessages when no delay is given, JSON-stringified", async () => {
+  it("sends a message via sendMessages when no delay is given, as a Buffer of the JSON payload", async () => {
     const provider = buildProvider();
     await provider.enqueue("document.scan.requested", { documentId: "doc-1" });
 
     expect(sentMessages).toHaveLength(1);
-    expect(sentMessages[0]).toMatchObject({ body: JSON.stringify({ documentId: "doc-1" }) });
+    // Buffer, not a plain string — @azure/service-bus double-JSON-encodes a
+    // string body instead of sending it as raw Data bytes (confirmed live
+    // against a real namespace: the Python worker received
+    // '"{\\"documentId\\":...}"', not '{"documentId":...}"', and
+    // json.loads() on that returns a str, not a dict). Buffer.from() forces
+    // the SDK to send raw Data bytes instead.
+    const sentBody = (sentMessages[0] as FakeServiceBusMessage).body;
+    expect(Buffer.isBuffer(sentBody)).toBe(true);
+    expect((sentBody as Buffer).toString("utf-8")).toBe(JSON.stringify({ documentId: "doc-1" }));
     expect(scheduledMessages).toHaveLength(0);
   });
 
-  it("schedules a message via scheduleMessages when delaySeconds is given, JSON-stringified", async () => {
+  it("schedules a message via scheduleMessages when delaySeconds is given, as a Buffer of the JSON payload", async () => {
     const provider = buildProvider();
     await provider.enqueue("document.scan.requested", { documentId: "doc-1" }, { delaySeconds: 30 });
 
     expect(scheduledMessages).toHaveLength(1);
-    expect(scheduledMessages[0].message).toMatchObject({ body: JSON.stringify({ documentId: "doc-1" }) });
+    const scheduledBody = (scheduledMessages[0]?.message as FakeServiceBusMessage).body;
+    expect(Buffer.isBuffer(scheduledBody)).toBe(true);
+    expect((scheduledBody as Buffer).toString("utf-8")).toBe(JSON.stringify({ documentId: "doc-1" }));
     expect(sentMessages).toHaveLength(0);
   });
 
