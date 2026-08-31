@@ -13,7 +13,7 @@
   },
   "children": [{ "firstName": "Ananya", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 1,
     "eventOutcomes": ["AUTO_ACCEPT"],
     "notes": "Devanagari text in title/description does not affect schema validation, confidence scoring, or Prisma persistence; explicit child name (Roman script) still resolves normally."

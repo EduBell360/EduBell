@@ -13,7 +13,7 @@
   },
   "children": [{ "firstName": "Neha", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 1,
     "eventOutcomes": ["AUTO_ACCEPT"],
     "notes": "Explicit child name match, all signals strong."

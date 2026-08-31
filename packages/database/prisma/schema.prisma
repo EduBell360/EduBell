@@ -81,6 +81,11 @@ enum ProcessingMethodType {
 }
 
 enum EventStatus {
+  // AI/document-derived candidate awaiting parent review (spec §33) — never
+  // shown as a real event until confirmed. Manual entries (EventsService.create)
+  // skip straight to ACTIVE; only the AI extraction path (BusinessRulesService)
+  // creates PENDING_REVIEW rows.
+  PENDING_REVIEW
   ACTIVE
   ARCHIVED
   DELETED

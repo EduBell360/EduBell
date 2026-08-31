@@ -16,7 +16,7 @@
     { "firstName": "Diya", "lastName": null, "grade": "3" }
   ],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 1,
     "eventOutcomes": ["AUTO_ACCEPT"],
     "notes": "childClues mentions grade 5 only, uniquely matching Aarav (grade-match tier, confidence 0.85). No `date`, only `deadline` — exercises the deadline-only hasAnyDate path."

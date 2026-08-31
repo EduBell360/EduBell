@@ -13,7 +13,7 @@
   },
   "children": [{ "firstName": "Rohan", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 1,
     "eventOutcomes": ["AUTO_ACCEPT"],
     "notes": "No childClues at all; resolved via the 'only child on the account' tier (confidence 0.7) — still enough combined with strong OCR/AI/date signals to clear AUTO_ACCEPT."

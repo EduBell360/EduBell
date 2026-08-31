@@ -15,7 +15,7 @@
   },
   "children": [{ "firstName": "Kabir", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 3,
     "eventOutcomes": ["AUTO_ACCEPT", "AUTO_ACCEPT", "AUTO_ACCEPT"],
     "notes": "Three different eventType values from one document, all resolved to the same explicitly-named child."

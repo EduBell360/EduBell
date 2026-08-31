@@ -185,6 +185,14 @@ function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
       const list = (expected as { in: unknown[] }).in;
       return list.includes(actual);
     }
+    // { not: value } — e.g. EventsService.findAllForAccount excluding
+    // PENDING_REVIEW candidates from the general (non-document-scoped)
+    // listing.
+    if (expected && typeof expected === "object" && "not" in (expected as Record<string, unknown>)) {
+      const actual = (row as Record<string, unknown>)[key];
+      const excluded = (expected as { not: unknown }).not;
+      return actual !== excluded;
+    }
     const actual = (row as Record<string, unknown>)[key];
     // Real Postgres compares dates/timestamps by value, not by JS object
     // identity — two distinct `new Date(...)` instances for the same

@@ -15,7 +15,7 @@
   },
   "children": [{ "firstName": "Arjun", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 3,
     "eventOutcomes": ["AUTO_ACCEPT", "AUTO_ACCEPT", "AUTO_ACCEPT"],
     "notes": "Three table rows -> three deadline-only DEADLINE candidates, same explicitly-named child."

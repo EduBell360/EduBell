@@ -13,7 +13,7 @@
   },
   "children": [{ "firstName": "Saanvi", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 1,
     "eventOutcomes": ["AUTO_ACCEPT"],
     "notes": "Bullet-list details are flattened into `description`; the event itself is a normal single high-confidence candidate."

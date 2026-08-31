@@ -81,7 +81,7 @@ function payload(documentId: string, overrides: Partial<DocumentProcessCompleted
 }
 
 describe("BusinessRulesService.handleProcessCompleted", () => {
-  it("creates an AUTO_ACCEPT event and marks the document COMPLETED for a strong single-child candidate", async () => {
+  it("creates a PENDING_REVIEW event (AUTO_ACCEPT confidence) and leaves the document REVIEW_REQUIRED for a strong single-child candidate", async () => {
     const { service, prisma } = buildService();
     const document = await seedDocument(prisma);
     await seedChild(prisma);
@@ -90,14 +90,19 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
 
     const [event] = prisma.event._all();
     expect(event.title).toBe("Maths Exam");
+    expect(event.status).toBe("PENDING_REVIEW");
     expect(event.confidenceOutcome).toBe("AUTO_ACCEPT");
     expect(event.createdBy).toBe("SYSTEM");
     expect(event.inputSource).toBe("DOCUMENT_UPLOAD");
     expect(event.processingMethod).toBe("HYBRID");
     expect(event.sourceDocumentId).toBe(document.id);
 
+    // Every AI-extracted candidate now requires explicit parent review
+    // before it's a real event (confirmReview, EventsService) — a document
+    // never goes straight to COMPLETED just because the extraction itself
+    // was high-confidence.
     const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
-    expect(updatedDoc!.status).toBe("COMPLETED");
+    expect(updatedDoc!.status).toBe("REVIEW_REQUIRED");
 
     // Per-stage DocumentProcessingJob rows (Phase 3, Part A): a fully
     // successful document now accumulates OCR, AI_EXTRACT, and BUSINESS_RULES

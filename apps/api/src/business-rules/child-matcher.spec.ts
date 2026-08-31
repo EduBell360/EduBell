@@ -51,4 +51,38 @@ describe("matchChild", () => {
     const result = matchChild("Some other kid entirely", [AMIT, PRIYA]);
     expect(result.childId).toBeNull();
   });
+
+  // Regression coverage for a real production bug: a document spanning
+  // multiple grades (a school-wide exam datesheet) was silently attaching
+  // every unmatched event to the account's only child, even when the
+  // event's own childClues explicitly named a different grade.
+  describe("grade-mismatch rejection (confirmed production bug)", () => {
+    const GRADE_1_CHILD = { id: "child-viaan", firstName: "Viaan", lastName: null, grade: "Grade 1" };
+
+    it("does NOT fall back to the only child when the clue names a different grade", () => {
+      const result = matchChild("PT2 Examination of Artificial Intelligence for Classes VI to VIII", [GRADE_1_CHILD]);
+      expect(result.childId).toBeNull();
+      expect(result.confidence).toBe(0);
+    });
+
+    it("does NOT fall back when the clue names a single different roman-numeral grade", () => {
+      const result = matchChild("Notice for Class VII students", [GRADE_1_CHILD]);
+      expect(result.childId).toBeNull();
+    });
+
+    it("still matches when the clue's grade range includes the only child's grade", () => {
+      const result = matchChild("Schedule for Classes I to III", [GRADE_1_CHILD]);
+      expect(result.childId).toBe(GRADE_1_CHILD.id);
+    });
+
+    it("matches a roman-numeral grade mention against a 'Grade N' formatted child grade", () => {
+      const result = matchChild("Notice for Class I students", [GRADE_1_CHILD]);
+      expect(result.childId).toBe(GRADE_1_CHILD.id);
+    });
+
+    it("still falls back to the only child when the clue names no grade at all", () => {
+      const result = matchChild("Ganesh Chaturthi Holiday", [GRADE_1_CHILD]);
+      expect(result.childId).toBe(GRADE_1_CHILD.id);
+    });
+  });
 });

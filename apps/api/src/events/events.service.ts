@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { ChangeType, ConfidenceOutcome, CreatedByType, DocumentStatus } from "@edubell/shared-types";
+import { ChangeType, CreatedByType, DocumentStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { EventHistoryService } from "../event-history/event-history.service";
 import type { CreateEventDto } from "./dto/create-event.dto";
@@ -52,13 +52,24 @@ export class EventsService {
   /// sourceDocumentId (Part 23: Review Extracted Events) always combines
   /// with the childId-in-this-account scope below, so passing another
   /// account's document id can never leak events — it just matches nothing.
+  ///
+  /// PENDING_REVIEW events (every AI-extracted candidate, until a parent
+  /// confirms it — BusinessRulesService) are excluded from the general
+  /// listing (no sourceDocumentId): a candidate isn't a real event yet and
+  /// must never show up on the calendar/list screen before review. Passing
+  /// sourceDocumentId is exactly the Review Extracted Events screen's own
+  /// call — that's the one place PENDING_REVIEW events need to be visible.
   async findAllForAccount(accountId: string, sourceDocumentId?: string): Promise<EventResponseDto[]> {
     const children = await this.prisma.child.findMany({ where: { accountId } });
     const childIds = children.map((c) => c.id);
     if (childIds.length === 0) return [];
 
     const events = await this.prisma.event.findMany({
-      where: { childId: { in: childIds }, deletedAt: null, ...(sourceDocumentId ? { sourceDocumentId } : {}) },
+      where: {
+        childId: { in: childIds },
+        deletedAt: null,
+        ...(sourceDocumentId ? { sourceDocumentId } : { status: { not: "PENDING_REVIEW" } }),
+      },
     });
     return events.map((e) => this.toResponseDto(e)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
@@ -155,22 +166,25 @@ export class EventsService {
   }
 
   /// Part 23 (Review Extracted Events, spec §33): "Parent confirmation makes
-  /// the event authoritative." Flips a REVIEW_REQUIRED candidate to
-  /// AUTO_ACCEPT — idempotent (confirming an already-confirmed event is a
-  /// harmless no-op) so the mobile screen never has to track whether it
-  /// already called this. Editing is a separate action (plain update()); a
-  /// parent can edit fields and confirm in either order, or confirm without
-  /// editing at all if the extraction already looked right.
+  /// the event authoritative." Every AI-extracted candidate is created as
+  /// PENDING_REVIEW (BusinessRulesService) regardless of how confident the
+  /// original extraction was — this is the one place that ever promotes it
+  /// to ACTIVE, i.e. a real event anywhere outside this review screen.
+  /// Idempotent (confirming an already-ACTIVE event is a harmless no-op) so
+  /// the mobile screen never has to track whether it already called this.
+  /// Editing is a separate action (plain update()); a parent can edit
+  /// fields and confirm in either order, or confirm without editing at all
+  /// if the extraction already looked right.
   async confirmReview(accountId: string, eventId: string): Promise<EventResponseDto> {
     const existing = await this.findOwned(accountId, eventId);
 
-    if (existing.confidenceOutcome === ConfidenceOutcome.REVIEW_REQUIRED) {
+    if (existing.status === "PENDING_REVIEW") {
       await this.prisma.event.update({
         where: { id: existing.id },
-        data: { confidenceOutcome: ConfidenceOutcome.AUTO_ACCEPT, updatedBy: "PARENT" },
+        data: { status: "ACTIVE", updatedBy: "PARENT" },
       });
       await this.eventHistory.record(eventId, CreatedByType.PARENT, ChangeType.UPDATE, [
-        { fieldName: "confidenceOutcome", oldValue: ConfidenceOutcome.REVIEW_REQUIRED, newValue: ConfidenceOutcome.AUTO_ACCEPT },
+        { fieldName: "status", oldValue: "PENDING_REVIEW", newValue: "ACTIVE" },
       ]);
       await this.maybeCompleteDocumentReview(existing.sourceDocumentId);
     }
@@ -180,17 +194,18 @@ export class EventsService {
   }
 
   /// A source Document sits in REVIEW_REQUIRED (Part 21) while it has any
-  /// AUTO_ACCEPT-pending candidate events. Once the last one is confirmed or
-  /// removed, the document itself is done — this is the one place that
-  /// transition happens, so confirmReview()/remove() never have to know
-  /// about Document at all beyond calling this.
+  /// PENDING_REVIEW candidate events. Once the last one is confirmed
+  /// (-> ACTIVE) or removed (-> DELETED), the document itself is done —
+  /// this is the one place that transition happens, so
+  /// confirmReview()/remove() never have to know about Document at all
+  /// beyond calling this.
   private async maybeCompleteDocumentReview(sourceDocumentId: string | null): Promise<void> {
     if (!sourceDocumentId) return;
     const document = await this.prisma.document.findUnique({ where: { id: sourceDocumentId } });
     if (!document || document.status !== DocumentStatus.REVIEW_REQUIRED) return;
 
     const stillPending = await this.prisma.event.count({
-      where: { sourceDocumentId, status: "ACTIVE", confidenceOutcome: ConfidenceOutcome.REVIEW_REQUIRED },
+      where: { sourceDocumentId, status: "PENDING_REVIEW" },
     });
     if (stillPending === 0) {
       await this.prisma.document.update({ where: { id: sourceDocumentId }, data: { status: DocumentStatus.COMPLETED, rejectionReason: null } });

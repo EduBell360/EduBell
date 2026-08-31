@@ -15,7 +15,7 @@
   },
   "children": [{ "firstName": "Priya", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 3,
     "eventOutcomes": ["AUTO_ACCEPT", "AUTO_ACCEPT", "AUTO_ACCEPT"],
     "notes": "Three independent EXAM candidates, all high-confidence, same explicit child name."

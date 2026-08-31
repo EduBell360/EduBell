@@ -13,7 +13,7 @@
   },
   "children": [{ "firstName": "Aditya", "lastName": null, "grade": null }],
   "expected": {
-    "documentStatus": "COMPLETED",
+    "documentStatus": "REVIEW_REQUIRED",
     "eventsCreatedCount": 1,
     "eventOutcomes": ["AUTO_ACCEPT"],
     "notes": "Both `date` (the rescheduled event date) and `deadline` (registration cutoff) are present and valid on the same candidate; dateValidity checks both."

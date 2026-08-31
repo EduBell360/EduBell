@@ -70,7 +70,7 @@ async function seedReviewCandidate(
       origin: "UNKNOWN",
       processingMethod: "HYBRID",
       updatedBy: "SYSTEM",
-      status: "ACTIVE",
+      status: "PENDING_REVIEW",
       deletedAt: null,
       ...overrides,
     } as never,
@@ -216,7 +216,7 @@ describe("EventsService", () => {
   });
 
   describe("confirmReview (Part 23)", () => {
-    it("flips a REVIEW_REQUIRED event to AUTO_ACCEPT and records history", async () => {
+    it("flips a PENDING_REVIEW event to ACTIVE and records history", async () => {
       const { service, prisma } = buildService();
       const child = await seedChild(prisma, ACCOUNT_A);
       const document = await seedDocument(prisma, ACCOUNT_A);
@@ -224,11 +224,11 @@ describe("EventsService", () => {
 
       const result = await service.confirmReview(ACCOUNT_A, candidate.id);
 
-      expect(result.confidenceOutcome).toBe("AUTO_ACCEPT");
+      expect(result.status).toBe("ACTIVE");
       expect(result.updatedBy).toBe("PARENT");
       const historyRows = prisma.eventChangeHistory._all().filter((h) => h.eventId === candidate.id);
       expect(historyRows).toHaveLength(1);
-      expect(historyRows[0].fieldName).toBe("confidenceOutcome");
+      expect(historyRows[0].fieldName).toBe("status");
     });
 
     it("is idempotent — confirming an already-confirmed event writes no extra history", async () => {

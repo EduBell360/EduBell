@@ -57,6 +57,7 @@ export enum ProcessingMethodType {
 }
 
 export enum EventStatus {
+  PENDING_REVIEW = "PENDING_REVIEW",
   ACTIVE = "ACTIVE",
   ARCHIVED = "ARCHIVED",
   DELETED = "DELETED",

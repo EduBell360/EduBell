@@ -18,13 +18,23 @@ import { routeConfidence, scoreCandidate } from "./confidence-scoring";
 import { combineDateAndTime, parseDateOnly } from "./date-helpers";
 import type { CandidateEventPayload, DocumentProcessCompletedPayload } from "./document-process-completed.payload";
 
-type CandidateResult = "created-auto" | "created-review" | "skipped";
+type CandidateResult = "created" | "skipped";
 
 /// The deterministic layer between AI candidates and persisted Events (spec
 /// §21, §27, §31, §32) — the AI worker (Part 19/20) never writes an Event
 /// row itself (Business Rule 5: AI is never the final authority). This
 /// service does, after independently re-checking every candidate's event
 /// type, child assignment, and confidence.
+///
+/// Every created Event lands as EventStatus.PENDING_REVIEW, never straight
+/// to ACTIVE — a parent must explicitly confirm each one
+/// (EventsService.confirmReview) before it's a real event anyone sees
+/// outside the Review Extracted Events screen. Deliberate scope change from
+/// the original confidence-based auto-accept design: ConfidenceOutcome
+/// (AUTO_ACCEPT/REVIEW_REQUIRED, still computed and recorded below) no
+/// longer gates visibility on its own — ALL non-FAILED candidates require
+/// review now; confidenceOutcome is kept only as a historical/audit signal
+/// of how confident the original extraction+matching was.
 @Injectable()
 export class BusinessRulesService {
   private readonly logger = new Logger(BusinessRulesService.name);
@@ -95,32 +105,26 @@ export class BusinessRulesService {
     const ocrConfidence = payload.ocrConfidence ?? 0;
 
     let createdCount = 0;
-    let needsReviewCount = 0;
-    let skippedCount = 0;
 
     for (const candidate of payload.events ?? []) {
       const result = await this.processCandidate(documentId, candidate, children, ocrConfidence);
-      if (result === "created-auto") createdCount += 1;
-      else if (result === "created-review") {
-        createdCount += 1;
-        needsReviewCount += 1;
-      } else skippedCount += 1;
+      if (result !== "skipped") createdCount += 1;
     }
 
-    let status: DocumentStatus;
-    let rejectionReason: string | null = null;
-    if (createdCount === 0) {
-      // Relevant, and the AI found candidates, but none survived child-
-      // matching/confidence checks — don't silently mark COMPLETED with
-      // nothing to show for it, and don't REJECT either (this document
-      // really does contain events; the parent should be told to add them).
-      status = DocumentStatus.REVIEW_REQUIRED;
-      rejectionReason = "We found possible events in this document but couldn't confidently extract or assign them — please add them manually.";
-    } else if (needsReviewCount > 0 || skippedCount > 0) {
-      status = DocumentStatus.REVIEW_REQUIRED;
-    } else {
-      status = DocumentStatus.COMPLETED;
-    }
+    // Every created candidate is PENDING_REVIEW now (see the class-level
+    // comment above), so REVIEW_REQUIRED is always the right status the
+    // moment there's at least one — COMPLETED only happens later, once the
+    // parent has confirmed or removed every pending candidate
+    // (EventsService.maybeCompleteDocumentReview).
+    const status = DocumentStatus.REVIEW_REQUIRED;
+    const rejectionReason =
+      createdCount === 0
+        ? // Relevant, and the AI found candidates, but none survived child-
+          // matching/confidence checks — don't silently mark COMPLETED with
+          // nothing to show for it, and don't REJECT either (this document
+          // really does contain events; the parent should be told to add them).
+          "We found possible events in this document but couldn't confidently extract or assign them — please add them manually."
+        : null;
 
     await this.prisma.document.update({ where: { id: documentId }, data: { status, rejectionReason } });
   }
@@ -192,7 +196,7 @@ export class BusinessRulesService {
     });
     if (existing) {
       this.logger.warn(`Event "${candidate.title}" already exists for document ${documentId} — skipping duplicate create.`);
-      return outcome === ConfidenceOutcome.AUTO_ACCEPT ? "created-auto" : "created-review";
+      return "created";
     }
 
     const event = await this.prisma.event.create({
@@ -219,13 +223,13 @@ export class BusinessRulesService {
         origin: OriginType.UNKNOWN,
         processingMethod: ProcessingMethodType.HYBRID,
         updatedBy: CreatedByType.SYSTEM,
-        status: EventStatus.ACTIVE,
+        status: EventStatus.PENDING_REVIEW,
         deletedAt: null,
       },
     });
 
     await this.eventHistory.record(event.id, CreatedByType.SYSTEM, ChangeType.CREATE, []);
-    return outcome === ConfidenceOutcome.AUTO_ACCEPT ? "created-auto" : "created-review";
+    return "created";
   }
 
   /// Writes the OCR and AI_EXTRACT DocumentProcessingJob rows (spec, admin

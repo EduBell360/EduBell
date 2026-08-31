@@ -200,20 +200,24 @@ describe("Critical end-to-end flows (spec §61)", () => {
         aiPromptVersion: "v1",
       });
 
+      // Every AI-extracted candidate now requires explicit parent review
+      // before it's a real event, regardless of confidence — a document
+      // never reaches COMPLETED on its own anymore, only REVIEW_REQUIRED.
       const document = await waitFor(async () => {
         const res = await request(app.getHttpServer()).get(`/api/v1/documents/${multiEventDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.COMPLETED ? res.body : undefined;
+        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
       });
-      expect(document.status).toBe(DocumentStatus.COMPLETED);
+      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
 
       const events = await request(app.getHttpServer())
         .get(`/api/v1/events?sourceDocumentId=${multiEventDocumentId}`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(200);
       expect(events.body).toHaveLength(2);
-      const byTitle = Object.fromEntries(events.body.map((e: { title: string; childId: string; confidenceOutcome: string }) => [e.title, e]));
+      const byTitle = Object.fromEntries(events.body.map((e: { title: string; childId: string; status: string; confidenceOutcome: string }) => [e.title, e]));
       expect(byTitle["Amit's Maths Exam"].childId).toBe(amitId);
       expect(byTitle["Priya's Science Exam"].childId).toBe(priyaId);
+      expect(byTitle["Amit's Maths Exam"].status).toBe("PENDING_REVIEW");
       expect(byTitle["Amit's Maths Exam"].confidenceOutcome).toBe(ConfidenceOutcome.AUTO_ACCEPT);
     });
   });
@@ -270,12 +274,12 @@ describe("Critical end-to-end flows (spec §61)", () => {
       reviewEventId = events.body[0].id;
     });
 
-    it("confirming the reviewed event flips it to AUTO_ACCEPT and completes the document", async () => {
+    it("confirming the reviewed event flips it to ACTIVE and completes the document", async () => {
       const confirmed = await request(app.getHttpServer())
         .post(`/api/v1/events/${reviewEventId}/confirm`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(201);
-      expect(confirmed.body.confidenceOutcome).toBe(ConfidenceOutcome.AUTO_ACCEPT);
+      expect(confirmed.body.status).toBe("ACTIVE");
 
       const document = await request(app.getHttpServer()).get(`/api/v1/documents/${reviewDocumentId}`).set("Authorization", `Bearer ${parentToken}`).expect(200);
       expect(document.body.status).toBe(DocumentStatus.COMPLETED);
