@@ -481,6 +481,28 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
           ]
         }
+        {
+          // Real clamd (spec §20, Decision D3) — was never wired here
+          // before; malware_scan.py's CLAMAV_HOST/PORT defaults
+          // (localhost:3310) already assumed a sidecar exactly like this,
+          // it just didn't exist yet, so every scan failed with
+          // "Connection refused" (confirmed live in staging). Containers
+          // within one Container App share a network namespace, so
+          // "localhost" here really does reach this container — no
+          // service/DNS config needed. Same image as docker-compose.yml's
+          // local clamav service, for the same proven-working defaults
+          // (listens on TCP 3310 out of the box).
+          //
+          // No persistent volume for the virus DB yet — freshclam
+          // re-downloads it on every cold start (minReplicas: 0 means this
+          // happens somewhat often), which is a real cost/latency tradeoff
+          // accepted for now rather than solved; worth adding an Azure
+          // Files-backed volume later if cold-start time proves painful in
+          // practice.
+          name: 'clamav'
+          image: 'clamav/clamav:1.4-debian'
+          resources: { cpu: json('1.0'), memory: '2Gi' }
+        }
       ]
       scale: {
         minReplicas: workerMinReplicas
