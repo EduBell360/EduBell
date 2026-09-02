@@ -191,6 +191,25 @@ def test_omits_the_known_children_preamble_when_context_has_no_children():
     assert all("Known children" not in block.get("text", "") for block in user_content)
 
 
+def test_uses_max_completion_tokens_not_max_tokens():
+    # Real production bug: gpt-5-mini (the vision-fallback deployment)
+    # rejects the legacy `max_tokens` param outright ("Unsupported
+    # parameter... Use 'max_completion_tokens' instead") -- confirmed via a
+    # live 400 from Azure OpenAI. `max_completion_tokens` is the current
+    # param across the Chat Completions API and works for both deployments.
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _fake_tool_call_response({"isAcademicallyRelevant": False, "events": []})
+
+    with patch("openai.AzureOpenAI") as mock_azure_openai:
+        mock_azure_openai.return_value = fake_client
+        provider = AzureFoundryProvider(_config())
+        provider.classify_and_extract("v1", "text", {})
+
+    call = fake_client.chat.completions.create.call_args
+    assert "max_tokens" not in call.kwargs
+    assert call.kwargs["max_completion_tokens"] == 4096
+
+
 def test_retries_a_connectivity_blip_via_the_shared_retry_helper():
     fake_client = MagicMock()
 

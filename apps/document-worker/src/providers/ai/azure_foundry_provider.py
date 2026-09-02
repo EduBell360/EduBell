@@ -153,7 +153,7 @@ class AzureFoundryProvider(AIProvider):
         response = retry_with_backoff(
             lambda: client.chat.completions.create(
                 model=deployment,
-                max_tokens=MAX_TOKENS,
+                max_completion_tokens=MAX_TOKENS,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": content},

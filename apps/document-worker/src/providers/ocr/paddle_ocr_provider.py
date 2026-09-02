@@ -19,16 +19,44 @@ from .base import OCRPageResult, OCRProvider, OCRResult
 PDF_MIME_TYPE = "application/pdf"
 
 
+class OCRInitializationError(RuntimeError):
+    """Raised instead of retrying a failed PaddleOCR engine construction.
+
+    PaddleOCR's PaddleX backend latches a process-wide "already initialized"
+    guard partway through `import paddleocr` itself, before construction can
+    fail cleanly. A real one-off failure there (e.g. a missing system
+    library) leaves `paddleocr` out of `sys.modules` — since Python only
+    caches a module on a *successful* import — so the next call re-enters the
+    same broken import chain and hits PaddleX's guard instead of the real
+    error, permanently, for the life of the process (production incident:
+    apps/document-worker's base image was missing libGL.so.1, and every
+    document after the first one to hit OCR got a useless "PDX has already
+    been initialized" instead of the real ImportError). Caching and
+    re-raising the original failure keeps the real cause visible in every
+    subsequent log line instead of just the first.
+    """
+
+
 class PaddleOCRProvider(OCRProvider):
     def __init__(self, lang: str = "en") -> None:
         self._lang = lang
         self._engine = None  # lazily constructed — importing paddleocr is slow and pulls a model download
+        self._init_error: Exception | None = None
 
     def _get_engine(self):
+        if self._init_error is not None:
+            raise OCRInitializationError(
+                "PaddleOCR failed to initialize earlier in this process and cannot be retried in-process "
+                f"(original error: {self._init_error!r}); the worker process needs a restart"
+            ) from self._init_error
         if self._engine is None:
             from paddleocr import PaddleOCR  # deferred: optional/heavy dependency, only needed on this path
 
-            self._engine = PaddleOCR(use_angle_cls=True, lang=self._lang, show_log=False)
+            try:
+                self._engine = PaddleOCR(use_angle_cls=True, lang=self._lang, show_log=False)
+            except Exception as exc:
+                self._init_error = exc
+                raise
         return self._engine
 
     def extract_text(self, file_path: str, mime_type: str) -> OCRResult:
