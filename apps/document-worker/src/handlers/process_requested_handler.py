@@ -18,6 +18,7 @@ from ..config import WorkerConfig
 from ..pipeline.extract import extract_candidate_events
 from ..providers.ai.base import AIProvider
 from ..providers.ocr.base import OCRProvider
+from ..providers.pii.base import PIIRedactionProvider
 from ..queue_client.base import DOCUMENT_PROCESS_COMPLETED, QueueClient
 from ..storage_client.base import StorageClient
 
@@ -32,6 +33,7 @@ def handle(
     storage_client: StorageClient,
     ocr_provider: OCRProvider,
     ai_provider: AIProvider,
+    pii_provider: PIIRedactionProvider,
     config: WorkerConfig,
 ) -> None:
     document_id = message.get("documentId")
@@ -52,7 +54,9 @@ def handle(
                 mime_type,
                 ocr_provider,
                 ai_provider,
+                pii_provider,
                 config.ocr_confidence_threshold,
+                config.upload_max_pdf_pages,
                 context={"documentId": document_id, "accountId": account_id, "children": children},
             )
 

@@ -34,7 +34,7 @@ class FixtureAIProvider(AIProvider):
         prompt_version: str,
         ocr_text: str,
         context: dict[str, Any],
-        document_bytes: bytes | None = None,
+        document_bytes: bytes | list[bytes] | None = None,
         mime_type: str | None = None,
     ) -> dict[str, Any]:
         return {**self._result, "model": "fixture", "promptVersion": prompt_version}

@@ -9,6 +9,7 @@ from __future__ import annotations
 from src.config import WorkerConfig
 from src.handlers import process_requested_handler
 from src.providers.ocr.fixture_ocr_provider import FixtureOCRProvider
+from src.providers.pii.null_provider import NullPIIProvider
 from src.queue_client.base import DOCUMENT_PROCESS_COMPLETED
 
 
@@ -79,6 +80,8 @@ def _config() -> WorkerConfig:
         clamav_host="localhost",
         clamav_port=3310,
         upload_max_pdf_pages=30,
+        pii_redaction_provider="none",
+        azure_language_endpoint=None,
     )
 
 
@@ -100,6 +103,7 @@ def test_republishes_completed_with_candidate_events():
         storage,
         ocr_provider,
         ai_provider,
+        NullPIIProvider(),
         _config(),
     )
 
@@ -125,6 +129,7 @@ def test_pipeline_failure_republishes_failed_not_silence():
         storage,
         ocr_provider,
         ai_provider,
+        NullPIIProvider(),
         _config(),
     )
 

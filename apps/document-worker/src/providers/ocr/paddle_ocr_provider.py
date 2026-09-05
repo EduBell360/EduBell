@@ -14,7 +14,9 @@ rasterize them itself.
 
 from __future__ import annotations
 
-from .base import OCRPageResult, OCRProvider, OCRResult
+import tempfile
+
+from .base import OCRLineResult, OCRPageResult, OCRProvider, OCRResult
 
 PDF_MIME_TYPE = "application/pdf"
 
@@ -50,7 +52,9 @@ class PaddleOCRProvider(OCRProvider):
                 f"(original error: {self._init_error!r}); the worker process needs a restart"
             ) from self._init_error
         if self._engine is None:
-            from paddleocr import PaddleOCR  # deferred: optional/heavy dependency, only needed on this path
+            from paddleocr import (
+                PaddleOCR,  # deferred: optional/heavy dependency, only needed on this path
+            )
 
             try:
                 self._engine = PaddleOCR(use_angle_cls=True, lang=self._lang, show_log=False)
@@ -80,13 +84,26 @@ class PaddleOCRProvider(OCRProvider):
     def _extract_from_image(self, file_path: str) -> OCRResult:
         engine = self._get_engine()
         result = engine.ocr(file_path, cls=True)
-        lines: list[str] = []
-        confidences: list[float] = []
-        for line in (result[0] if result and result[0] else []):
-            _, (text, confidence) = line
-            lines.append(text)
-            confidences.append(confidence)
+        return self._build_result_from_engine_output(result)
 
-        overall = sum(confidences) / len(confidences) if confidences else 0.0
-        page: OCRPageResult = {"page_number": 1, "text": "\n".join(lines), "confidence": overall}
+    def extract_text_from_image_bytes(self, image_bytes: bytes) -> OCRResult:
+        # PaddleOCR's .ocr() call takes a file path; write the already-decoded
+        # bytes (e.g. a rasterized PDF page) to a temp file rather than
+        # depending on in-memory-array support that varies across versions.
+        with tempfile.NamedTemporaryFile(suffix=".png") as tmp:
+            tmp.write(image_bytes)
+            tmp.flush()
+            engine = self._get_engine()
+            result = engine.ocr(tmp.name, cls=True)
+            return self._build_result_from_engine_output(result)
+
+    def _build_result_from_engine_output(self, result) -> OCRResult:
+        lines: list[OCRLineResult] = []
+        for line in (result[0] if result and result[0] else []):
+            box, (text, confidence) = line
+            lines.append({"text": text, "confidence": confidence, "box": box})
+
+        joined_text = "\n".join(line["text"] for line in lines)
+        overall = sum(line["confidence"] for line in lines) / len(lines) if lines else 0.0
+        page: OCRPageResult = {"page_number": 1, "text": joined_text, "confidence": overall, "lines": lines}
         return {"pages": [page], "overall_confidence": overall, "language_detected": self._lang}

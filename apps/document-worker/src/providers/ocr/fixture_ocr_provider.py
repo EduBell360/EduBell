@@ -24,3 +24,16 @@ class FixtureOCRProvider(OCRProvider):
             "overall_confidence": self._confidence,
             "language_detected": "en",
         }
+
+    def extract_text_from_image_bytes(self, image_bytes: bytes) -> OCRResult:
+        page: OCRPageResult = {
+            "page_number": 1,
+            "text": self._fixture_text,
+            "confidence": self._confidence,
+            "lines": [{"text": self._fixture_text, "confidence": self._confidence, "box": None}] if self._fixture_text else [],
+        }
+        return {
+            "pages": [page],
+            "overall_confidence": self._confidence,
+            "language_detected": "en",
+        }

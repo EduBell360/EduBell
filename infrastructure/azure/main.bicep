@@ -49,6 +49,9 @@ param azureFoundryEndpoint string
 @secure()
 param azureFoundryApiKey string
 
+@description('Azure AI Language endpoint for PII detection (PII redaction feature) — the SAME Azure AI Foundry (kind: AIServices) account above also serves this, just via its generic Cognitive Services host (e.g. https://<resource>.cognitiveservices.azure.com) rather than the openai.azure.com host azureFoundryEndpoint uses; verified live before wiring this. Deliberately reuses azureFoundryApiKey as the credential — no second secret to provision. Left empty (the default) until this is confirmed for the real production/staging account — PII_REDACTION_PROVIDER stays "none" until then (see the piiRedactionProvider var), so an empty value is safe, not a broken deploy.')
+param azureLanguageEndpoint string = ''
+
 @description('GoDaddy Professional Email mailbox password for support@edubell360.com (Phase 6). Left empty (the default) until the real mailbox password is available as a GitHub secret — EMAIL_PROVIDER stays "console" until then (see the emailProvider var), so an empty value is safe, not a broken deploy.')
 @secure()
 param smtpPassword string = ''
@@ -80,6 +83,12 @@ var smtpPort = 587
 var smtpUser = 'support@edubell360.com'
 var emailFromAddress = 'support@edubell360.com'
 var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
+
+// PII redaction (privacy/compliance — redact child/parent PII before either
+// OCR text or a low-confidence-scan image reaches the AI provider). Worker-
+// only, mirrors emailProvider's exact "stays inert until a real value shows
+// up" pattern above.
+var piiRedactionProvider = empty(azureLanguageEndpoint) ? 'none' : 'azure-language'
 
 // Staging-only: this subscription's Central India quota caps Container App
 // managedEnvironments at 1 per region (hit for real on production's first
@@ -479,6 +488,8 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_TEXT', value: 'gpt-4.1-mini' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
+            { name: 'PII_REDACTION_PROVIDER', value: piiRedactionProvider }
+            { name: 'AZURE_LANGUAGE_ENDPOINT', value: azureLanguageEndpoint }
           ]
         }
         {

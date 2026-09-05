@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
   "pillow>=10.4.0",
   "pypdf>=5.0.1",
+  "pymupdf>=1.24.10",
   "clamd>=1.0.2",
   "pyheif>=0.7.1; sys_platform != 'win32'",
 ]
@@ -14,9 +15,13 @@ dependencies = [
 # Heavy/vendor-specific deps kept optional so local dev (fixture providers only)
 # doesn't require a PaddleOCR/Claude install. Real deployments (Docker image)
 # install the full set — see Dockerfile.
+# pymupdf lives in base `dependencies` above (not here) since
+# pipeline/pdf_rasterize.py needs it for PII-redaction rasterization
+# independent of which AI_PROVIDER is configured (previously it was `ai`-only
+# because only azure_foundry_provider.py used it).
 ocr = ["paddleocr>=2.9.0", "paddlepaddle>=2.6.2"]
-ai = ["anthropic>=0.36.0", "openai>=1.51.0", "pymupdf>=1.24.10"]
-azure = ["azure-servicebus>=7.12.2"]
+ai = ["anthropic>=0.36.0", "openai>=1.51.0"]
+azure = ["azure-servicebus>=7.12.2", "azure-ai-textanalytics>=5.3.0"]
 storage = ["boto3>=1.35.0", "azure-storage-blob>=12.22.0"]
 dev = ["pytest>=8.3.3", "pytest-asyncio>=0.24.0", "black>=24.10.0", "ruff>=0.6.9"]
 
