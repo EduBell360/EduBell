@@ -74,6 +74,30 @@ export function endOfWeek(date: Date): Date {
   return end;
 }
 
+/// Monday-start week — deliberately separate from startOfWeek/endOfWeek
+/// above (Sunday-start, tied to MonthGridCalendar's weekday layout and the
+/// Timeline/List filter's "This Week" preset, which must keep behaving as
+/// it always has). Home page's weekly digest is explicitly Monday-Sunday
+/// per product spec, so it gets its own pair rather than changing shared
+/// behavior elsewhere.
+export function startOfWeekMonday(date: Date): Date {
+  const result = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = result.getDay(); // 0 (Sun) .. 6 (Sat)
+  result.setDate(result.getDate() - ((day + 6) % 7)); // back up to Monday
+  return result;
+}
+
+export function endOfWeekMonday(date: Date): Date {
+  const start = startOfWeekMonday(date);
+  return new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+}
+
+/// "Mon, 1 Sep" — Home page's per-event date line (spec: date, then event
+/// type icon, then event name, in that order).
+export function formatShortWeekdayDate(date: Date): string {
+  return date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+}
+
 /// Plain Date -> "YYYY-MM-DD", local time (not UTC via toISOString, which
 /// would roll a late-evening local date to the next day). Shared by Add
 /// Child and Edit Child when submitting DateOfBirthField's value.

@@ -1,43 +1,36 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
-import { colors } from "@edubell/ui";
-import type { AcademicEvent, Child } from "@edubell/shared-types";
+import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { router, useFocusEffect } from "expo-router";
+import { colors, spacing, typography } from "@edubell/ui";
+import type { Account, AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
 import { AddEventHeaderButton } from "../../../src/components/AddEventHeaderButton";
-import { DateGroupedEventList } from "../../../src/components/DateGroupedEventList";
-import { EventFilterBar } from "../../../src/components/EventFilterBar";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
-import { ALL_FILTERS, applyListFilters, type ListFilters } from "../../../src/utils/event-filters";
+import { WeekEventCard } from "../../../src/components/WeekEventCard";
+import { relevantDate, upcomingFirst } from "../../../src/utils/event-sort";
+import { endOfWeekMonday, startOfWeekMonday } from "../../../src/utils/month";
 
-/// List View (spec wireframe, footer item i) — the default landing tab.
-/// Renamed from the old flat "All Events" screen; its rendering is now the
-/// old date-grouped Calendar agenda instead (the flat list is retired).
-/// Chronological ascending order, auto-scrolled to the most recently added
-/// event rather than sorted newest-first (explicit user instruction).
-export default function ListViewScreen() {
-  const params = useLocalSearchParams<{ date?: string }>();
+/// Home (spec: the landing tab) — a weekly digest, not a full event list
+/// (the old flat/timeline rendering that used to live here moved into the
+/// Calendar tab as its own "Timeline" view — see monthly.tsx). Shows the
+/// parent's first name and every applicable child's events for the current
+/// Monday-Sunday week only.
+export default function HomeScreen() {
+  const [profile, setProfile] = useState<Account | null>(null);
   const [events, setEvents] = useState<AcademicEvent[]>([]);
   const [children, setChildren] = useState<Child[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<ListFilters>(ALL_FILTERS);
-
-  // A date param arrives from the Monthly/Calendar views' "Show details"
-  // hand-off — it always wins over whatever filter was active before.
-  useFocusEffect(
-    useCallback(() => {
-      if (params.date) {
-        setFilters((current) => (current.date === params.date ? current : { ...ALL_FILTERS, date: params.date! }));
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [params.date]),
-  );
 
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      Promise.all([apiClient.get<AcademicEvent[]>("/events"), apiClient.get<Child[]>("/children")])
-        .then(([eventsResult, childrenResult]) => {
+      Promise.all([
+        apiClient.get<Account>("/parents/me"),
+        apiClient.get<AcademicEvent[]>("/events"),
+        apiClient.get<Child[]>("/children"),
+      ])
+        .then(([profileResult, eventsResult, childrenResult]) => {
+          setProfile(profileResult);
           setEvents(eventsResult);
           setChildren(childrenResult);
         })
@@ -45,23 +38,42 @@ export default function ListViewScreen() {
     }, []),
   );
 
-  const filtered = applyListFilters(events, filters);
+  const weekStart = startOfWeekMonday(new Date());
+  const weekEnd = endOfWeekMonday(new Date());
+  const thisWeek = upcomingFirst(
+    events.filter((event) => {
+      const date = relevantDate(event);
+      return date !== null && date >= weekStart && date <= weekEnd;
+    }),
+  );
+  const firstName = profile?.displayName?.trim().split(" ")[0] || "Parent";
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="List View" mode="menu" trailing={<AddEventHeaderButton />} />
-      <EventFilterBar filters={filters} onChange={setFilters} children={children} />
+      <ScreenHeader title="Home" mode="menu" trailing={<AddEventHeaderButton />} />
       {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
-        <DateGroupedEventList
-          events={filtered}
-          emptyIcon="calendar-outline"
-          emptyText="No events match these filters."
-          scrollToNewest
-          fromPath="/(app)/(tabs)/list"
+        <FlatList
+          data={thisWeek}
+          keyExtractor={(event) => event.id}
+          contentContainerStyle={styles.content}
+          ListHeaderComponent={
+            <View style={styles.heading}>
+              <Text style={styles.welcome}>Welcome {firstName}!</Text>
+              <Text style={styles.subheading}>This is how your week looks</Text>
+            </View>
+          }
+          renderItem={({ item }) => (
+            <WeekEventCard
+              event={item}
+              childName={children.find((child) => child.id === item.childId)?.firstName ?? ""}
+              onPress={() => router.push({ pathname: `/(app)/events/${item.id}`, params: { from: "/(app)/(tabs)/list" } })}
+            />
+          )}
+          ListEmptyComponent={<Text style={styles.empty}>No events this week.</Text>}
         />
       )}
     </View>
@@ -77,5 +89,26 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  content: {
+    padding: spacing.lg,
+  },
+  heading: {
+    marginBottom: spacing.lg,
+  },
+  welcome: {
+    ...typography.title,
+    color: colors.text,
+  },
+  subheading: {
+    ...typography.body,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
+  },
+  empty: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: "center",
+    marginTop: spacing.xl,
   },
 });

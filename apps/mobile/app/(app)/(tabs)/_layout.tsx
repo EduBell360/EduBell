@@ -7,7 +7,11 @@ import { colors } from "@edubell/ui";
 /// expo-router@3.5.23, no hand-rolled tab bar needed. Each screen still
 /// renders its own ScreenHeader (headerShown: false here, same convention
 /// as the parent Stack in (app)/_layout.tsx) so the hamburger menu keeps
-/// working identically across every tab.
+/// working identically across every tab. Route/file names (list, monthly)
+/// intentionally don't match their tab titles (Home, Calendar) — renaming
+/// the files would mean updating the ~10 places that hardcode
+/// "/(app)/(tabs)/list" as the post-login landing route for zero
+/// user-visible benefit, since the route segment itself is never shown.
 export default function TabsLayout() {
   return (
     <Tabs
@@ -21,16 +25,24 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="list"
         options={{
-          title: "List",
-          tabBarIcon: ({ color, size }) => <Ionicons name="list-outline" size={size} color={color} />,
+          title: "Home",
+          tabBarIcon: ({ color, size }) => <Ionicons name="home-outline" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="inbox"
+        options={{
+          title: "Inbox",
+          tabBarIcon: ({ color, size }) => <Ionicons name="file-tray-outline" size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="monthly"
         options={{
-          title: "Monthly",
-          // Pie and Calendar merged onto one page (in-page ViewModeToggle) —
-          // this generic calendar glyph represents both, not just the grid.
+          title: "Calendar",
+          // Pie, Calendar grid, and Timeline all merged onto one page
+          // (in-page ViewModeToggle) — this generic calendar glyph
+          // represents all three, not just the grid.
           tabBarIcon: ({ color, size }) => <Ionicons name="calendar-outline" size={size} color={color} />,
         }}
       />
