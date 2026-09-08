@@ -479,8 +479,11 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           // the PII-redaction path rasterizes every page, runs PaddleOCR,
           // draws redactions, then base64-encodes images for the vision
           // call, all in one process -- 2Gi wasn't enough headroom for that
-          // combined with PaddleOCR/PaddlePaddle's own footprint.
-          resources: { cpu: json('2.0'), memory: '4Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
+          // combined with PaddleOCR/PaddlePaddle's own footprint. Consumption
+          // Container Apps cap *total* CPU+memory across every container in
+          // the replica at 2.0 vCPU/4Gi -- clamav below is shrunk to make
+          // room, since that's the platform ceiling, not a number we chose.
+          resources: { cpu: json('1.5'), memory: '3Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
           env: [
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
@@ -517,7 +520,9 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           // practice.
           name: 'clamav'
           image: 'clamav/clamav:1.4-debian'
-          resources: { cpu: json('1.0'), memory: '2Gi' }
+          // Shrunk from 1.0/2Gi to make room for document-worker's bump
+          // above within the replica's fixed 2.0 vCPU/4Gi total ceiling.
+          resources: { cpu: json('0.5'), memory: '1Gi' }
         }
       ]
       scale: {
