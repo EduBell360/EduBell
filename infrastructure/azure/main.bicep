@@ -475,7 +475,12 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'document-worker'
           image: '${acrLoginServer}/edubell-document-worker:${workerImageTag}'
-          resources: { cpu: json('1.0'), memory: '2Gi' } // PaddleOCR/vision-fallback headroom
+          // Bumped from 1.0/2Gi after a live OOMKilled crash loop (exit 137):
+          // the PII-redaction path rasterizes every page, runs PaddleOCR,
+          // draws redactions, then base64-encodes images for the vision
+          // call, all in one process -- 2Gi wasn't enough headroom for that
+          // combined with PaddleOCR/PaddlePaddle's own footprint.
+          resources: { cpu: json('2.0'), memory: '4Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
           env: [
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
