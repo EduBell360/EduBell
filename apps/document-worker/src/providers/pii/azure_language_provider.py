@@ -32,11 +32,12 @@ from .base import PIIEntity, PIIRedactionProvider, RedactionResult
 
 logger = logging.getLogger(__name__)
 
-# Azure AI Language's synchronous analyze-text endpoint accepts a batch of
-# documents per call; this is a conservative default well under commonly
-# documented tier limits -- verify the current limit for the deployed tier
-# before relying on a larger batch size in production.
-BATCH_SIZE = 25
+# Azure AI Language's synchronous analyze-text endpoint on this deployed
+# resource rejects anything over 5 documents per call: confirmed live via
+# InvalidDocumentBatch ("Batch request contains too many records. Max 5
+# records are permitted.") once this path actually ran in production --
+# the original 25 was an unverified guess (see prior revision's comment).
+BATCH_SIZE = 5
 
 REDACTION_CHAR = "*"
 
