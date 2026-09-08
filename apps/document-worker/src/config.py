@@ -42,6 +42,8 @@ class WorkerConfig:
     clamav_host: str
     clamav_port: int
     upload_max_pdf_pages: int
+    pii_redaction_provider: str
+    azure_language_endpoint: str | None
 
 
 def load_config() -> WorkerConfig:
@@ -75,4 +77,6 @@ def load_config() -> WorkerConfig:
         clamav_host=os.environ.get("CLAMAV_HOST", "localhost"),
         clamav_port=int(os.environ.get("CLAMAV_PORT", "3310")),
         upload_max_pdf_pages=int(os.environ.get("UPLOAD_MAX_PDF_PAGES", "30")),
+        pii_redaction_provider=os.environ.get("PII_REDACTION_PROVIDER", "none"),
+        azure_language_endpoint=os.environ.get("AZURE_LANGUAGE_ENDPOINT"),
     )

@@ -1,29 +1,37 @@
 import type { AcademicDocument } from "@edubell/shared-types";
 import { ApiError } from "@edubell/api-client";
+import { File, UploadType } from "expo-file-system";
 import { apiBaseUrl, tokenStorage } from "./client";
 
-/// The one deliberate exception to "ApiClient is the only way to talk to
-/// the API" (client.ts): ApiClient always sends application/json, and a
-/// file upload needs multipart/form-data with a browser/RN-generated
-/// boundary — something `fetch` only does correctly when FormData is the
-/// body and Content-Type is left unset. Kept separate rather than
-/// generalizing ApiClient for a body shape every other endpoint doesn't use.
+/// The one deliberate exception to "ApiClient is the only way to talk to the
+/// API" (client.ts) — a file upload needs multipart/form-data. This used to
+/// be a raw `fetch` with a hand-built `FormData` part (`{uri, name, type}`),
+/// which is the classic RN pattern — but React Native's New Architecture
+/// (default since this app's Expo SDK 54->57 upgrade) rejects that object
+/// shape outright with "Unsupported FormData part implementation" the moment
+/// it's serialized, before any network call happens. expo-file-system's
+/// upload task encodes multipart natively instead, sidestepping RN's bridge
+/// entirely.
 export async function uploadDocument(file: { uri: string; name: string; mimeType: string }): Promise<AcademicDocument> {
   const token = await tokenStorage.getAccessToken();
-  const formData = new FormData();
-  // React Native's FormData accepts this {uri,name,type} shape directly —
-  // it is not a real Blob, but RN's fetch polyfill knows how to stream it.
-  formData.append("file", { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
-
-  const response = await fetch(`${apiBaseUrl}/api/v1/documents`, {
-    method: "POST",
+  const task = new File(file.uri).createUploadTask(`${apiBaseUrl}/api/v1/documents`, {
+    uploadType: UploadType.MULTIPART,
+    fieldName: "file",
+    mimeType: file.mimeType,
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: formData,
   });
+  const response = await task.uploadAsync();
 
-  const isJson = response.headers.get("content-type")?.includes("application/json");
-  const body = isJson ? await response.json().catch(() => undefined) : undefined;
-  if (!response.ok) {
+  const contentType = Object.entries(response.headers).find(([key]) => key.toLowerCase() === "content-type")?.[1];
+  let body: unknown;
+  if (contentType?.includes("application/json")) {
+    try {
+      body = JSON.parse(response.body);
+    } catch {
+      body = undefined;
+    }
+  }
+  if (response.status < 200 || response.status >= 300) {
     throw new ApiError(response.status, body);
   }
   return body as AcademicDocument;

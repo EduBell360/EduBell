@@ -44,6 +44,8 @@ def _config(tmp_path, queue_provider="local-fs") -> WorkerConfig:
         clamav_host="localhost",
         clamav_port=3310,
         upload_max_pdf_pages=30,
+        pii_redaction_provider="none",
+        azure_language_endpoint=None,
     )
 
 

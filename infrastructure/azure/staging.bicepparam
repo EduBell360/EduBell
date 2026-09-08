@@ -18,6 +18,10 @@ param corsAllowedOrigins = 'https://staging-admin.edubell.example'
 // by this template.
 param azureFoundryEndpoint = '<https://your-foundry-resource.openai.azure.com/>'
 param azureFoundryApiKey = '<azure-ai-foundry-api-key>'
+// Optional — leave unset (defaults to '') to keep PII_REDACTION_PROVIDER=none.
+// Same account as above, just its generic Cognitive Services host — verified
+// live that azureFoundryApiKey already authenticates it too.
+// param azureLanguageEndpoint = '<https://your-foundry-resource.cognitiveservices.azure.com>'
 // Optional — leave unset (defaults to '') to keep EMAIL_PROVIDER=console.
 // param smtpPassword = '<godaddy-mailbox-password>'
 param apiMinReplicas = 0

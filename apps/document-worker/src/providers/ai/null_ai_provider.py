@@ -19,7 +19,7 @@ class NullAIProvider(AIProvider):
         prompt_version: str,
         ocr_text: str,
         context: dict[str, Any],
-        document_bytes: bytes | None = None,
+        document_bytes: bytes | list[bytes] | None = None,
         mime_type: str | None = None,
     ) -> dict[str, Any]:
         logger.warning("NullAIProvider.classify_and_extract called (prompt_version=%s) — returning empty stub.", prompt_version)

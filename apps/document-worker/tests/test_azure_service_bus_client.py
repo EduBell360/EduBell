@@ -50,6 +50,8 @@ def _config(queue_provider: str = "azure-service-bus", conn_str: str | None = "E
         clamav_host="localhost",
         clamav_port=3310,
         upload_max_pdf_pages=30,
+        pii_redaction_provider="none",
+        azure_language_endpoint=None,
     )
 
 

@@ -7,6 +7,7 @@ actually takes effect).
 
 from __future__ import annotations
 
+import base64
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -53,6 +54,8 @@ def _config(
         clamav_host="localhost",
         clamav_port=3310,
         upload_max_pdf_pages=30,
+        pii_redaction_provider="none",
+        azure_language_endpoint=None,
     )
 
 
@@ -189,6 +192,52 @@ def test_omits_the_known_children_preamble_when_context_has_no_children():
 
     user_content = fake_client.chat.completions.create.call_args.kwargs["messages"][1]["content"]
     assert all("Known children" not in block.get("text", "") for block in user_content)
+
+
+def test_uses_max_completion_tokens_not_max_tokens():
+    # Real production bug: gpt-5-mini (the vision-fallback deployment)
+    # rejects the legacy `max_tokens` param outright ("Unsupported
+    # parameter... Use 'max_completion_tokens' instead") -- confirmed via a
+    # live 400 from Azure OpenAI. `max_completion_tokens` is the current
+    # param across the Chat Completions API and works for both deployments.
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _fake_tool_call_response({"isAcademicallyRelevant": False, "events": []})
+
+    with patch("openai.AzureOpenAI") as mock_azure_openai:
+        mock_azure_openai.return_value = fake_client
+        provider = AzureFoundryProvider(_config())
+        provider.classify_and_extract("v1", "text", {})
+
+    call = fake_client.chat.completions.create.call_args
+    assert "max_tokens" not in call.kwargs
+    assert call.kwargs["max_completion_tokens"] == 4096
+
+
+def test_list_of_bytes_document_bytes_skips_rasterization_and_sends_each_as_an_image():
+    # PII-redaction path (pipeline/extract.py): a no-text-layer PDF's pages
+    # are rasterized + redacted upstream before classify_and_extract is ever
+    # called, so document_bytes arrives as an already-rasterized list --
+    # must NOT be re-rasterized (that would silently discard the redaction).
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _fake_tool_call_response({"isAcademicallyRelevant": False, "events": []})
+
+    with (
+        patch("openai.AzureOpenAI") as mock_azure_openai,
+        patch("pymupdf.open") as mock_pymupdf_open,
+    ):
+        mock_azure_openai.return_value = fake_client
+        provider = AzureFoundryProvider(_config())
+        provider.classify_and_extract(
+            "v1", "", {}, document_bytes=[b"redacted-page-1", b"redacted-page-2"], mime_type="application/pdf"
+        )
+
+    mock_pymupdf_open.assert_not_called()
+    call = fake_client.chat.completions.create.call_args
+    user_content = call.kwargs["messages"][1]["content"]
+    image_blocks = [block for block in user_content if block["type"] == "image_url"]
+    assert len(image_blocks) == 2
+    assert image_blocks[0]["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(b'redacted-page-1').decode('ascii')}"
+    assert image_blocks[1]["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(b'redacted-page-2').decode('ascii')}"
 
 
 def test_retries_a_connectivity_blip_via_the_shared_retry_helper():

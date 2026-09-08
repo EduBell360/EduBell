@@ -49,6 +49,9 @@ param azureFoundryEndpoint string
 @secure()
 param azureFoundryApiKey string
 
+@description('Azure AI Language endpoint for PII detection (PII redaction feature) — the SAME Azure AI Foundry (kind: AIServices) account above also serves this, just via its generic Cognitive Services host (e.g. https://<resource>.cognitiveservices.azure.com) rather than the openai.azure.com host azureFoundryEndpoint uses; verified live before wiring this. Deliberately reuses azureFoundryApiKey as the credential — no second secret to provision. Left empty (the default) until this is confirmed for the real production/staging account — PII_REDACTION_PROVIDER stays "none" until then (see the piiRedactionProvider var), so an empty value is safe, not a broken deploy.')
+param azureLanguageEndpoint string = ''
+
 @description('GoDaddy Professional Email mailbox password for support@edubell360.com (Phase 6). Left empty (the default) until the real mailbox password is available as a GitHub secret — EMAIL_PROVIDER stays "console" until then (see the emailProvider var), so an empty value is safe, not a broken deploy.')
 @secure()
 param smtpPassword string = ''
@@ -80,6 +83,12 @@ var smtpPort = 587
 var smtpUser = 'support@edubell360.com'
 var emailFromAddress = 'support@edubell360.com'
 var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
+
+// PII redaction (privacy/compliance — redact child/parent PII before either
+// OCR text or a low-confidence-scan image reaches the AI provider). Worker-
+// only, mirrors emailProvider's exact "stays inert until a real value shows
+// up" pattern above.
+var piiRedactionProvider = empty(azureLanguageEndpoint) ? 'none' : 'azure-language'
 
 // Staging-only: this subscription's Central India quota caps Container App
 // managedEnvironments at 1 per region (hit for real on production's first
@@ -466,7 +475,24 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'document-worker'
           image: '${acrLoginServer}/edubell-document-worker:${workerImageTag}'
-          resources: { cpu: json('1.0'), memory: '2Gi' } // PaddleOCR/vision-fallback headroom
+          // Bumped from 1.0/2Gi after a live OOMKilled crash loop (exit 137):
+          // the PII-redaction path rasterizes every page, runs PaddleOCR,
+          // draws redactions, then base64-encodes images for the vision
+          // call, all in one process -- 2Gi wasn't enough headroom for that
+          // combined with PaddleOCR/PaddlePaddle's own footprint. Consumption
+          // Container Apps cap *total* CPU+memory across every container in
+          // the replica at 2.0 vCPU/4Gi (confirmed live -- an earlier 2.0/4Gi
+          // attempt here failed deployment outright for exceeding it), so
+          // clamav below is shrunk to share that fixed ceiling rather than a
+          // number either container actually wants. A first split (1.5/3Gi
+          // here, 0.5/1Gi clamav) then OOMKilled clamav instead -- its
+          // signature databases alone need ~800Mi-1Gi loaded. Splitting
+          // clamav into its own Container App would remove this tradeoff
+          // entirely, but requires TCP ingress, which needs a Dedicated
+          // (always-billed, non-scale-to-zero) workload profile on this
+          // shared staging+production environment -- deferred as a bigger,
+          // costlier change than this incident fix warrants.
+          resources: { cpu: json('1.25'), memory: '2.5Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
           env: [
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
@@ -479,6 +505,8 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_TEXT', value: 'gpt-4.1-mini' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
+            { name: 'PII_REDACTION_PROVIDER', value: piiRedactionProvider }
+            { name: 'AZURE_LANGUAGE_ENDPOINT', value: azureLanguageEndpoint }
           ]
         }
         {
@@ -501,7 +529,12 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           // practice.
           name: 'clamav'
           image: 'clamav/clamav:1.4-debian'
-          resources: { cpu: json('1.0'), memory: '2Gi' }
+          // Shrunk from 1.0/2Gi to make room for document-worker's bump
+          // above within the replica's fixed 2.0 vCPU/4Gi total ceiling.
+          // A first attempt at 0.5/1Gi OOMKilled clamav itself -- its
+          // signature databases alone need roughly 800Mi-1Gi loaded, so
+          // 1Gi with zero scan-time headroom wasn't enough.
+          resources: { cpu: json('0.75'), memory: '1.5Gi' }
         }
       ]
       scale: {

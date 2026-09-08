@@ -44,7 +44,7 @@ class ClaudeProvider(AIProvider):
         prompt_version: str,
         ocr_text: str,
         context: dict[str, Any],
-        document_bytes: bytes | None = None,
+        document_bytes: bytes | list[bytes] | None = None,
         mime_type: str | None = None,
     ) -> dict[str, Any]:
         client = self._get_client()
@@ -55,13 +55,26 @@ class ClaudeProvider(AIProvider):
             # Vision fallback (spec §25) — only reached for low-OCR-confidence
             # documents, never for every upload (spec §25/§56 cost control).
             # Claude reads PDFs and images natively; no local rasterization
-            # of PDF pages is needed on this worker's side.
-            content.append(
-                {
-                    "type": "document" if mime_type == "application/pdf" else "image",
-                    "source": {"type": "base64", "media_type": mime_type, "data": base64.b64encode(document_bytes).decode("ascii")},
-                },
-            )
+            # of PDF pages is needed on this worker's side -- EXCEPT when
+            # document_bytes arrives as a list: that's a PDF with no text
+            # layer whose pages were rasterized (and redacted) upstream in
+            # pipeline/extract.py, so each page goes as its own image block
+            # rather than one native PDF document block.
+            if isinstance(document_bytes, list):
+                for image_bytes in document_bytes:
+                    content.append(
+                        {
+                            "type": "image",
+                            "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(image_bytes).decode("ascii")},
+                        },
+                    )
+            else:
+                content.append(
+                    {
+                        "type": "document" if mime_type == "application/pdf" else "image",
+                        "source": {"type": "base64", "media_type": mime_type, "data": base64.b64encode(document_bytes).decode("ascii")},
+                    },
+                )
         known_children = format_known_children(context.get("children") or [])
         if known_children:
             content.append({"type": "text", "text": f"Known children on this account: {known_children}"})

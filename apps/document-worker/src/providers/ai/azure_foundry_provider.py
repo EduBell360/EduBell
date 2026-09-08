@@ -36,6 +36,7 @@ import logging
 from typing import Any
 
 from ...config import WorkerConfig
+from ...pipeline.pdf_rasterize import DEFAULT_RASTER_DPI, rasterize_pdf_pages
 from .base import AIProvider
 from .prompts import format_known_children, get_prompt
 from .retry import retry_with_backoff
@@ -44,11 +45,6 @@ from .schema import EXTRACTION_TOOL_SCHEMA, validate_candidates
 logger = logging.getLogger(__name__)
 
 MAX_TOKENS = 4096
-
-# Text-legibility/image-token-cost tradeoff for the rasterized pages sent on
-# the vision-fallback path — higher DPI means more image tokens billed per
-# page for marginal legibility gain past this point.
-PDF_RASTER_DPI = 150
 
 # See module docstring — bounds vision-fallback cost for a long PDF with
 # poor OCR confidence. Extraction-relevant content (dates, event details)
@@ -67,17 +63,6 @@ def _tool_to_function(tool_schema: dict[str, Any]) -> dict[str, Any]:
             "parameters": tool_schema["input_schema"],
         },
     }
-
-
-def _rasterize_pdf_to_images(document_bytes: bytes) -> list[bytes]:
-    import pymupdf  # deferred: optional/heavy dependency, only needed on this path
-
-    images: list[bytes] = []
-    with pymupdf.open(stream=document_bytes, filetype="pdf") as doc:
-        for page in list(doc)[:PDF_VISION_MAX_PAGES]:
-            pixmap = page.get_pixmap(dpi=PDF_RASTER_DPI)
-            images.append(pixmap.tobytes(output="png"))
-    return images
 
 
 class AzureFoundryProvider(AIProvider):
@@ -118,7 +103,7 @@ class AzureFoundryProvider(AIProvider):
         prompt_version: str,
         ocr_text: str,
         context: dict[str, Any],
-        document_bytes: bytes | None = None,
+        document_bytes: bytes | list[bytes] | None = None,
         mime_type: str | None = None,
     ) -> dict[str, Any]:
         client = self._get_client()
@@ -131,8 +116,17 @@ class AzureFoundryProvider(AIProvider):
             # Vision fallback (spec §25) -- only reached for low-OCR-confidence
             # documents, never for every upload (spec §25/§56 cost control).
             deployment = self._config.azure_foundry_deployment_vision
-            images = _rasterize_pdf_to_images(document_bytes) if mime_type == "application/pdf" else [document_bytes]
-            image_mime = "image/png" if mime_type == "application/pdf" else mime_type
+            if isinstance(document_bytes, list):
+                # Already-rasterized (and, on the redaction path, already
+                # redacted) page images -- skip re-rasterizing.
+                images = document_bytes
+                image_mime = "image/png"
+            elif mime_type == "application/pdf":
+                images = rasterize_pdf_pages(document_bytes, max_pages=PDF_VISION_MAX_PAGES, dpi=DEFAULT_RASTER_DPI)
+                image_mime = "image/png"
+            else:
+                images = [document_bytes]
+                image_mime = mime_type
             for image_bytes in images:
                 content.append(
                     {
@@ -153,7 +147,7 @@ class AzureFoundryProvider(AIProvider):
         response = retry_with_backoff(
             lambda: client.chat.completions.create(
                 model=deployment,
-                max_tokens=MAX_TOKENS,
+                max_completion_tokens=MAX_TOKENS,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": content},

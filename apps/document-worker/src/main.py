@@ -21,6 +21,7 @@ from .config import load_config
 from .handlers import process_requested_handler, scan_requested_handler
 from .providers.ai.factory import get_ai_provider
 from .providers.ocr.factory import get_ocr_provider
+from .providers.pii.factory import get_pii_provider
 from .queue_client.base import DOCUMENT_PROCESS_REQUESTED, DOCUMENT_SCAN_REQUESTED
 from .queue_client.factory import get_queue_client
 from .storage_client.factory import get_storage_client
@@ -46,17 +47,20 @@ def main() -> None:
     storage_client = get_storage_client(config)
     ocr_provider = get_ocr_provider(config)
     ai_provider = get_ai_provider(config)
+    pii_provider = get_pii_provider(config)
 
     # Handlers need the queue client (to publish their completion message)
-    # and storage/OCR/AI clients — bound in explicitly rather than reached
-    # for via a global/singleton.
+    # and storage/OCR/AI/PII clients — bound in explicitly rather than
+    # reached for via a global/singleton.
     queue_client.subscribe(
         DOCUMENT_SCAN_REQUESTED,
         lambda message: scan_requested_handler.handle(message, queue_client, storage_client, config),
     )
     queue_client.subscribe(
         DOCUMENT_PROCESS_REQUESTED,
-        lambda message: process_requested_handler.handle(message, queue_client, storage_client, ocr_provider, ai_provider, config),
+        lambda message: process_requested_handler.handle(
+            message, queue_client, storage_client, ocr_provider, ai_provider, pii_provider, config
+        ),
     )
 
     logger.info("Listening on '%s' and '%s'.", DOCUMENT_SCAN_REQUESTED, DOCUMENT_PROCESS_REQUESTED)

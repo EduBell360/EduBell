@@ -29,6 +29,7 @@ from src.pipeline.extract import extract_candidate_events
 from src.providers.ai.fixture_ai_provider import FixtureAIProvider
 from src.providers.ai.schema import validate_candidates
 from src.providers.ocr.fixture_ocr_provider import FixtureOCRProvider
+from src.providers.pii.null_provider import NullPIIProvider
 
 FIXTURES_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "ai-documents"
 OCR_CONFIDENCE_THRESHOLD = 0.6  # mirrors packages/config/src/env.schema.ts's default
@@ -82,7 +83,9 @@ def test_fixture_round_trips_through_extract_candidate_events(entry, tmp_path, c
             "application/pdf",
             ocr_provider,
             ai_provider,
+            NullPIIProvider(),
             ocr_confidence_threshold=OCR_CONFIDENCE_THRESHOLD,
+            max_pdf_pages=30,
             context={},
         )
 
