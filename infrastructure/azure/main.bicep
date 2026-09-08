@@ -481,9 +481,18 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           // call, all in one process -- 2Gi wasn't enough headroom for that
           // combined with PaddleOCR/PaddlePaddle's own footprint. Consumption
           // Container Apps cap *total* CPU+memory across every container in
-          // the replica at 2.0 vCPU/4Gi -- clamav below is shrunk to make
-          // room, since that's the platform ceiling, not a number we chose.
-          resources: { cpu: json('1.5'), memory: '3Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
+          // the replica at 2.0 vCPU/4Gi (confirmed live -- an earlier 2.0/4Gi
+          // attempt here failed deployment outright for exceeding it), so
+          // clamav below is shrunk to share that fixed ceiling rather than a
+          // number either container actually wants. A first split (1.5/3Gi
+          // here, 0.5/1Gi clamav) then OOMKilled clamav instead -- its
+          // signature databases alone need ~800Mi-1Gi loaded. Splitting
+          // clamav into its own Container App would remove this tradeoff
+          // entirely, but requires TCP ingress, which needs a Dedicated
+          // (always-billed, non-scale-to-zero) workload profile on this
+          // shared staging+production environment -- deferred as a bigger,
+          // costlier change than this incident fix warrants.
+          resources: { cpu: json('1.25'), memory: '2.5Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
           env: [
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
@@ -522,7 +531,10 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           image: 'clamav/clamav:1.4-debian'
           // Shrunk from 1.0/2Gi to make room for document-worker's bump
           // above within the replica's fixed 2.0 vCPU/4Gi total ceiling.
-          resources: { cpu: json('0.5'), memory: '1Gi' }
+          // A first attempt at 0.5/1Gi OOMKilled clamav itself -- its
+          // signature databases alone need roughly 800Mi-1Gi loaded, so
+          // 1Gi with zero scan-time headroom wasn't enough.
+          resources: { cpu: json('0.75'), memory: '1.5Gi' }
         }
       ]
       scale: {
