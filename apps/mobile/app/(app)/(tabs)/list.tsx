@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, typography } from "@edubell/ui";
 import type { Account, AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
@@ -63,7 +64,7 @@ export default function HomeScreen() {
           ListHeaderComponent={
             <View style={styles.heading}>
               <Text style={styles.welcome}>Welcome {firstName}!</Text>
-              <Text style={styles.subheading}>This is how your week looks</Text>
+              <Text style={styles.subheading}>This is how your week looks like...</Text>
             </View>
           }
           renderItem={({ item }) => (
@@ -73,7 +74,12 @@ export default function HomeScreen() {
               onPress={() => router.push({ pathname: `/(app)/events/${item.id}`, params: { from: "/(app)/(tabs)/list" } })}
             />
           )}
-          ListEmptyComponent={<Text style={styles.empty}>No events this week.</Text>}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="happy-outline" size={32} color={colors.textMuted} />
+              <Text style={styles.emptyText}>You do not have any events this week</Text>
+            </View>
+          }
         />
       )}
     </View>
@@ -106,9 +112,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   empty: {
+    alignItems: "center",
+    marginTop: spacing.xl,
+    gap: spacing.sm,
+  },
+  emptyText: {
     ...typography.body,
     color: colors.textMuted,
     textAlign: "center",
-    marginTop: spacing.xl,
   },
 });

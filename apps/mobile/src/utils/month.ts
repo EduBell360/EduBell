@@ -92,10 +92,13 @@ export function endOfWeekMonday(date: Date): Date {
   return new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
 }
 
-/// "Mon, 1 Sep" — Home page's per-event date line (spec: date, then event
-/// type icon, then event name, in that order).
-export function formatShortWeekdayDate(date: Date): string {
-  return date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+const WEEKDAY_ABBREV = ["SUN", "MON", "TUE", "WED", "THURS", "FRI", "SAT"];
+
+/// "WED" / "THURS" — Home page's per-event date badge (spec: day-of-week
+/// only, not a full date, since every event shown is already within the
+/// current week).
+export function formatWeekdayAbbrev(date: Date): string {
+  return WEEKDAY_ABBREV[date.getDay()];
 }
 
 /// Plain Date -> "YYYY-MM-DD", local time (not UTC via toISOString, which
