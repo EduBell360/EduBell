@@ -57,7 +57,7 @@ class PaddleOCRProvider(OCRProvider):
             )
 
             try:
-                self._engine = PaddleOCR(use_angle_cls=True, lang=self._lang, show_log=False)
+                self._engine = PaddleOCR(use_angle_cls=True, lang=self._lang)
             except Exception as exc:
                 self._init_error = exc
                 raise
