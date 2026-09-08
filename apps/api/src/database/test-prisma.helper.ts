@@ -313,6 +313,11 @@ export interface FakeDocument {
   mimeType: string;
   sizeBytes: bigint;
   contentHash: string;
+  // Optional (unlike the other fields here) to match real Prisma's
+  // generated create-input type for a nullable column with no default —
+  // it's never required, so existing document-creation call sites in
+  // tests that predate the paste-text feature don't need to pass it.
+  rawText?: string | null;
   storageKeyQuarantine: string | null;
   storageKeyProcessing: string | null;
   storageKeyCanonical: string | null;

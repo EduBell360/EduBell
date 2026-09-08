@@ -64,6 +64,7 @@ enum CreatedByType {
 enum InputSourceType {
   DOCUMENT_UPLOAD
   MANUAL_ENTRY
+  PASTED_TEXT
 }
 
 enum OriginType {
@@ -258,6 +259,9 @@ model Document {
   mimeType             String         @map("mime_type")
   sizeBytes            BigInt         @map("size_bytes")
   contentHash          String         @map("content_hash")
+  // Set only for a pasted-text "document" (paste-text feature) — no file
+  // behind it at all, so every storageKey* below stays null for these rows.
+  rawText              String?        @map("raw_text")
   storageKeyQuarantine String?        @map("storage_key_quarantine")
   storageKeyProcessing String?        @map("storage_key_processing")
   storageKeyCanonical  String?        @map("storage_key_canonical")

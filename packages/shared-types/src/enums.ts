@@ -40,6 +40,7 @@ export enum CreatedByType {
 export enum InputSourceType {
   DOCUMENT_UPLOAD = "DOCUMENT_UPLOAD",
   MANUAL_ENTRY = "MANUAL_ENTRY",
+  PASTED_TEXT = "PASTED_TEXT",
 }
 
 export enum OriginType {

@@ -1,9 +1,10 @@
-import { BadRequestException, Controller, Get, Param, Post, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Param, Post, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiConsumes, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
 import { DocumentsService } from "./documents.service";
+import { CreateTextDocumentDto } from "./dto/create-text-document.dto";
 import { DocumentResponseDto } from "./dto/document-response.dto";
 
 /// A hardcoded hard ceiling on top of DocumentValidationService's
@@ -49,6 +50,15 @@ export class DocumentsController {
       throw new BadRequestException("No file was uploaded (expected a multipart/form-data 'file' field).");
     }
     return this.documentsService.upload(account.id, { buffer: file.buffer, originalname: file.originalname });
+  }
+
+  @Post("text")
+  @ApiOkResponse({ type: DocumentResponseDto })
+  // Same rationale as upload()'s throttle — this enters the same async
+  // AI-extraction pipeline, just skipping the file/scan stage entirely.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  uploadText(@CurrentAccount() account: AccountContext, @Body() dto: CreateTextDocumentDto): Promise<DocumentResponseDto> {
+    return this.documentsService.uploadText(account.id, dto.text);
   }
 
   @Post(":id/reprocess")
