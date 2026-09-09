@@ -278,6 +278,53 @@ describe("Critical end-to-end flows (spec §61)", () => {
         .expect(201);
       expect(res.body.status).toBe(DocumentStatus.PROCESSING);
     });
+
+    it("an event the child-matcher can't confidently assign is still created (childId: null) — not silently dropped — and can be assigned via Review Extracted Events", async () => {
+      const upload = await request(app.getHttpServer())
+        .post("/api/v1/documents/text")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ text: "Grandparents' Day Celebration on 13th September, 9:30 to 11:00 AM. Kindly RSVP." })
+        .expect(201);
+      const documentId = upload.body.id;
+
+      await queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_COMPLETED, {
+        documentId,
+        accountId: "irrelevant-to-this-listener",
+        status: "COMPLETED",
+        ocrConfidence: 1.0,
+        isAcademicallyRelevant: true,
+        events: [{ title: "Grandparents' Day Celebration", eventType: "SCHOOL_EVENT", date: "2026-09-13", startTime: "09:30", endTime: "11:00", confidence: 0.95 }],
+        aiModel: "test",
+        aiPromptVersion: "v1",
+      });
+
+      const document = await waitFor(async () => {
+        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${documentId}`).set("Authorization", `Bearer ${parentToken}`);
+        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
+      });
+      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
+
+      const events = await request(app.getHttpServer())
+        .get(`/api/v1/events?sourceDocumentId=${documentId}`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(200);
+      expect(events.body).toHaveLength(1);
+      const [candidate] = events.body;
+      expect(candidate.childId).toBeNull();
+      expect(candidate.status).toBe("PENDING_REVIEW");
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/events/${candidate.id}`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ childId: amitId })
+        .expect(200);
+      const confirmed = await request(app.getHttpServer())
+        .post(`/api/v1/events/${candidate.id}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+      expect(confirmed.body.childId).toBe(amitId);
+      expect(confirmed.body.status).toBe("ACTIVE");
+    });
   });
 
   // ── 10: Review event ──────────────────────────────────────────────────

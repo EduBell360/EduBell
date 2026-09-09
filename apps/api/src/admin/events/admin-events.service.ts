@@ -7,7 +7,7 @@ import type { AdminEventDetailDto, AdminEventSearchQueryDto, AdminEventSummaryDt
 
 interface EventRow {
   id: string;
-  childId: string;
+  childId: string | null;
   title: string;
   eventType: string;
   startDateTime: Date | null;

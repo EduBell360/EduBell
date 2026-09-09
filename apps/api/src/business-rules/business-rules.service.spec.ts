@@ -225,7 +225,7 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     expect(prisma.event._all()).toHaveLength(0);
   });
 
-  it("does not guess a child across multiple children with no resolving clue, and still surfaces REVIEW_REQUIRED", async () => {
+  it("does not guess a child across multiple children with no resolving clue — creates the event unassigned instead of dropping it", async () => {
     const { service, prisma } = buildService();
     const document = await seedDocument(prisma);
     await seedChild(prisma, { firstName: "Amit" });
@@ -233,12 +233,17 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
 
     await service.handleProcessCompleted(payload(document.id, { events: [strongCandidate({ childClues: null })] }));
 
-    expect(prisma.event._all()).toHaveLength(0);
+    const [event] = prisma.event._all();
+    expect(event).toBeDefined();
+    expect(event.childId).toBeNull();
+    expect(event.accountId).toBe(document.accountId);
+    expect(event.status).toBe("PENDING_REVIEW");
     const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updatedDoc!.status).toBe("REVIEW_REQUIRED");
 
-    // CHILD_MATCH skip tracking (Phase 3, Part A): a discarded candidate
-    // records only the count + reason, never the candidate's own content.
+    // CHILD_MATCH audit tracking (Phase 3, Part A): still recorded even
+    // though the candidate is no longer dropped — "SKIPPED" describes the
+    // child-match step itself, not the candidate as a whole.
     const childMatchJobs = prisma.documentProcessingJob._all().filter((j) => j.documentId === document.id && j.stage === "CHILD_MATCH");
     expect(childMatchJobs).toHaveLength(1);
     expect(childMatchJobs[0].status).toBe("SKIPPED");

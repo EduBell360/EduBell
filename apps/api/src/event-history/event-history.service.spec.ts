@@ -18,6 +18,7 @@ async function seedEventForAccount(prisma: FakePrismaService, accountId: string)
   });
   const event = await prisma.event.create({
     data: {
+      accountId,
       childId: child.id,
       title: "Maths Exam",
       eventType: "EXAM",

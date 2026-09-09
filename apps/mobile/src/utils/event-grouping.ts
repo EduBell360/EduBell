@@ -42,7 +42,12 @@ export function computeMonthBreakdown(events: AcademicEvent[], monthAnchor: Date
     const day = date.getDate();
     const entry = breakdown.get(day) ?? { total: 0, byChild: new Map<string, number>() };
     entry.total += 1;
-    entry.byChild.set(event.childId, (entry.byChild.get(event.childId) ?? 0) + 1);
+    // childId is only ever null for a PENDING_REVIEW candidate awaiting
+    // assignment, which never reaches this general listing (findAllForAccount
+    // excludes PENDING_REVIEW) — the fallback key is just to satisfy the
+    // type, not an expected runtime case.
+    const childKey = event.childId ?? "unassigned";
+    entry.byChild.set(childKey, (entry.byChild.get(childKey) ?? 0) + 1);
     breakdown.set(day, entry);
   }
   return breakdown;

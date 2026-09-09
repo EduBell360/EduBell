@@ -35,8 +35,8 @@ export class AdminEventSummaryDto {
   @ApiPropertyOptional({ nullable: true })
   deadline!: Date | null;
 
-  @ApiProperty({ format: "uuid" })
-  childId!: string;
+  @ApiPropertyOptional({ format: "uuid", nullable: true })
+  childId!: string | null;
 
   @ApiProperty({ enum: EventStatus })
   status!: EventStatus;

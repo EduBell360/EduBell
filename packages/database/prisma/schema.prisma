@@ -173,6 +173,7 @@ model Account {
   members                  AccountMember[]
   children                 Child[]
   documents                Document[]
+  events                   Event[]
   notificationPreferences  NotificationPreference[]
   notificationJobs         NotificationJob[]
   consentRecords           ConsentRecord[]
@@ -322,7 +323,22 @@ model DocumentProcessingJob {
 /// level, not just in application code.
 model Event {
   id                   String             @id @default(uuid()) @db.Uuid
-  childId              String             @map("child_id") @db.Uuid
+  // Ownership no longer routes through childId (see below) — every Event
+  // carries its own accountId directly, since childId can now be null (an
+  // AI-extracted candidate the deterministic child-matcher couldn't
+  // confidently assign to any one child — spec §31: "Do NOT guess. Ask
+  // parent to select the child."). EventsService.findOwned() checks this
+  // field directly instead of walking childId -> Child.accountId.
+  accountId            String             @map("account_id") @db.Uuid
+  // Nullable: an AI-extracted event the child-matcher couldn't confidently
+  // assign lands here as PENDING_REVIEW with childId null instead of being
+  // silently dropped (previously: matchChild() returning null caused
+  // processCandidate() to skip creating the row entirely) — the parent
+  // assigns a child later via the existing PATCH /events/:id (CHILD_REASSIGN)
+  // on the Review Extracted Events screen. A manually-created event
+  // (EventsService.create) always has a real childId; only the AI path ever
+  // sets this null.
+  childId              String?            @map("child_id") @db.Uuid
   title                String
   eventType            EventType          @map("event_type")
   startDateTime        DateTime?          @map("start_datetime")
@@ -349,11 +365,13 @@ model Event {
   updatedAt            DateTime           @updatedAt @map("updated_at")
   deletedAt            DateTime?          @map("deleted_at")
 
-  child            Child                @relation(fields: [childId], references: [id], onDelete: Cascade)
+  account          Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  child            Child?               @relation(fields: [childId], references: [id], onDelete: Cascade)
   sourceDocument   Document?            @relation(fields: [sourceDocumentId], references: [id])
   changeHistory    EventChangeHistory[]
   notificationJobs NotificationJob[]
 
+  @@index([accountId])
   @@index([childId])
   @@index([startDateTime])
   @@index([eventType])

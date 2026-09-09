@@ -16,8 +16,8 @@ export class EventResponseDto {
   @ApiProperty({ format: "uuid" })
   id!: string;
 
-  @ApiProperty({ format: "uuid" })
-  childId!: string;
+  @ApiPropertyOptional({ format: "uuid", nullable: true })
+  childId!: string | null;
 
   @ApiProperty()
   title!: string;

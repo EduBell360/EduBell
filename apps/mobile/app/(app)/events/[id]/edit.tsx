@@ -85,7 +85,7 @@ export default function EditEventScreen() {
         onSubmit={handleSubmit}
         categoryOptions={ALL_EVENT_CATEGORY_OPTIONS}
         initialValues={{
-          childId: event.childId,
+          childId: event.childId ?? "",
           title: event.title,
           eventType: event.eventType,
           startDateTime: formatForDisplay(event.startDateTime),

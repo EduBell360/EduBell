@@ -47,12 +47,14 @@ async function seedDocument(prisma: FakePrismaService, accountId: string, overri
 /// something realistic to act on.
 async function seedReviewCandidate(
   prisma: FakePrismaService,
-  childId: string,
+  accountId: string,
+  childId: string | null,
   sourceDocumentId: string,
   overrides: Partial<Record<string, unknown>> = {},
 ) {
   return prisma.event.create({
     data: {
+      accountId,
       childId,
       title: "Maths Exam",
       eventType: "EXAM",
@@ -169,6 +171,39 @@ describe("EventsService", () => {
     expect(reassignRows).toHaveLength(1);
   });
 
+  it("update() can assign a child to a previously-unassigned (childId: null) event", async () => {
+    const { service, prisma } = buildService();
+    const child = await seedChild(prisma, ACCOUNT_A);
+    const document = await seedDocument(prisma, ACCOUNT_A);
+    const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, null, document.id);
+
+    const updated = await service.update(ACCOUNT_A, candidate.id, { childId: child.id });
+
+    expect(updated.childId).toBe(child.id);
+    const reassignRows = prisma.eventChangeHistory._all().filter((h) => h.changeType === "CHILD_REASSIGN");
+    expect(reassignRows).toHaveLength(1);
+    expect(reassignRows[0].oldValue).toBeNull();
+  });
+
+  it("findOneForAccount/update/remove/confirmReview all work for an unassigned (childId: null) event via accountId ownership", async () => {
+    const { service, prisma } = buildService();
+    const document = await seedDocument(prisma, ACCOUNT_A);
+    const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, null, document.id);
+
+    await expect(service.findOneForAccount(ACCOUNT_A, candidate.id)).resolves.toMatchObject({ childId: null });
+    const confirmed = await service.confirmReview(ACCOUNT_A, candidate.id);
+    expect(confirmed.status).toBe("ACTIVE");
+  });
+
+  it("an unassigned (childId: null) event belonging to another account still 404s", async () => {
+    const { service, prisma } = buildService();
+    const docB = await seedDocument(prisma, ACCOUNT_B);
+    const candidate = await seedReviewCandidate(prisma, ACCOUNT_B, null, docB.id);
+
+    await expect(service.findOneForAccount(ACCOUNT_A, candidate.id)).rejects.toThrow(NotFoundException);
+    await expect(service.confirmReview(ACCOUNT_A, candidate.id)).rejects.toThrow(NotFoundException);
+  });
+
   it("remove() soft-deletes and records a DELETE entry", async () => {
     const { service, prisma } = buildService();
     const child = await seedChild(prisma, ACCOUNT_A);
@@ -206,8 +241,8 @@ describe("EventsService", () => {
     const child = await seedChild(prisma, ACCOUNT_A);
     const docA = await seedDocument(prisma, ACCOUNT_A);
     const docB = await seedDocument(prisma, ACCOUNT_A);
-    await seedReviewCandidate(prisma, child.id, docA.id, { title: "From Doc A" });
-    await seedReviewCandidate(prisma, child.id, docB.id, { title: "From Doc B" });
+    await seedReviewCandidate(prisma, ACCOUNT_A, child.id, docA.id, { title: "From Doc A" });
+    await seedReviewCandidate(prisma, ACCOUNT_A, child.id, docB.id, { title: "From Doc B" });
 
     const result = await service.findAllForAccount(ACCOUNT_A, docA.id);
 
@@ -220,7 +255,7 @@ describe("EventsService", () => {
       const { service, prisma } = buildService();
       const child = await seedChild(prisma, ACCOUNT_A);
       const document = await seedDocument(prisma, ACCOUNT_A);
-      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+      const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, child.id, document.id);
 
       const result = await service.confirmReview(ACCOUNT_A, candidate.id);
 
@@ -235,7 +270,7 @@ describe("EventsService", () => {
       const { service, prisma } = buildService();
       const child = await seedChild(prisma, ACCOUNT_A);
       const document = await seedDocument(prisma, ACCOUNT_A);
-      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+      const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, child.id, document.id);
 
       await service.confirmReview(ACCOUNT_A, candidate.id);
       await service.confirmReview(ACCOUNT_A, candidate.id);
@@ -248,7 +283,7 @@ describe("EventsService", () => {
       const { service, prisma } = buildService();
       const child = await seedChild(prisma, ACCOUNT_A);
       const document = await seedDocument(prisma, ACCOUNT_A);
-      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+      const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, child.id, document.id);
 
       await service.confirmReview(ACCOUNT_A, candidate.id);
 
@@ -260,8 +295,8 @@ describe("EventsService", () => {
       const { service, prisma } = buildService();
       const child = await seedChild(prisma, ACCOUNT_A);
       const document = await seedDocument(prisma, ACCOUNT_A);
-      const first = await seedReviewCandidate(prisma, child.id, document.id, { title: "First" });
-      await seedReviewCandidate(prisma, child.id, document.id, { title: "Second" });
+      const first = await seedReviewCandidate(prisma, ACCOUNT_A, child.id, document.id, { title: "First" });
+      await seedReviewCandidate(prisma, ACCOUNT_A, child.id, document.id, { title: "Second" });
 
       await service.confirmReview(ACCOUNT_A, first.id);
 
@@ -273,7 +308,7 @@ describe("EventsService", () => {
       const { service, prisma } = buildService();
       const childB = await seedChild(prisma, ACCOUNT_B);
       const docB = await seedDocument(prisma, ACCOUNT_B);
-      const candidate = await seedReviewCandidate(prisma, childB.id, docB.id);
+      const candidate = await seedReviewCandidate(prisma, ACCOUNT_B, childB.id, docB.id);
 
       await expect(service.confirmReview(ACCOUNT_A, candidate.id)).rejects.toThrow(NotFoundException);
     });
@@ -284,7 +319,7 @@ describe("EventsService", () => {
       const { service, prisma } = buildService();
       const child = await seedChild(prisma, ACCOUNT_A);
       const document = await seedDocument(prisma, ACCOUNT_A);
-      const candidate = await seedReviewCandidate(prisma, child.id, document.id);
+      const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, child.id, document.id);
 
       await service.remove(ACCOUNT_A, candidate.id);
 

@@ -66,7 +66,25 @@ export default function ReviewExtractedEventsScreen() {
     }
   }
 
-  function childName(childId: string): string {
+  /// A candidate the child-matcher couldn't confidently assign (event.childId
+  /// null) — picking a child on this screen IS the parent confirmation, so
+  /// this does both in one action via the two existing endpoints rather than
+  /// needing a new combined one.
+  async function handleAssign(eventId: string, childId: string) {
+    setBusyId(eventId);
+    setActionError(undefined);
+    try {
+      await apiClient.patch(`/events/${eventId}`, { childId });
+      await apiClient.post(`/events/${eventId}/confirm`);
+      setEvents((prev) => (prev ?? []).filter((e) => e.id !== eventId));
+    } catch {
+      setActionError("Couldn't save that — please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function childName(childId: string | null): string {
     return children.find((c) => c.id === childId)?.firstName ?? "your child";
   }
 
@@ -103,10 +121,12 @@ export default function ReviewExtractedEventsScreen() {
               key={event.id}
               event={event}
               childName={childName(event.childId)}
+              availableChildren={children}
               busy={busyId === event.id}
               onConfirm={() => handleConfirm(event.id)}
               onEdit={() => router.push(`/(app)/events/${event.id}/edit`)}
               onRemove={() => handleRemove(event.id)}
+              onAssign={(childId) => handleAssign(event.id, childId)}
             />
           ))}
         </ScrollView>

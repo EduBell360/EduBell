@@ -271,7 +271,8 @@ export interface FakeChild {
 
 export interface FakeEvent {
   id: string;
-  childId: string;
+  accountId: string;
+  childId: string | null;
   title: string;
   eventType: string;
   startDateTime: Date | null;

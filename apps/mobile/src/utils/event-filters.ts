@@ -28,7 +28,11 @@ export function applyListFilters(events: AcademicEvent[], filters: ListFilters):
 
   return events.filter((event) => {
     if (filters.eventTypes.length > 0 && !filters.eventTypes.includes(event.eventType)) return false;
-    if (filters.childIds.length > 0 && !filters.childIds.includes(event.childId)) return false;
+    // childId is only ever null for a PENDING_REVIEW candidate awaiting
+    // assignment, which never reaches this general listing in the first
+    // place (findAllForAccount excludes PENDING_REVIEW) — the null check is
+    // just to satisfy the type, not an expected runtime case.
+    if (filters.childIds.length > 0 && (event.childId === null || !filters.childIds.includes(event.childId))) return false;
 
     const date = relevantDate(event);
     if (filters.date) {

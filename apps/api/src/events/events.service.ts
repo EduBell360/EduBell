@@ -8,7 +8,8 @@ import type { EventResponseDto } from "./dto/event-response.dto";
 
 interface EventRow {
   id: string;
-  childId: string;
+  accountId: string;
+  childId: string | null;
   title: string;
   eventType: string;
   startDateTime: Date | null;
@@ -50,8 +51,14 @@ export class EventsService {
   ) {}
 
   /// sourceDocumentId (Part 23: Review Extracted Events) always combines
-  /// with the childId-in-this-account scope below, so passing another
-  /// account's document id can never leak events — it just matches nothing.
+  /// with the accountId scope below, so passing another account's document
+  /// id can never leak events — it just matches nothing.
+  ///
+  /// Scoped by accountId directly (not childId-in-this-account) since an
+  /// AI-extracted candidate the child-matcher couldn't confidently assign
+  /// has childId: null — filtering by childId membership would silently
+  /// exclude exactly the events the Review Extracted Events screen most
+  /// needs to show.
   ///
   /// PENDING_REVIEW events (every AI-extracted candidate, until a parent
   /// confirms it — BusinessRulesService) are excluded from the general
@@ -60,13 +67,9 @@ export class EventsService {
   /// sourceDocumentId is exactly the Review Extracted Events screen's own
   /// call — that's the one place PENDING_REVIEW events need to be visible.
   async findAllForAccount(accountId: string, sourceDocumentId?: string): Promise<EventResponseDto[]> {
-    const children = await this.prisma.child.findMany({ where: { accountId } });
-    const childIds = children.map((c) => c.id);
-    if (childIds.length === 0) return [];
-
     const events = await this.prisma.event.findMany({
       where: {
-        childId: { in: childIds },
+        accountId,
         deletedAt: null,
         ...(sourceDocumentId ? { sourceDocumentId } : { status: { not: "PENDING_REVIEW" } }),
       },
@@ -84,6 +87,7 @@ export class EventsService {
 
     const event = await this.prisma.event.create({
       data: {
+        accountId,
         childId: dto.childId,
         title: dto.title,
         eventType: dto.eventType,
@@ -232,11 +236,7 @@ export class EventsService {
 
   private async findOwned(accountId: string, eventId: string): Promise<EventRow> {
     const event = await this.prisma.event.findUnique({ where: { id: eventId } });
-    if (!event || event.deletedAt) {
-      throw new NotFoundException("Event not found.");
-    }
-    const child = await this.prisma.child.findUnique({ where: { id: event.childId } });
-    if (!child || child.accountId !== accountId) {
+    if (!event || event.deletedAt || event.accountId !== accountId) {
       throw new NotFoundException("Event not found.");
     }
     return event;

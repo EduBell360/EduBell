@@ -110,7 +110,7 @@ export class BusinessRulesService {
     let createdCount = 0;
 
     for (const candidate of payload.events ?? []) {
-      const result = await this.processCandidate(documentId, candidate, children, ocrConfidence, isPastedText);
+      const result = await this.processCandidate(documentId, accountId, candidate, children, ocrConfidence, isPastedText);
       if (result !== "skipped") createdCount += 1;
     }
 
@@ -134,6 +134,7 @@ export class BusinessRulesService {
 
   private async processCandidate(
     documentId: string,
+    accountId: string,
     candidate: CandidateEventPayload,
     children: ChildLite[],
     ocrConfidence: number,
@@ -146,10 +147,17 @@ export class BusinessRulesService {
 
     const match = matchChild(candidate.childClues, candidate.title, children);
     if (!match.childId) {
-      this.logger.warn(`Could not determine a child for candidate "${candidate.title}" on document ${documentId}: ${match.reason}.`);
-      // CHILD_MATCH skip tracking (spec, admin AI-quality funnel) — records
+      this.logger.warn(
+        `Could not determine a child for candidate "${candidate.title}" on document ${documentId}: ${match.reason} — creating it unassigned for the parent to pick.`,
+      );
+      // CHILD_MATCH audit tracking (spec, admin AI-quality funnel) — records
       // only the count + reason, never the discarded candidate's own
       // content (title/date/etc.), per the plan's explicit scope carve-out.
+      // The candidate itself is NOT skipped below despite this log's
+      // "SKIPPED" status name — that name reflects the child-match step
+      // specifically, not the candidate as a whole (Business Rule/spec §31:
+      // never guess a child, but still surface the event for manual
+      // assignment rather than silently discarding it).
       await this.prisma.documentProcessingJob.create({
         data: {
           documentId,
@@ -161,7 +169,6 @@ export class BusinessRulesService {
           completedAt: new Date(),
         },
       });
-      return "skipped";
     }
 
     // startDateTime defaults to midnight when no startTime is given (a
@@ -205,6 +212,7 @@ export class BusinessRulesService {
 
     const event = await this.prisma.event.create({
       data: {
+        accountId,
         childId: match.childId,
         title: candidate.title,
         eventType: candidate.eventType as EventType,

@@ -59,11 +59,7 @@ export class EventHistoryService {
 
   private async assertEventOwnedByAccount(accountId: string, eventId: string): Promise<void> {
     const event = await this.prisma.event.findUnique({ where: { id: eventId } });
-    if (!event) {
-      throw new NotFoundException("Event not found.");
-    }
-    const child = await this.prisma.child.findUnique({ where: { id: event.childId } });
-    if (!child || child.accountId !== accountId) {
+    if (!event || event.accountId !== accountId) {
       throw new NotFoundException("Event not found.");
     }
   }

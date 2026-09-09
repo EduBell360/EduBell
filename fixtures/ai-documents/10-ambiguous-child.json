@@ -17,8 +17,8 @@
   ],
   "expected": {
     "documentStatus": "REVIEW_REQUIRED",
-    "eventsCreatedCount": 0,
-    "eventOutcomes": [],
-    "notes": "childClues is null and there are two children with no grade signal in the document either -> matchChild returns null -> candidate skipped before confidence scoring even runs -> document REVIEW_REQUIRED."
+    "eventsCreatedCount": 1,
+    "eventOutcomes": ["REVIEW_REQUIRED"],
+    "notes": "childClues is null and there are two children with no grade signal in the document either -> matchChild returns null -> the event is still created (childId: null, PENDING_REVIEW) for the parent to assign a child to on the Review Extracted Events screen, rather than being silently dropped -> document REVIEW_REQUIRED."
   }
 }

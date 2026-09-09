@@ -54,7 +54,11 @@ export interface School {
 
 export interface AcademicEvent {
   id: string;
-  childId: string;
+  // Null when an AI-extracted event couldn't be confidently matched to one
+  // child (2+ children on the account, no name/grade clue) — the parent
+  // assigns it on the Review Extracted Events screen. A manually-created
+  // event always has a real childId.
+  childId: string | null;
   title: string;
   eventType: EventType;
   startDateTime: string | null;
@@ -197,7 +201,7 @@ export interface AdminEventSummary {
   startDateTime: string | null;
   endDateTime: string | null;
   deadline: string | null;
-  childId: string;
+  childId: string | null;
   status: EventStatus;
   confidenceOutcome: ConfidenceOutcome | null;
   createdAt: string;

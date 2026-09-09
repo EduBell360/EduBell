@@ -83,8 +83,14 @@ export class NotificationsService implements OnModuleInit {
     const byStart = await this.prisma.event.findMany({ where: { ...scope, startDateTime: { gt: now, lt: windowEnd } } });
     const byDeadline = await this.prisma.event.findMany({ where: { ...scope, deadline: { gt: now, lt: windowEnd } } });
 
+    // childId is null only for an AI-extracted event still awaiting parent
+    // assignment (never status ACTIVE, which this scope always requires
+    // above), so this narrowing filter is defensive, not expected to drop
+    // anything in practice.
     const merged = new Map<string, EventRow>();
-    for (const event of [...byStart, ...byDeadline]) merged.set(event.id, event);
+    for (const event of [...byStart, ...byDeadline]) {
+      if (event.childId !== null) merged.set(event.id, event as EventRow);
+    }
     return [...merged.values()];
   }
 
@@ -186,7 +192,10 @@ export class NotificationsService implements OnModuleInit {
     const events = childIds.length
       ? await this.prisma.event.findMany({ where: { childId: { in: childIds }, status: EventStatus.ACTIVE, deletedAt: null } })
       : [];
-    const upcoming = events.filter((event) => {
+    // ACTIVE events always have a real childId (see findDueEvents' comment
+    // above) — the `childId: { in: childIds }` filter above already
+    // excludes anything else, this narrows the type to match.
+    const upcoming = (events as EventRow[]).filter((event) => {
       const when = event.startDateTime ?? event.deadline;
       return when !== null && when >= now && when <= weekEnd;
     });
