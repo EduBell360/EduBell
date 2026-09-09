@@ -15,8 +15,9 @@ function buildService(overrides: Record<string, unknown> = {}) {
     AI_PROMPT_SCHEMA_VERSION: "v1",
     ...overrides,
   } as never);
-  const service = new BusinessRulesService(prisma as never, eventHistory, config);
-  return { service, prisma };
+  const notifications = { notifyDocumentReadyForReview: jest.fn() };
+  const service = new BusinessRulesService(prisma as never, eventHistory, config, notifications as never);
+  return { service, prisma, notifications };
 }
 
 async function seedDocument(prisma: FakePrismaService, overrides: Partial<Record<string, unknown>> = {}) {
@@ -82,11 +83,15 @@ function payload(documentId: string, overrides: Partial<DocumentProcessCompleted
 
 describe("BusinessRulesService.handleProcessCompleted", () => {
   it("creates a PENDING_REVIEW event (AUTO_ACCEPT confidence) and leaves the document REVIEW_REQUIRED for a strong single-child candidate", async () => {
-    const { service, prisma } = buildService();
+    const { service, prisma, notifications } = buildService();
     const document = await seedDocument(prisma);
     await seedChild(prisma);
 
     await service.handleProcessCompleted(payload(document.id));
+
+    // Push nudge (async Inbox feature) — fires once something was actually created,
+    // with the right (accountId, documentId, createdCount).
+    expect(notifications.notifyDocumentReadyForReview).toHaveBeenCalledWith(document.accountId, document.id, 1);
 
     const [event] = prisma.event._all();
     expect(event.title).toBe("Maths Exam");
@@ -198,8 +203,8 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     expect(jobs.find((j) => j.stage === "BUSINESS_RULES")!.status).toBe("COMPLETED");
   });
 
-  it("does not create an event for a candidate that scores below the FAILED threshold", async () => {
-    const { service, prisma } = buildService();
+  it("does not create an event for a candidate that scores below the FAILED threshold, and sends no push nudge for it", async () => {
+    const { service, prisma, notifications } = buildService();
     const document = await seedDocument(prisma);
     await seedChild(prisma); // childMatchConfidence floors at 0.7 (only child) — still not enough alone
 
@@ -213,6 +218,8 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     expect(prisma.event._all()).toHaveLength(0);
     const updatedDoc = await prisma.document.findUnique({ where: { id: document.id } });
     expect(updatedDoc!.status).toBe("REVIEW_REQUIRED");
+    // Nothing survived to review — no point nudging the parent about it.
+    expect(notifications.notifyDocumentReadyForReview).not.toHaveBeenCalled();
   });
 
   it("drops a candidate with an unrecognized eventType rather than persisting garbage", async () => {

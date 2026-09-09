@@ -195,6 +195,56 @@ describe("NotificationsService — push reminders (Part 26)", () => {
   });
 });
 
+describe("NotificationsService — document ready for review nudge (async Inbox feature)", () => {
+  it("sends a push and records a SENT NotificationJob when the account has a token and no opt-out", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+
+    await service.notifyDocumentReadyForReview(account.id, "doc-1", 3);
+
+    expect(pushSent).toHaveLength(1);
+    expect(pushSent[0].deviceToken).toBe("expo-token-1");
+    expect(pushSent[0].title).toBe("New events to review");
+    expect(pushSent[0].body).toBe("3 events found — tap to review.");
+    expect(pushSent[0].data).toEqual({ documentId: "doc-1" });
+    const [job] = prisma.notificationJob._all();
+    expect(job.channel).toBe("PUSH");
+    expect(job.status).toBe("SENT");
+    expect(job.relatedEventId).toBeNull();
+  });
+
+  it("uses the singular form for exactly one pending event", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+
+    await service.notifyDocumentReadyForReview(account.id, "doc-1", 1);
+
+    expect(pushSent[0].body).toBe("1 event found — tap to review.");
+  });
+
+  it("skips when the account has no push token registered", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma, { pushToken: null, pushPlatform: null });
+
+    await service.notifyDocumentReadyForReview(account.id, "doc-1", 2);
+
+    expect(pushSent).toHaveLength(0);
+    expect(prisma.notificationJob._all()).toHaveLength(0);
+  });
+
+  it("skips when the account has disabled push notifications", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const account = await seedAccount(prisma);
+    await prisma.notificationPreference.create({
+      data: { accountId: account.id, channel: "PUSH", eventType: null, enabled: false, frequency: null, weeklySummaryOptIn: true },
+    });
+
+    await service.notifyDocumentReadyForReview(account.id, "doc-1", 2);
+
+    expect(pushSent).toHaveLength(0);
+  });
+});
+
 describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
   it("sends a deterministic summary and records a NotificationJob", async () => {
     const { service, prisma, whatsAppSent } = buildService();

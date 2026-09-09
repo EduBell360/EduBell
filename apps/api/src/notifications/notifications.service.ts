@@ -60,6 +60,47 @@ export class NotificationsService implements OnModuleInit {
     await this.prisma.account.update({ where: { id: accountId }, data: { pushToken: token, pushPlatform: platform } });
   }
 
+  // ── Async Inbox feature — "your document is ready to review" nudge ────
+
+  /// Called once by BusinessRulesService the moment a document first lands
+  /// on REVIEW_REQUIRED with at least one surviving candidate — the whole
+  /// point of the async Inbox flow (spec: upload and walk away) is that the
+  /// parent doesn't have to remember to check back, so this is the one
+  /// thing that tells them to. Reuses the same general PUSH-channel
+  /// preference toggle (eventType: null) as reminders, rather than adding a
+  /// separate preference dimension for one more notification kind.
+  async notifyDocumentReadyForReview(accountId: string, documentId: string, pendingCount: number): Promise<void> {
+    const account = await this.prisma.account.findUnique({ where: { id: accountId } });
+    if (!account || account.deletedAt || !account.pushToken || !account.pushPlatform) return;
+
+    const preference = await this.prisma.notificationPreference.findFirst({
+      where: { accountId, channel: NotificationChannel.PUSH, eventType: null },
+    });
+    if (preference && !preference.enabled) return;
+
+    const result = await this.pushProvider.send({
+      deviceToken: account.pushToken,
+      platform: account.pushPlatform as "ios" | "android",
+      title: "New events to review",
+      body: `${pendingCount} event${pendingCount === 1 ? "" : "s"} found — tap to review.`,
+      data: { documentId },
+    });
+
+    await this.prisma.notificationJob.create({
+      data: {
+        accountId,
+        channel: NotificationChannel.PUSH,
+        relatedEventId: null,
+        payloadSnapshot: { documentId, pendingCount },
+        status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
+        providerMessageId: result.providerMessageId ?? null,
+        scheduledFor: new Date(),
+        sentAt: result.success ? new Date() : null,
+        errorMessage: result.success ? null : (result.error ?? "unknown error"),
+      },
+    });
+  }
+
   async scanAllAccountsForReminders(): Promise<{ sent: number; skipped: number }> {
     return this.processReminders(await this.findDueEvents());
   }

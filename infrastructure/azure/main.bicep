@@ -56,6 +56,23 @@ param azureLanguageEndpoint string = ''
 @secure()
 param smtpPassword string = ''
 
+@description('Firebase service account JSON (Android/FCM real push delivery, async Inbox feature) — API-only, apps/api\'s NotificationsService is the only push sender. Left empty until a real Firebase project\'s service-account key is available as a GitHub secret — PUSH_PROVIDER stays "console" until either this or apnsKeyId below is set (see the pushProvider var), so an empty value is safe, not a broken deploy.')
+@secure()
+param fcmServiceAccountJson string = ''
+
+@description('Apple Push Notification key id (iOS real push delivery, async Inbox feature) — Team ID and Key ID are both 10-character alphanumeric strings, indistinguishable by format alone; confirm which is which before setting this and apnsTeamId.')
+param apnsKeyId string = ''
+
+@description('Apple Developer Team ID — see apnsKeyId\'s comment.')
+param apnsTeamId string = ''
+
+@description('The actual .p8 Auth Key file contents (PEM) issued by Apple — apnsKeyId/apnsTeamId alone identify the key but cannot sign anything without this.')
+@secure()
+param apnsPrivateKey string = ''
+
+@description('iOS app bundle identifier APNs delivers to — matches apps/mobile/app.json\'s ios.bundleIdentifier.')
+param apnsBundleId string = 'com.edubell.app'
+
 @description('Comma-separated admin email allowlist (spec §48) — see AdminGuard.')
 param adminAllowedEmails string
 
@@ -98,6 +115,14 @@ var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
 // rejected it. Re-enable once azure_language_provider.py passes a
 // categories_filter that excludes those two categories.
 var piiRedactionProvider = 'none'
+
+// Push notifications (async Inbox feature's nudge). API-only — mirrors
+// emailProvider's exact "stays inert until a real value shows up" pattern:
+// flips from 'console' to 'fcm-apns' automatically once either credential
+// set is supplied (Android and iOS are independent delivery paths — see
+// FcmApnsPushProvider — so one being configured without the other is a
+// valid partial-rollout state, not an error).
+var pushProvider = (empty(fcmServiceAccountJson) && empty(apnsKeyId)) ? 'console' : 'fcm-apns'
 
 // Staging-only: this subscription's Central India quota caps Container App
 // managedEnvironments at 1 per region (hit for real on production's first
@@ -287,6 +312,22 @@ resource kvSecretSmtpPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = i
   properties: { value: smtpPassword }
 }
 
+// Same conditional pattern as kvSecretSmtpPassword above, for the same
+// reason (Key Vault rejects an empty-string secret VALUE outright) — Part
+// 28's push credentials are optional until the user actually provisions a
+// Firebase project / Apple Developer key.
+resource kvSecretFcmServiceAccount 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(fcmServiceAccountJson)) {
+  parent: keyVault
+  name: 'fcm-service-account-json'
+  properties: { value: fcmServiceAccountJson }
+}
+
+resource kvSecretApnsPrivateKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(apnsPrivateKey)) {
+  parent: keyVault
+  name: 'apns-private-key'
+  properties: { value: apnsPrivateKey }
+}
+
 // Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
 // attempt was a Bicep-managed `kind: OpenAI` account (edubell-foundry-*),
 // but this subscription caps OpenAI-kind S0 accounts at 1 total (a hard
@@ -368,10 +409,17 @@ var sharedSecrets = [
 var smtpSecret = !empty(smtpPassword) ? [
   { name: 'smtp-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/smtp-password', identity: appIdentity.id }
 ] : []
+// Same conditional-presence pattern as smtpSecret — async Inbox feature's push, API-only.
+var fcmSecret = !empty(fcmServiceAccountJson) ? [
+  { name: 'fcm-service-account-json', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/fcm-service-account-json', identity: appIdentity.id }
+] : []
+var apnsSecret = !empty(apnsPrivateKey) ? [
+  { name: 'apns-private-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/apns-private-key', identity: appIdentity.id }
+] : []
 var apiSecrets = concat(sharedSecrets, [
   { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
   { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: appIdentity.id }
-], smtpSecret)
+], smtpSecret, fcmSecret, apnsSecret)
 var workerSecrets = sharedSecrets
 
 var emailEnv = concat([
@@ -382,6 +430,21 @@ var emailEnv = concat([
   { name: 'EMAIL_FROM_ADDRESS', value: emailFromAddress }
 ], !empty(smtpPassword) ? [
   { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
+] : [])
+
+// Async Inbox feature's push — API-only (apps/api's NotificationsService is the only push
+// sender; the worker never touches this). APNS_KEY_ID/APNS_TEAM_ID/
+// APNS_BUNDLE_ID aren't secret (only the .p8 key content and the FCM
+// service-account JSON are), so they're plain values even when unset.
+var pushEnv = concat([
+  { name: 'PUSH_PROVIDER', value: pushProvider }
+  { name: 'APNS_KEY_ID', value: apnsKeyId }
+  { name: 'APNS_TEAM_ID', value: apnsTeamId }
+  { name: 'APNS_BUNDLE_ID', value: apnsBundleId }
+], !empty(fcmServiceAccountJson) ? [
+  { name: 'FCM_SERVICE_ACCOUNT_JSON', secretRef: 'fcm-service-account-json' }
+] : [], !empty(apnsPrivateKey) ? [
+  { name: 'APNS_PRIVATE_KEY', secretRef: 'apns-private-key' }
 ] : [])
 
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
@@ -438,7 +501,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: 'gpt-4.1-mini' }
-          ], emailEnv)
+          ], emailEnv, pushEnv)
         }
       ]
       scale: {

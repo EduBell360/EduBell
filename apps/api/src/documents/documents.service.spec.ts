@@ -122,6 +122,83 @@ describe("DocumentsService", () => {
     expect(result[0].originalFilename).toBe("a.pdf");
   });
 
+  it("findAllForAccount reports pendingReviewCount/activeEventsCount per document (async Inbox feature)", async () => {
+    const { service, prisma } = buildService();
+    // Different page counts so the two uploads don't collide via
+    // upload()'s own content-hash dedup (buildPdf(1) called twice would
+    // otherwise produce byte-identical PDFs and resolve to one document).
+    const docA = await service.upload(ACCOUNT_A, { buffer: await buildPdf(1), originalname: "a.pdf" });
+    const docB = await service.upload(ACCOUNT_A, { buffer: await buildPdf(2), originalname: "b.pdf" });
+    const child = await prisma.child.create({
+      data: { accountId: ACCOUNT_A, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null },
+    });
+    async function seedEvent(sourceDocumentId: string, status: string) {
+      await prisma.event.create({
+        data: {
+          accountId: ACCOUNT_A,
+          childId: child.id,
+          title: "Exam",
+          eventType: "EXAM",
+          startDateTime: null,
+          endDateTime: null,
+          deadline: null,
+          description: null,
+          location: null,
+          sourceDocumentId,
+          sourcePageNumber: null,
+          extractionConfidence: null,
+          confidenceOutcome: null,
+          confidenceReasons: null,
+          createdBy: "SYSTEM",
+          inputSource: "DOCUMENT_UPLOAD",
+          origin: "UNKNOWN",
+          processingMethod: "HYBRID",
+          updatedBy: "SYSTEM",
+          status,
+          deletedAt: null,
+        },
+      });
+    }
+    // docA: 2 pending, 1 active. docB: 1 active, plus one deleted (excluded).
+    await seedEvent(docA.id, "PENDING_REVIEW");
+    await seedEvent(docA.id, "PENDING_REVIEW");
+    await seedEvent(docA.id, "ACTIVE");
+    await seedEvent(docB.id, "ACTIVE");
+    const deleted = await prisma.event.create({
+      data: {
+        accountId: ACCOUNT_A,
+        childId: child.id,
+        title: "Removed",
+        eventType: "EXAM",
+        startDateTime: null,
+        endDateTime: null,
+        deadline: null,
+        description: null,
+        location: null,
+        sourceDocumentId: docB.id,
+        sourcePageNumber: null,
+        extractionConfidence: null,
+        confidenceOutcome: null,
+        confidenceReasons: null,
+        createdBy: "SYSTEM",
+        inputSource: "DOCUMENT_UPLOAD",
+        origin: "UNKNOWN",
+        processingMethod: "HYBRID",
+        updatedBy: "PARENT",
+        status: "DELETED",
+        deletedAt: new Date(),
+      },
+    });
+    void deleted;
+
+    const result = await service.findAllForAccount(ACCOUNT_A);
+
+    const resultA = result.find((d) => d.id === docA.id)!;
+    const resultB = result.find((d) => d.id === docB.id)!;
+    expect(resultA).toMatchObject({ pendingReviewCount: 2, activeEventsCount: 1 });
+    expect(resultB).toMatchObject({ pendingReviewCount: 0, activeEventsCount: 1 });
+  });
+
   it("findOneForAccount throws NotFoundException for a document belonging to another account", async () => {
     const { service } = buildService();
     const doc = await service.upload(ACCOUNT_B, { buffer: await buildPdf(1), originalname: "not-yours.pdf" });

@@ -63,8 +63,9 @@ function buildService() {
     CONFIDENCE_REVIEW_MIN: 0.4,
     AI_PROMPT_SCHEMA_VERSION: "v1",
   } as never);
-  const service = new BusinessRulesService(prisma as never, eventHistory, config);
-  return { service, prisma };
+  const notifications = { notifyDocumentReadyForReview: jest.fn() };
+  const service = new BusinessRulesService(prisma as never, eventHistory, config, notifications as never);
+  return { service, prisma, notifications };
 }
 
 async function seedDocument(prisma: FakePrismaService) {

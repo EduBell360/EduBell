@@ -178,6 +178,10 @@ jobs:
             azureFoundryApiKey=${{ secrets.AZURE_FOUNDRY_API_KEY }}
             azureLanguageEndpoint=${{ secrets.AZURE_LANGUAGE_ENDPOINT }}
             smtpPassword=${{ secrets.SMTP_PASSWORD }}
+            fcmServiceAccountJson=${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+            apnsKeyId=${{ secrets.APNS_KEY_ID }}
+            apnsTeamId=${{ secrets.APNS_TEAM_ID }}
+            apnsPrivateKey=${{ secrets.APNS_PRIVATE_KEY }}
             apiMinReplicas=0
             workerMinReplicas=0
 
@@ -215,5 +219,9 @@ jobs:
             azureFoundryApiKey=${{ secrets.AZURE_FOUNDRY_API_KEY }}
             azureLanguageEndpoint=${{ secrets.AZURE_LANGUAGE_ENDPOINT }}
             smtpPassword=${{ secrets.SMTP_PASSWORD }}
+            fcmServiceAccountJson=${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+            apnsKeyId=${{ secrets.APNS_KEY_ID }}
+            apnsTeamId=${{ secrets.APNS_TEAM_ID }}
+            apnsPrivateKey=${{ secrets.APNS_PRIVATE_KEY }}
             apiMinReplicas=1
             workerMinReplicas=1

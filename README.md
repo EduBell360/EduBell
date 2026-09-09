@@ -1468,3 +1468,50 @@ Zero new frontend dependencies were added to `EduBell-Admin` (still no
 router/state-library/UI-library/charting-library), and `packages/shared-types`'s
 new DTO-mirroring interfaces were manually re-synced into that repo's local
 copy per its own documented drift-caveat process (§15).
+
+**2026-09-09 — Async document processing: Inbox tab + real push
+notifications** (ad hoc feature, outside the numbered roadmap): the
+document/OCR/AI pipeline was already fully asynchronous server-side
+(queue-based) — the only synchronous-feeling part was mobile immediately
+dropping the parent onto a polling Processing Status screen after every
+upload/paste. That's now a lightweight, non-polling confirmation screen
+(`apps/mobile/app/(app)/documents/[id]/uploaded.tsx`) with "Go to Inbox"/
+"Done" buttons, and the previously-placeholder **Inbox** tab
+(`apps/mobile/app/(app)/(tabs)/inbox.tsx`) is now a real screen: every
+uploaded/pasted document, newest first, refetched on focus rather than
+polled — a full history (a `COMPLETED` document still shows, just with a
+"reviewed" summary instead of an action), tapping a `REVIEW_REQUIRED` row
+opens Review Extracted Events, anything else opens the existing Processing
+Status screen. `GET /documents` gained `pendingReviewCount`/
+`activeEventsCount` per row (one batched `Event` query + a JS reduce,
+not N+1 — `FakePrismaService` has no `groupBy`) so an Inbox row can say "3
+events to review" without a second round trip.
+
+On top of that, a **real push notification** now fires the moment a
+document first reaches `REVIEW_REQUIRED` with a surviving candidate
+(`NotificationsService.notifyDocumentReadyForReview`, called from
+`BusinessRulesService`, reusing the general PUSH-channel preference
+toggle reminders already use) — closing the loop on "upload and walk
+away" without the parent having to remember to check back. This required
+building real push end-to-end, not just wiring: mobile registers the
+device's *native* token (`expo-notifications`' `getDevicePushTokenAsync()`
+— an FCM registration token on Android, a raw APNs hex token on iOS —
+deliberately not Expo's own push-relay token, since the backend talks to
+FCM/APNs directly) once authenticated and fully onboarded, and a tap
+deep-links straight into that document's Review screen. `FcmApnsPushProvider`
+(`apps/api/src/providers/push/fcm-apns.provider.ts`), previously an
+unimplemented stub, is now a real implementation — `firebase-admin` for
+Android, `@parse/node-apn` for iOS — following this repo's standard
+provider pattern (credential-gated real implementation, `console` mock
+otherwise; a device missing its platform's credentials fails only that one
+send rather than throwing). New `APNS_PRIVATE_KEY` env var (the `.p8` key
+content — `APNS_KEY_ID`/`APNS_TEAM_ID`/`APNS_BUNDLE_ID` already existed as
+placeholders) and matching Key Vault secret + GitHub Actions secret wiring
+for both credential sets in `infrastructure/azure/main.bicep`/`deploy.yml`.
+**Real delivery is not yet live** — it activates automatically the moment a
+Firebase service-account JSON and/or Apple `.p8` key are supplied as
+GitHub secrets (`PUSH_PROVIDER` flips from `console` to `fcm-apns`
+automatically, same "stays inert until a real value shows up" pattern as
+`EMAIL_PROVIDER`/`PII_REDACTION_PROVIDER`), and testing it for real requires
+a custom dev-client build (`eas build`/local prebuild) rather than Expo Go,
+which doesn't support remote push on Android since SDK 53.

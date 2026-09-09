@@ -13,6 +13,7 @@ import {
 import { AppConfigService } from "../config/app-config.service";
 import { PrismaService } from "../database/prisma.service";
 import { EventHistoryService } from "../event-history/event-history.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { matchChild, type ChildLite } from "./child-matcher";
 import { routeConfidence, scoreCandidate } from "./confidence-scoring";
 import { combineDateAndTime, parseDateOnly } from "./date-helpers";
@@ -43,6 +44,7 @@ export class BusinessRulesService {
     private readonly prisma: PrismaService,
     private readonly eventHistory: EventHistoryService,
     private readonly config: AppConfigService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async handleProcessCompleted(payload: DocumentProcessCompletedPayload): Promise<void> {
@@ -130,6 +132,14 @@ export class BusinessRulesService {
         : null;
 
     await this.prisma.document.update({ where: { id: documentId }, data: { status, rejectionReason } });
+
+    // Push nudge (async Inbox feature) — only when there's actually
+    // something for the parent to act on. Also fires again on reprocess()'s
+    // fresh completion, which is correct: new extraction, new things to
+    // review.
+    if (createdCount > 0) {
+      await this.notifications.notifyDocumentReadyForReview(accountId, documentId, createdCount);
+    }
   }
 
   private async processCandidate(

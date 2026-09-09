@@ -48,10 +48,28 @@ export class DocumentsService {
     @Inject(QUEUE_PROVIDER) private readonly queue: QueueProvider,
   ) {}
 
+  /// The Inbox tab needs a per-document event count so a row can say "3
+  /// events to review" without a second round trip per document — a single
+  /// batched fetch + JS reduce rather than N+1 queries, and rather than a
+  /// real `groupBy` (FakePrismaService has no groupBy support today, and
+  /// this app's per-account document/event volumes don't warrant one).
   async findAllForAccount(accountId: string): Promise<DocumentResponseDto[]> {
     const documents = await this.prisma.document.findMany({ where: { accountId, deletedAt: null } });
+    const documentIds = documents.map((d) => d.id);
+    const events = documentIds.length
+      ? await this.prisma.event.findMany({ where: { sourceDocumentId: { in: documentIds }, deletedAt: null } })
+      : [];
+    const counts = new Map<string, { pendingReviewCount: number; activeEventsCount: number }>();
+    for (const event of events) {
+      if (!event.sourceDocumentId) continue;
+      const entry = counts.get(event.sourceDocumentId) ?? { pendingReviewCount: 0, activeEventsCount: 0 };
+      if (event.status === "PENDING_REVIEW") entry.pendingReviewCount += 1;
+      else if (event.status === "ACTIVE") entry.activeEventsCount += 1;
+      counts.set(event.sourceDocumentId, entry);
+    }
+
     return documents
-      .map((d) => this.toResponseDto(d))
+      .map((d) => this.toResponseDto(d, counts.get(d.id)))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
@@ -250,13 +268,18 @@ export class DocumentsService {
     return document;
   }
 
-  private toResponseDto(document: DocumentRow): DocumentResponseDto {
+  private toResponseDto(
+    document: DocumentRow,
+    counts?: { pendingReviewCount: number; activeEventsCount: number },
+  ): DocumentResponseDto {
     return {
       id: document.id,
       originalFilename: document.originalFilename,
       status: document.status as DocumentResponseDto["status"],
       rejectionReason: document.rejectionReason,
       createdAt: document.createdAt,
+      pendingReviewCount: counts?.pendingReviewCount ?? 0,
+      activeEventsCount: counts?.activeEventsCount ?? 0,
     };
   }
 }

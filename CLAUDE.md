@@ -167,6 +167,22 @@ response DTO (`dto/*-response.dto.ts`), even when it looks like it could just re
 Prisma row. This is also why `packages/shared-types` interfaces are hand-authored to
 match those DTOs rather than generated from `schema.prisma`.
 
+**Push notifications** (`apps/api/src/providers/push/`): unlike most providers in this
+repo, `FcmApnsPushProvider` is a real, functioning implementation, not just a
+credential-gated stub — `firebase-admin` for Android (the raw FCM registration token
+mobile registers works directly, no extra wrapping needed) and `@parse/node-apn` for
+iOS (a real HTTP/2 APNs client, authenticated with a `.p8` Auth Key — `APNS_PRIVATE_KEY`
+holds the key's PEM content itself; `APNS_KEY_ID`/`APNS_TEAM_ID` alone only identify it).
+The two platforms are independent delivery paths with independent credential
+requirements — a device missing its platform's credentials fails only that one send
+(`success: false`), never throws and takes a whole `sendBatch()` call down with it.
+`PUSH_PROVIDER` flips from `console` to `fcm-apns` automatically the moment either
+credential set is supplied (same "stays inert until a real value shows up" pattern as
+`EMAIL_PROVIDER`/`PII_REDACTION_PROVIDER`). `NotificationsService.notifyDocumentReadyForReview`
+(called from `BusinessRulesService` the moment a document first reaches
+`REVIEW_REQUIRED` with a surviving candidate) is the one call site today; it reuses the
+existing general PUSH-channel `NotificationPreference` toggle rather than a dedicated one.
+
 ## Mobile architecture (`apps/mobile`)
 
 Expo Router file-based routes under `app/`, split into `(auth)` and `(app)` groups.
@@ -201,6 +217,29 @@ transitive one — Metro's babel pipeline processes each package's `dist/` outpu
 isolation and won't find the runtime helper otherwise (hit twice: `packages/ui`, then
 `packages/api-client`).
 
+**Push notifications** (`src/api/push-notifications.ts`): registers the device's
+**native** push token via `expo-notifications`' `getDevicePushTokenAsync()` — an FCM
+registration token on Android, a raw APNs hex token on iOS — deliberately not
+`getExpoPushTokenAsync()`'s Expo-relay token, since `FcmApnsPushProvider` on the backend
+talks to FCM/APNs directly, not through Expo's own push service. Registration is
+triggered once from `(app)/_layout.tsx`'s `AppLayoutGate`, gated on the account being
+both authenticated and fully onboarded, and is best-effort (a denied permission or a
+simulator with no push capability just means no token gets registered, never a blocking
+error). A notification tap deep-links via `addNotificationResponseReceivedListener`
+straight into the relevant document's Review screen using the `documentId` carried in
+the notification's `data` payload. **Testing this for real requires a custom dev-client
+build** (`eas build`/local prebuild) — Expo Go does not support remote push on Android
+since SDK 53 and is unreliable for it on iOS.
+
+The Inbox tab (`(app)/(tabs)/inbox.tsx`) and the async upload confirmation screen
+(`(app)/documents/[id]/uploaded.tsx`) both replaced what used to force the parent onto
+the polling Processing Status screen (`(app)/documents/[id]/status.tsx`, still used for
+in-flight/failed documents opened from Inbox) immediately after every upload/paste —
+the backend pipeline was already fully async; only the mobile UX made it feel
+synchronous. `DOCUMENT_STATUS_COPY`/`DOCUMENT_STATUS_ICON` (`src/utils/
+document-status-labels.ts`) are shared between the two status-rendering screens so they
+never drift on what a given `DocumentStatus` is called or looks like.
+
 ## Conventions
 
 - Business rules referenced in code comments (e.g. "Business Rule 14") map to the
@@ -208,7 +247,10 @@ isolation and won't find the runtime helper otherwise (hit twice: `packages/ui`,
   N" before assuming a rule isn't already enforced somewhere.
 - Every provider module ships both a working dev implementation and a code-complete but
   credential-gated real-vendor implementation — "mock everything for now" is a standing
-  project decision, not a shortcut to fill in later on a whim.
+  project decision, not a shortcut to fill in later on a whim. `FcmApnsPushProvider`
+  (push notifications) is the one deliberate exception, built as a real implementation
+  on explicit user request — see its own section above before assuming "real vendor
+  code" always means "not yet done."
 - Avoid backticks inside `git commit -m "..."` messages in this shell — they get
   interpreted as command substitution and silently truncate the commit message (the
   commit still succeeds with the mangled message; not worth amending after the fact, but

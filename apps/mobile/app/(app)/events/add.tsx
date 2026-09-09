@@ -44,7 +44,7 @@ export default function AddEventScreen() {
     setUploading(true);
     try {
       const document = await uploadDocument({ uri, name, mimeType });
-      router.replace(`/(app)/documents/${document.id}/status`);
+      router.replace(`/(app)/documents/${document.id}/uploaded`);
     } catch (err) {
       setUploadError(
         err instanceof ApiError && typeof err.body === "object" && err.body && "message" in err.body
@@ -103,7 +103,7 @@ export default function AddEventScreen() {
     setUploading(true);
     try {
       const document = await apiClient.post<AcademicDocument>("/documents/text", { text: pastedText });
-      router.replace(`/(app)/documents/${document.id}/status`);
+      router.replace(`/(app)/documents/${document.id}/uploaded`);
     } catch (err) {
       setUploadError(
         err instanceof ApiError && typeof err.body === "object" && err.body && "message" in err.body

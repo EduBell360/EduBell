@@ -6,39 +6,9 @@ import { Button, Card, colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicDocument } from "@edubell/shared-types";
 import { apiClient } from "../../../../src/api/client";
 import { ScreenHeader } from "../../../../src/components/ScreenHeader";
+import { DOCUMENT_STATUS_COPY, DOCUMENT_STATUS_ICON, DOCUMENT_TERMINAL_STATUSES, isDocumentFailureStatus } from "../../../../src/utils/document-status-labels";
 
 const POLL_INTERVAL_MS = 3000;
-// A document only ever leaves these states once Part 18 (malware scan) and
-// Part 19-21 (OCR/AI/business-rules) actually consume the queue this app
-// enqueues to — until then, polling is harmless (just confirms the
-// document is still exactly where the Part 15 upload API left it).
-const TERMINAL_STATUSES = new Set(["COMPLETED", "REVIEW_REQUIRED", "REJECTED", "FAILED", "DELETED"]);
-
-const STATUS_COPY: Record<string, string> = {
-  UPLOADED: "Received — starting the security scan.",
-  QUARANTINED: "Waiting for the security scan.",
-  SCANNING: "Running a security scan…",
-  REJECTED: "This file was rejected and can't be processed.",
-  READY_FOR_PROCESSING: "Queued for text extraction.",
-  PROCESSING: "Reading the document and finding events…",
-  REVIEW_REQUIRED: "We found some events — take a look.",
-  COMPLETED: "All done — events have been added.",
-  FAILED: "Something went wrong processing this document.",
-  DELETED: "This document was deleted.",
-};
-
-const STATUS_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
-  UPLOADED: "cloud-done-outline",
-  QUARANTINED: "shield-checkmark-outline",
-  SCANNING: "shield-checkmark-outline",
-  REJECTED: "close-circle-outline",
-  READY_FOR_PROCESSING: "hourglass-outline",
-  PROCESSING: "sparkles-outline",
-  REVIEW_REQUIRED: "eye-outline",
-  COMPLETED: "checkmark-circle-outline",
-  FAILED: "alert-circle-outline",
-  DELETED: "trash-outline",
-};
 
 /// Processing Status (spec §39, screen 12). Polls GET /api/v1/documents/:id,
 /// tracking the document_status state machine (spec §20) until it reaches
@@ -64,7 +34,7 @@ export default function ProcessingStatusScreen() {
         if (cancelled) return;
         setDocument(result);
         setLoading(false);
-        if (!TERMINAL_STATUSES.has(result.status)) {
+        if (!DOCUMENT_TERMINAL_STATUSES.has(result.status)) {
           timer = setTimeout(poll, POLL_INTERVAL_MS);
         }
       } catch {
@@ -109,8 +79,8 @@ export default function ProcessingStatusScreen() {
     );
   }
 
-  const isTerminal = TERMINAL_STATUSES.has(document.status);
-  const isFailure = document.status === "REJECTED" || document.status === "FAILED";
+  const isTerminal = DOCUMENT_TERMINAL_STATUSES.has(document.status);
+  const isFailure = isDocumentFailureStatus(document.status);
 
   return (
     <View style={styles.screen}>
@@ -126,14 +96,14 @@ export default function ProcessingStatusScreen() {
           ) : (
             <View style={[styles.statusIcon, isFailure ? styles.statusIconDanger : styles.statusIconSuccess]}>
               <Ionicons
-                name={STATUS_ICON[document.status] ?? "information-circle-outline"}
+                name={DOCUMENT_STATUS_ICON[document.status] ?? "information-circle-outline"}
                 size={28}
                 color={isFailure ? colors.danger : colors.primary}
               />
             </View>
           )}
 
-          <Text style={styles.status}>{STATUS_COPY[document.status] ?? document.status}</Text>
+          <Text style={styles.status}>{DOCUMENT_STATUS_COPY[document.status] ?? document.status}</Text>
           {document.rejectionReason ? <Text style={styles.reason}>{document.rejectionReason}</Text> : null}
         </Card>
 

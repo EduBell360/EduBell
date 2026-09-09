@@ -1,10 +1,12 @@
 import { useEffect } from "react";
 import { Stack, router, usePathname } from "expo-router";
 import { StyleSheet, View } from "react-native";
+import * as Notifications from "expo-notifications";
 import { useAuth } from "../../src/store/auth-context";
 import { DrawerProvider } from "../../src/store/drawer-context";
 import { SetupStatusProvider, useSetupStatus } from "../../src/store/setup-status";
 import { AppDrawer } from "../../src/components/AppDrawer";
+import { registerForPushNotificationsAsync } from "../../src/api/push-notifications";
 
 /// Guards the entire authenticated area — a signed-out parent hitting any
 /// (app) route directly (deep link, stale bookmark, cold start after
@@ -50,6 +52,28 @@ function AppLayoutGate() {
     }
   }, [status, setup.state, pathname]);
 
+  // Async Inbox push nudge — only once the account is in a normal,
+  // fully-onboarded state (mirrors the setup-redirect effect's own gating
+  // above). Registration is best-effort: a denied permission or a
+  // simulator with no push capability just means no token gets registered,
+  // never a blocking error.
+  useEffect(() => {
+    if (status !== "authenticated" || setup.state !== "complete") return;
+    registerForPushNotificationsAsync().catch(() => {});
+  }, [status, setup.state]);
+
+  // Tapping a "ready for review" notification deep-links straight into
+  // that document's Review screen rather than just opening the app.
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const documentId = response.notification.request.content.data?.documentId;
+      if (typeof documentId === "string") {
+        router.push(`/(app)/documents/${documentId}/review`);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
   if (status !== "authenticated" || setup.state === "checking") {
     return null;
   }
@@ -64,6 +88,7 @@ function AppLayoutGate() {
           <Stack.Screen name="events/[id]/index" />
           <Stack.Screen name="events/add" />
           <Stack.Screen name="events/[id]/edit" />
+          <Stack.Screen name="documents/[id]/uploaded" />
           <Stack.Screen name="documents/[id]/status" />
           <Stack.Screen name="documents/[id]/review" />
           <Stack.Screen name="children/add" />

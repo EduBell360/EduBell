@@ -100,6 +100,8 @@ export interface AcademicDocument {
   status: DocumentStatus;
   rejectionReason: string | null;
   createdAt: string;
+  pendingReviewCount: number;
+  activeEventsCount: number;
 }
 
 /// Mirrors apps/api/src/preferences/dto/preferences-response.dto.ts exactly

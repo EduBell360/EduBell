@@ -133,6 +133,9 @@ const baseEnvSchema = z.object({
   APNS_KEY_ID: z.string().optional(),
   APNS_TEAM_ID: z.string().optional(),
   APNS_BUNDLE_ID: z.string().optional(),
+  // The actual .p8 Auth Key file contents (PEM) — APNS_KEY_ID/APNS_TEAM_ID
+  // alone identify the key but can't sign anything without this.
+  APNS_PRIVATE_KEY: z.string().optional(),
 
   CLAMAV_HOST: z.string().default("localhost"),
   CLAMAV_PORT: z.coerce.number().default(3310),

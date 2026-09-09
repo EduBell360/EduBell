@@ -20,4 +20,14 @@ export class DocumentResponseDto {
 
   @ApiProperty()
   createdAt!: Date;
+
+  /// Inbox row summary — how many of this document's extracted
+  /// events are still awaiting parent confirmation vs. already accepted.
+  /// Zero for a document with no events at all yet (still processing,
+  /// failed, or rejected).
+  @ApiProperty()
+  pendingReviewCount!: number;
+
+  @ApiProperty()
+  activeEventsCount!: number;
 }
