@@ -26,6 +26,12 @@ export interface MonthGridCalendarProps {
   /// library added — plain PanResponder (React Native core), matching this
   /// repo's established no-new-native-dependency convention.
   onSwipeMonthChange: (nextAnchor: Date) => void;
+  /// Forwarded to Event Details as `from` so its back arrow can return here
+  /// via router.replace() — encodes the current view+month (not just the
+  /// bare tab route) so returning lands back on Calendar grid at the same
+  /// month instead of resetting to the tab's default view (reported: "no
+  /// way to come back to calendar view").
+  fromPath: string;
 }
 
 /// The grid half of the Monthly View's Pie/Calendar toggle (both now live
@@ -34,18 +40,25 @@ export interface MonthGridCalendarProps {
 /// events marked in a different color and remaining dates marked in
 /// grey"). Unlike the Pie side, tapping a day doesn't hand off to List
 /// View — its events list inline, below the grid, on this same screen.
-export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthChange }: MonthGridCalendarProps) {
+export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthChange, fromPath }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);
 
   const panResponder = useRef(
     PanResponder.create({
-      // Only claim the gesture once movement is clearly more horizontal
-      // than vertical, so normal vertical scrolling (this grid sits inside
-      // a ScrollView) keeps working untouched.
-      onMoveShouldSetPanResponder: (_event, gesture) =>
+      // *Capture* handlers (not the bubble-phase onMoveShouldSetPanResponder)
+      // so this container claims a clearly-horizontal drag BEFORE a day
+      // cell's own Pressable gets to negotiate the responder — otherwise a
+      // swipe starting on top of a day cell never reaches this handler at
+      // all, which is why the first version of this only worked when
+      // starting a drag on empty space (reported: swipe only worked via the
+      // top capsules). onPanResponderTerminationRequest:false keeps the
+      // gesture once granted, so a day cell's Pressable can't steal it back
+      // mid-swipe.
+      onMoveShouldSetPanResponderCapture: (_event, gesture) =>
         Math.abs(gesture.dx) > 20 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+      onPanResponderTerminationRequest: () => false,
       onPanResponderRelease: (_event, gesture) => {
         if (gesture.dx <= -SWIPE_THRESHOLD) onSwipeMonthChange(addMonths(monthAnchor, 1));
         else if (gesture.dx >= SWIPE_THRESHOLD) onSwipeMonthChange(addMonths(monthAnchor, -1));
@@ -78,6 +91,7 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
           if (!cell) return <View key={`blank-${index}`} style={styles.cell} />;
           const entry = breakdown.get(cell.day);
           const hasEvents = Boolean(entry && entry.total > 0);
+          const hasHoliday = Boolean(entry?.hasHoliday);
           const isToday = isCurrentMonth && today.getDate() === cell.day;
           const isSelected = selectedDay === cell.day;
           return (
@@ -86,20 +100,23 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
               style={styles.cell}
               onPress={() => setSelectedDay(cell.day)}
               accessibilityRole="button"
-              accessibilityLabel={`${cell.day}${hasEvents ? `, ${entry?.total} events` : ", no events"}`}
+              accessibilityLabel={`${cell.day}${hasEvents ? `, ${entry?.total} events` : ", no events"}${hasHoliday ? ", holiday" : ""}`}
             >
               {/* A small circular badge carries the visual state (reference
                   screenshot: only has-events/today/selected days get a ring
                   or fill, plain days stay bare text) rather than the whole
-                  square cell being tinted. */}
+                  square cell being tinted. A holiday event on the day
+                  overrides the usual green fill with light red. */}
               <View
                 style={[
                   styles.dayBadge,
-                  hasEvents && styles.dayBadgeActive,
+                  hasEvents && (hasHoliday ? styles.dayBadgeHoliday : styles.dayBadgeActive),
                   isSelected ? styles.dayBadgeSelected : isToday && styles.dayBadgeToday,
                 ]}
               >
-                <Text style={[styles.dayLabel, hasEvents && styles.dayLabelActive]}>{cell.day}</Text>
+                <Text style={[styles.dayLabel, hasEvents && (hasHoliday ? styles.dayLabelHoliday : styles.dayLabelActive)]}>
+                  {cell.day}
+                </Text>
               </View>
             </Pressable>
           );
@@ -108,6 +125,7 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
 
       <View style={styles.legend}>
         <LegendSwatch color={colors.primary} label="Has events" />
+        <LegendSwatch color={colors.dangerLight} label="Holiday" />
         <LegendSwatch color={colors.brandBackground} label="No events" />
         <LegendSwatch color={colors.accentBlue} label="Today" />
       </View>
@@ -128,9 +146,7 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
                 <EventCard
                   key={event.id}
                   event={event}
-                  onPress={() =>
-                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/monthly" } })
-                  }
+                  onPress={() => router.push({ pathname: `/(app)/events/${event.id}`, params: { from: fromPath } })}
                 />
               ))
             )}
@@ -187,6 +203,9 @@ const styles = StyleSheet.create({
   dayBadgeActive: {
     backgroundColor: colors.primary,
   },
+  dayBadgeHoliday: {
+    backgroundColor: colors.dangerLight,
+  },
   dayBadgeToday: {
     borderWidth: 2,
     borderColor: colors.accentBlue,
@@ -201,6 +220,10 @@ const styles = StyleSheet.create({
   },
   dayLabelActive: {
     color: colors.primaryText,
+    fontWeight: "700",
+  },
+  dayLabelHoliday: {
+    color: colors.danger,
     fontWeight: "700",
   },
   legend: {

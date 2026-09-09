@@ -10,10 +10,12 @@ export interface ChildFilterCapsulesProps {
 
 /// Calendar grid view's per-child filter row (spec: "capsules above the
 /// month capsules for each child") — an "All" capsule plus one per child,
-/// single-select, styled to match MonthPillSelector's pill look-and-feel
-/// since both sit in the same header band. Selecting a child scopes the
-/// grid (and its inline day-events list, since both derive from the same
-/// filtered events array) to just that child's events.
+/// single-select. Deliberately uses its own blue/yellow color pair rather
+/// than MonthPillSelector's cream/green (explicit feedback: should be a
+/// different color family so the two capsule rows read as distinct
+/// controls, not duplicates). Selecting a child scopes the grid (and its
+/// inline day-events list, since both derive from the same filtered events
+/// array) to just that child's events.
 export function ChildFilterCapsules({ children, selectedChildId, onChange }: ChildFilterCapsulesProps) {
   if (children.length === 0) return null;
 
@@ -58,19 +60,23 @@ const styles = StyleSheet.create({
   pill: {
     borderRadius: radius.pill,
     paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm + 4,
-    backgroundColor: colors.brandBackground,
+    paddingHorizontal: spacing.md,
+    minWidth: 60,
+    alignItems: "center",
+    // Light blue tint (distinct from MonthPillSelector's cream/green).
+    backgroundColor: "#E4ECF5",
   },
   pillActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accentYellow,
   },
   pillLabel: {
     ...typography.caption,
-    color: colors.textSecondary,
+    // Darkened accentBlue for contrast against the light tint above.
+    color: "#3D5D80",
     fontWeight: "600",
   },
   pillLabelActive: {
-    color: colors.primaryText,
+    color: colors.text,
     fontWeight: "700",
   },
 });

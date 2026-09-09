@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, typography } from "@edubell/ui";
-import { addMonths, formatMonthYear } from "../utils/month";
+import { addMonths, formatMonthYear, formatMonthYearCapsule } from "../utils/month";
 
 export interface MonthPillSelectorProps {
   monthAnchor: Date;
@@ -49,7 +49,7 @@ export function MonthPillSelector({ monthAnchor, onChange }: MonthPillSelectorPr
               style={[styles.pill, isActive ? styles.pillActive : styles.pillSide]}
             >
               <Text style={[styles.pillLabel, isActive && styles.pillLabelActive]} numberOfLines={1}>
-                {formatMonthYear(month)}
+                {formatMonthYearCapsule(month)}
               </Text>
             </Pressable>
           );

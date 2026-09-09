@@ -6,6 +6,7 @@ import { colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent } from "@edubell/shared-types";
 import { eventTypeMeta } from "../utils/event-type-meta";
 import { groupEventsByDate } from "../utils/event-grouping";
+import { formatMonthYear } from "../utils/month";
 
 export interface DateGroupedEventListProps {
   events: AcademicEvent[];
@@ -31,6 +32,10 @@ interface TimelineRowData {
   /// Only the first event of a date shows that date's label — the vertical
   /// spine line runs continuously through every row regardless.
   showDate: boolean;
+  /// True for the first row of a new month (spec: "just before the very
+  /// first event of a month, mention a line with month name") — renders a
+  /// full-width month header above this row, breaking the spine there.
+  showMonth: boolean;
 }
 
 /// Shared timeline agenda renderer — List View and History both render
@@ -53,9 +58,13 @@ export function DateGroupedEventList({
   const rows = useMemo(() => {
     const sections = groupEventsByDate(events);
     const flat: TimelineRowData[] = [];
+    let lastMonthKey: string | null = null;
     for (const section of sections) {
+      const monthKey = section.title.slice(0, 7); // "YYYY-MM"
+      const showMonth = monthKey !== lastMonthKey;
+      lastMonthKey = monthKey;
       section.data.forEach((event, index) => {
-        flat.push({ event, isoDate: section.title, showDate: index === 0 });
+        flat.push({ event, isoDate: section.title, showDate: index === 0, showMonth: showMonth && index === 0 });
       });
     }
     return flat;
@@ -114,30 +123,33 @@ function TimelineRow({ row, onPress }: { row: TimelineRowData; onPress: () => vo
   const meta = eventTypeMeta(row.event.eventType);
 
   return (
-    <View style={styles.row}>
-      <View style={styles.dateColumn}>
-        {row.showDate ? (
-          <>
-            <Text style={styles.dateDay}>{day}</Text>
-            <Text style={styles.dateWeekday}>{weekday}</Text>
-          </>
-        ) : null}
-      </View>
-
-      <View style={styles.spineColumn}>
-        <View style={styles.spineLine} />
-        <View style={styles.spineDot} />
-      </View>
-
-      <Pressable onPress={onPress} style={styles.eventBox} accessibilityRole="button">
-        <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
-          <Ionicons name={meta.icon} size={18} color={meta.fg} />
+    <>
+      {row.showMonth ? <Text style={styles.monthHeader}>{formatMonthYear(date)}</Text> : null}
+      <View style={styles.row}>
+        <View style={styles.dateColumn}>
+          {row.showDate ? (
+            <>
+              <Text style={styles.dateDay}>{day}</Text>
+              <Text style={styles.dateWeekday}>{weekday}</Text>
+            </>
+          ) : null}
         </View>
-        <Text style={styles.eventName} numberOfLines={2}>
-          {row.event.title}
-        </Text>
-      </Pressable>
-    </View>
+
+        <View style={styles.spineColumn}>
+          <View style={styles.spineLine} />
+          <View style={styles.spineDot} />
+        </View>
+
+        <Pressable onPress={onPress} style={styles.eventBox} accessibilityRole="button">
+          <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
+            <Ionicons name={meta.icon} size={18} color={meta.fg} />
+          </View>
+          <Text style={styles.eventName} numberOfLines={2}>
+            {row.event.title}
+          </Text>
+        </Pressable>
+      </View>
+    </>
   );
 }
 
@@ -149,6 +161,12 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
+  },
+  monthHeader: {
+    ...typography.heading,
+    color: colors.primary,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
   },
   dateColumn: {
     width: 44,

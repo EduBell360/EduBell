@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { colors } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
@@ -14,7 +14,7 @@ import { MonthGridCalendar } from "../../../src/components/MonthGridCalendar";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { ViewModeToggle } from "../../../src/components/ViewModeToggle";
 import { ALL_FILTERS, applyListFilters, type ListFilters } from "../../../src/utils/event-filters";
-import { startOfMonth } from "../../../src/utils/month";
+import { startOfMonth, toIsoDate } from "../../../src/utils/month";
 
 type ViewMode = "pie" | "grid" | "timeline";
 
@@ -39,9 +39,23 @@ type ViewMode = "pie" | "grid" | "timeline";
 /// ViewMode/rendering/state below is intentionally left in place, just
 /// unreachable via the UI, so re-adding its toggle option later is a
 /// one-line change.
+const VALID_VIEW_MODES: ViewMode[] = ["timeline", "grid", "pie"];
+
 export default function MonthlyViewScreen() {
-  const [viewMode, setViewMode] = useState<ViewMode>("timeline");
-  const [monthAnchor, setMonthAnchor] = useState(() => startOfMonth(new Date()));
+  // A `view`/`month` query param arrives from Event Details' back arrow
+  // (see MonthGridCalendar's `fromPath`) so returning here restores the
+  // exact view/month the parent was on, instead of always resetting to the
+  // tab's default (reported: "no way to come back to calendar view").
+  const params = useLocalSearchParams<{ view?: string; month?: string }>();
+  const initialViewMode: ViewMode = VALID_VIEW_MODES.includes(params.view as ViewMode) ? (params.view as ViewMode) : "timeline";
+  const initialMonthAnchor = (() => {
+    if (!params.month) return startOfMonth(new Date());
+    const parsed = new Date(`${params.month}T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? startOfMonth(new Date()) : startOfMonth(parsed);
+  })();
+
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
+  const [monthAnchor, setMonthAnchor] = useState(initialMonthAnchor);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [filters, setFilters] = useState<ListFilters>(ALL_FILTERS);
   const [events, setEvents] = useState<AcademicEvent[]>([]);
@@ -110,7 +124,7 @@ export default function MonthlyViewScreen() {
             emptyIcon="calendar-outline"
             emptyText="No events match these filters."
             scrollToNewest
-            fromPath="/(app)/(tabs)/monthly"
+            fromPath="/(app)/(tabs)/monthly?view=timeline"
           />
         ) : (
           <ScrollView contentContainerStyle={styles.scroll}>
@@ -122,6 +136,7 @@ export default function MonthlyViewScreen() {
                 events={selectedChildId ? events.filter((event) => event.childId === selectedChildId) : events}
                 children={children}
                 onSwipeMonthChange={setMonthAnchor}
+                fromPath={`/(app)/(tabs)/monthly?view=grid&month=${toIsoDate(monthAnchor)}`}
               />
             )}
           </ScrollView>
