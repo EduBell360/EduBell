@@ -1,19 +1,31 @@
-import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { EventCard } from "./EventCard";
 import { computeMonthBreakdown, eventsForDay } from "../utils/event-grouping";
-import { daysInMonth, firstWeekdayOfMonth, formatDateLong, isSameMonth, isoDateForDay } from "../utils/month";
+import { addMonths, daysInMonth, firstWeekdayOfMonth, formatDateLong, isSameMonth, isoDateForDay } from "../utils/month";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/// Minimum horizontal drag (px) before a swipe counts as a month change —
+/// tuned generously above typical scroll jitter so a genuine vertical
+/// scroll inside the ScrollView this renders in never gets misread as a
+/// swipe.
+const SWIPE_THRESHOLD = 60;
 
 export interface MonthGridCalendarProps {
   monthAnchor: Date;
   events: AcademicEvent[];
   children: Child[];
+  /// Lets the grid change months via a left/right finger swipe, independent
+  /// of MonthPillSelector's tap targets (explicit feedback: "swap the
+  /// months with finger... without using the top capsules"). No gesture
+  /// library added — plain PanResponder (React Native core), matching this
+  /// repo's established no-new-native-dependency convention.
+  onSwipeMonthChange: (nextAnchor: Date) => void;
 }
 
 /// The grid half of the Monthly View's Pie/Calendar toggle (both now live
@@ -22,10 +34,24 @@ export interface MonthGridCalendarProps {
 /// events marked in a different color and remaining dates marked in
 /// grey"). Unlike the Pie side, tapping a day doesn't hand off to List
 /// View — its events list inline, below the grid, on this same screen.
-export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCalendarProps) {
+export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthChange }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      // Only claim the gesture once movement is clearly more horizontal
+      // than vertical, so normal vertical scrolling (this grid sits inside
+      // a ScrollView) keeps working untouched.
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        Math.abs(gesture.dx) > 20 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+      onPanResponderRelease: (_event, gesture) => {
+        if (gesture.dx <= -SWIPE_THRESHOLD) onSwipeMonthChange(addMonths(monthAnchor, 1));
+        else if (gesture.dx >= SWIPE_THRESHOLD) onSwipeMonthChange(addMonths(monthAnchor, -1));
+      },
+    }),
+  ).current;
 
   const breakdown = useMemo(() => computeMonthBreakdown(events, monthAnchor), [events, monthAnchor]);
   const totalDays = daysInMonth(monthAnchor);
@@ -38,7 +64,7 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
   ];
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} {...panResponder.panHandlers}>
       <View style={styles.weekdayRow}>
         {WEEKDAY_LABELS.map((label) => (
           <Text key={label} style={styles.weekdayLabel}>

@@ -5,6 +5,7 @@ import { colors } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
 import { AddEventHeaderButton } from "../../../src/components/AddEventHeaderButton";
+import { ChildFilterCapsules } from "../../../src/components/ChildFilterCapsules";
 import { DateGroupedEventList } from "../../../src/components/DateGroupedEventList";
 import { EventFilterBar } from "../../../src/components/EventFilterBar";
 import { MonthPillSelector } from "../../../src/components/MonthPillSelector";
@@ -31,9 +32,17 @@ type ViewMode = "pie" | "grid" | "timeline";
 /// differently — the mint background carries all the way down for Pie mode
 /// but Grid/Timeline revert to the app's normal off-white content
 /// background.
+///
+/// Pie chart is hidden from the ViewModeToggle per explicit instruction
+/// ("don't want the pie chart view to get displayed for now... keep code
+/// as is in case I want to use it in future") — the "pie" branch of
+/// ViewMode/rendering/state below is intentionally left in place, just
+/// unreachable via the UI, so re-adding its toggle option later is a
+/// one-line change.
 export default function MonthlyViewScreen() {
-  const [viewMode, setViewMode] = useState<ViewMode>("pie");
+  const [viewMode, setViewMode] = useState<ViewMode>("timeline");
   const [monthAnchor, setMonthAnchor] = useState(() => startOfMonth(new Date()));
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [filters, setFilters] = useState<ListFilters>(ALL_FILTERS);
   const [events, setEvents] = useState<AcademicEvent[]>([]);
   const [children, setChildren] = useState<Child[]>([]);
@@ -71,15 +80,20 @@ export default function MonthlyViewScreen() {
           value={viewMode}
           onChange={setViewMode}
           options={[
-            { value: "pie", icon: "pie-chart-outline", activeIcon: "pie-chart", label: "Pie chart view" },
-            { value: "grid", icon: "calendar-outline", activeIcon: "calendar", label: "Calendar grid view" },
             { value: "timeline", icon: "list-outline", activeIcon: "list", label: "Timeline view" },
+            { value: "grid", icon: "calendar-outline", activeIcon: "calendar", label: "Calendar grid view" },
+            // "pie" intentionally omitted — see file-level comment.
           ]}
         />
         {viewMode === "timeline" ? (
           <EventFilterBar filters={filters} onChange={setFilters} children={children} />
         ) : (
-          <MonthPillSelector monthAnchor={monthAnchor} onChange={setMonthAnchor} />
+          <>
+            {viewMode === "grid" ? (
+              <ChildFilterCapsules children={children} selectedChildId={selectedChildId} onChange={setSelectedChildId} />
+            ) : null}
+            <MonthPillSelector monthAnchor={monthAnchor} onChange={setMonthAnchor} />
+          </>
         )}
       </View>
       <View style={[styles.content, viewMode === "pie" ? styles.contentMint : styles.contentPlain]}>
@@ -103,7 +117,12 @@ export default function MonthlyViewScreen() {
             {viewMode === "pie" ? (
               <MonthlyPieView monthAnchor={monthAnchor} events={events} children={children} />
             ) : (
-              <MonthGridCalendar monthAnchor={monthAnchor} events={events} children={children} />
+              <MonthGridCalendar
+                monthAnchor={monthAnchor}
+                events={selectedChildId ? events.filter((event) => event.childId === selectedChildId) : events}
+                children={children}
+                onSwipeMonthChange={setMonthAnchor}
+              />
             )}
           </ScrollView>
         )}
