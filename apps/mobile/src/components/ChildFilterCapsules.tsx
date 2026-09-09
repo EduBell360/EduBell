@@ -10,12 +10,13 @@ export interface ChildFilterCapsulesProps {
 
 /// Calendar grid view's per-child filter row (spec: "capsules above the
 /// month capsules for each child") — an "All" capsule plus one per child,
-/// single-select. Deliberately uses its own blue/yellow color pair rather
-/// than MonthPillSelector's cream/green (explicit feedback: should be a
-/// different color family so the two capsule rows read as distinct
-/// controls, not duplicates). Selecting a child scopes the grid (and its
-/// inline day-events list, since both derive from the same filtered events
-/// array) to just that child's events.
+/// single-select. Unselected capsules are plain white (a light blue tint
+/// was tried first and didn't look good — explicit feedback); the selected
+/// capsule uses accentYellow, distinct from MonthPillSelector's cream/green
+/// so the two capsule rows read as separate controls, not duplicates.
+/// Selecting a child scopes the grid (and its inline day-events list,
+/// since both derive from the same filtered events array) to just that
+/// child's events.
 export function ChildFilterCapsules({ children, selectedChildId, onChange }: ChildFilterCapsulesProps) {
   if (children.length === 0) return null;
 
@@ -63,15 +64,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     minWidth: 60,
     alignItems: "center",
-    // Light blue tint (distinct from MonthPillSelector's cream/green).
-    backgroundColor: "#E4ECF5",
+    // Plain white — a light blue tint was tried and didn't look good
+    // (explicit feedback), so the unselected state stays neutral and only
+    // the selected state carries color.
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   pillActive: {
     backgroundColor: colors.accentYellow,
+    borderColor: colors.accentYellow,
   },
   pillLabel: {
     ...typography.caption,
-    // Darkened accentBlue for contrast against the light tint above.
     color: "#3D5D80",
     fontWeight: "600",
   },

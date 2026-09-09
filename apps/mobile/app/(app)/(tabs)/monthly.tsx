@@ -135,7 +135,6 @@ export default function MonthlyViewScreen() {
                 monthAnchor={monthAnchor}
                 events={selectedChildId ? events.filter((event) => event.childId === selectedChildId) : events}
                 children={children}
-                onSwipeMonthChange={setMonthAnchor}
                 fromPath={`/(app)/(tabs)/monthly?view=grid&month=${toIsoDate(monthAnchor)}`}
               />
             )}

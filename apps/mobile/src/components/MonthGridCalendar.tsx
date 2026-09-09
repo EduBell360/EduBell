@@ -1,31 +1,25 @@
-import { useMemo, useRef, useState } from "react";
-import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { EventCard } from "./EventCard";
 import { computeMonthBreakdown, eventsForDay } from "../utils/event-grouping";
-import { addMonths, daysInMonth, firstWeekdayOfMonth, formatDateLong, isSameMonth, isoDateForDay } from "../utils/month";
+import { daysInMonth, firstWeekdayOfMonth, formatDateLong, isSameMonth, isoDateForDay } from "../utils/month";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/// Minimum horizontal drag (px) before a swipe counts as a month change —
-/// tuned generously above typical scroll jitter so a genuine vertical
-/// scroll inside the ScrollView this renders in never gets misread as a
-/// swipe.
-const SWIPE_THRESHOLD = 60;
+/// Slightly darker than colors.dangerLight (which is very pale) so a
+/// holiday day is clearly distinguishable at a glance — scoped to this
+/// file rather than added to the shared theme, since it's a one-off
+/// override just for this specific highlight.
+const HOLIDAY_RED = "#FCA5A5";
 
 export interface MonthGridCalendarProps {
   monthAnchor: Date;
   events: AcademicEvent[];
   children: Child[];
-  /// Lets the grid change months via a left/right finger swipe, independent
-  /// of MonthPillSelector's tap targets (explicit feedback: "swap the
-  /// months with finger... without using the top capsules"). No gesture
-  /// library added — plain PanResponder (React Native core), matching this
-  /// repo's established no-new-native-dependency convention.
-  onSwipeMonthChange: (nextAnchor: Date) => void;
   /// Forwarded to Event Details as `from` so its back arrow can return here
   /// via router.replace() — encodes the current view+month (not just the
   /// bare tab route) so returning lands back on Calendar grid at the same
@@ -40,31 +34,13 @@ export interface MonthGridCalendarProps {
 /// events marked in a different color and remaining dates marked in
 /// grey"). Unlike the Pie side, tapping a day doesn't hand off to List
 /// View — its events list inline, below the grid, on this same screen.
-export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthChange, fromPath }: MonthGridCalendarProps) {
+/// Months change only via MonthPillSelector's pills/chevrons — a
+/// swipe-the-grid gesture was tried and reverted (didn't feel reliable in
+/// practice), per explicit feedback.
+export function MonthGridCalendar({ monthAnchor, events, children, fromPath }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);
-
-  const panResponder = useRef(
-    PanResponder.create({
-      // *Capture* handlers (not the bubble-phase onMoveShouldSetPanResponder)
-      // so this container claims a clearly-horizontal drag BEFORE a day
-      // cell's own Pressable gets to negotiate the responder — otherwise a
-      // swipe starting on top of a day cell never reaches this handler at
-      // all, which is why the first version of this only worked when
-      // starting a drag on empty space (reported: swipe only worked via the
-      // top capsules). onPanResponderTerminationRequest:false keeps the
-      // gesture once granted, so a day cell's Pressable can't steal it back
-      // mid-swipe.
-      onMoveShouldSetPanResponderCapture: (_event, gesture) =>
-        Math.abs(gesture.dx) > 20 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderRelease: (_event, gesture) => {
-        if (gesture.dx <= -SWIPE_THRESHOLD) onSwipeMonthChange(addMonths(monthAnchor, 1));
-        else if (gesture.dx >= SWIPE_THRESHOLD) onSwipeMonthChange(addMonths(monthAnchor, -1));
-      },
-    }),
-  ).current;
 
   const breakdown = useMemo(() => computeMonthBreakdown(events, monthAnchor), [events, monthAnchor]);
   const totalDays = daysInMonth(monthAnchor);
@@ -77,7 +53,7 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
   ];
 
   return (
-    <View style={styles.container} {...panResponder.panHandlers}>
+    <View style={styles.container}>
       <View style={styles.weekdayRow}>
         {WEEKDAY_LABELS.map((label) => (
           <Text key={label} style={styles.weekdayLabel}>
@@ -105,16 +81,25 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
               {/* A small circular badge carries the visual state (reference
                   screenshot: only has-events/today/selected days get a ring
                   or fill, plain days stay bare text) rather than the whole
-                  square cell being tinted. A holiday event on the day
-                  overrides the usual green fill with light red. */}
+                  square cell being tinted. Fill priority: holiday (a
+                  specific, rarer fact) > today (orientation marker, now a
+                  full fill rather than a hard-to-see border) > plain
+                  has-events > no fill. Selected is a border ring layered on
+                  top of whichever fill applies. */}
               <View
                 style={[
                   styles.dayBadge,
-                  hasEvents && (hasHoliday ? styles.dayBadgeHoliday : styles.dayBadgeActive),
-                  isSelected ? styles.dayBadgeSelected : isToday && styles.dayBadgeToday,
+                  hasHoliday ? styles.dayBadgeHoliday : isToday ? styles.dayBadgeToday : hasEvents ? styles.dayBadgeActive : null,
+                  isSelected && styles.dayBadgeSelected,
                 ]}
               >
-                <Text style={[styles.dayLabel, hasEvents && (hasHoliday ? styles.dayLabelHoliday : styles.dayLabelActive)]}>
+                <Text
+                  style={[
+                    styles.dayLabel,
+                    (hasHoliday || isToday || hasEvents) &&
+                      (hasHoliday ? styles.dayLabelHoliday : isToday ? styles.dayLabelToday : styles.dayLabelActive),
+                  ]}
+                >
                   {cell.day}
                 </Text>
               </View>
@@ -125,7 +110,7 @@ export function MonthGridCalendar({ monthAnchor, events, children, onSwipeMonthC
 
       <View style={styles.legend}>
         <LegendSwatch color={colors.primary} label="Has events" />
-        <LegendSwatch color={colors.dangerLight} label="Holiday" />
+        <LegendSwatch color={HOLIDAY_RED} label="Holiday" />
         <LegendSwatch color={colors.brandBackground} label="No events" />
         <LegendSwatch color={colors.accentBlue} label="Today" />
       </View>
@@ -204,11 +189,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   dayBadgeHoliday: {
-    backgroundColor: colors.dangerLight,
+    backgroundColor: HOLIDAY_RED,
   },
+  // A full fill (not a border) — the previous border-only ring was too
+  // faint to notice at this badge size (explicit feedback).
   dayBadgeToday: {
-    borderWidth: 2,
-    borderColor: colors.accentBlue,
+    backgroundColor: colors.accentBlue,
   },
   dayBadgeSelected: {
     borderWidth: 2,
@@ -223,7 +209,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   dayLabelHoliday: {
-    color: colors.danger,
+    color: colors.primaryText,
+    fontWeight: "700",
+  },
+  dayLabelToday: {
+    color: colors.primaryText,
     fontWeight: "700",
   },
   legend: {
