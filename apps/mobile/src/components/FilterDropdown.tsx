@@ -67,14 +67,9 @@ export function FilterDropdown({ label, placeholder, options, selected, multiSel
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label} filter: ${buttonLabel}`}
-        onPress={openSheet}
-        style={[styles.button, selected.length > 0 && styles.buttonActive]}
-      >
+      <Pressable accessibilityRole="button" onPress={openSheet} style={[styles.button, selected.length > 0 && styles.buttonActive]}>
         <Text style={[styles.buttonLabel, selected.length > 0 && styles.buttonLabelActive]} numberOfLines={1}>
-          {buttonLabel}
+          {label}: {buttonLabel}
         </Text>
         <Ionicons name="chevron-down" size={14} color={selected.length > 0 ? colors.primaryText : colors.textMuted} />
       </Pressable>
