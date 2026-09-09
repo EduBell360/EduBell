@@ -1,26 +1,29 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, typography } from "@edubell/ui";
-import { addMonths, formatMonthYear, isSameMonth } from "../utils/month";
+import { addMonths, formatMonthYear, formatMonthYearCapsule } from "../utils/month";
 
 export interface MonthPillSelectorProps {
   monthAnchor: Date;
   onChange: (nextAnchor: Date) => void;
 }
 
-const WINDOW = [-2, -1, 0, 1, 2];
+const WINDOW = [-1, 0, 1];
 
 /// Replaces MonthNavigator's simple ‹ Month Year › stepper with a row of
-/// month pills (reference screenshot: "July 2026 | August 2026 | September
-/// 2..."), shared by both the Pie and Calendar sides of Monthly View. This
-/// is a fixed window centered on monthAnchor (not a true free-scrolling
-/// list) — a deliberate simplification: it always keeps the active month
-/// visually centered without needing scroll-into-view ref plumbing, and the
-/// end chevrons still step arbitrarily far via the same addMonths logic
-/// MonthNavigator used.
+/// month pills, shared by both the Pie (hidden for now, code kept) and
+/// Calendar sides of Monthly View. Shows exactly 3 months — previous,
+/// selected, next (per explicit feedback, down from a wider 5-month
+/// window) — with the selected month in normal/active styling and the two
+/// side months rendered at reduced opacity so they visually recede rather
+/// than compete with the selected one. This is a fixed window centered on
+/// monthAnchor (not a true free-scrolling list) — a deliberate
+/// simplification: it always keeps the active month visually centered
+/// without needing scroll-into-view ref plumbing, and the end chevrons
+/// still step arbitrarily far via the same addMonths logic MonthNavigator
+/// used. MonthGridCalendar additionally supports changing months via a
+/// left/right swipe gesture on the grid itself, independent of these pills.
 export function MonthPillSelector({ monthAnchor, onChange }: MonthPillSelectorProps) {
-  const today = new Date();
-
   return (
     <View style={styles.container}>
       <Pressable
@@ -36,7 +39,6 @@ export function MonthPillSelector({ monthAnchor, onChange }: MonthPillSelectorPr
         {WINDOW.map((delta) => {
           const month = addMonths(monthAnchor, delta);
           const isActive = delta === 0;
-          const isCurrent = isSameMonth(month, today);
           return (
             <Pressable
               key={delta}
@@ -44,10 +46,10 @@ export function MonthPillSelector({ monthAnchor, onChange }: MonthPillSelectorPr
               accessibilityLabel={formatMonthYear(month)}
               accessibilityState={{ selected: isActive }}
               onPress={() => onChange(month)}
-              style={[styles.pill, isActive && styles.pillActive]}
+              style={[styles.pill, isActive ? styles.pillActive : styles.pillSide]}
             >
-              <Text style={[styles.pillLabel, isActive && styles.pillLabelActive, isCurrent && !isActive && styles.pillLabelCurrent]} numberOfLines={1}>
-                {formatMonthYear(month)}
+              <Text style={[styles.pillLabel, isActive && styles.pillLabelActive]} numberOfLines={1}>
+                {formatMonthYearCapsule(month)}
               </Text>
             </Pressable>
           );
@@ -91,6 +93,9 @@ const styles = StyleSheet.create({
   pillActive: {
     backgroundColor: colors.primary,
   },
+  pillSide: {
+    opacity: 0.5,
+  },
   pillLabel: {
     ...typography.caption,
     color: colors.textSecondary,
@@ -99,8 +104,5 @@ const styles = StyleSheet.create({
   pillLabelActive: {
     color: colors.primaryText,
     fontWeight: "700",
-  },
-  pillLabelCurrent: {
-    color: colors.accentBlue,
   },
 });

@@ -1,10 +1,11 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { colors } from "@edubell/ui";
 import type { AcademicEvent, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
 import { AddEventHeaderButton } from "../../../src/components/AddEventHeaderButton";
+import { ChildFilterCapsules } from "../../../src/components/ChildFilterCapsules";
 import { DateGroupedEventList } from "../../../src/components/DateGroupedEventList";
 import { EventFilterBar } from "../../../src/components/EventFilterBar";
 import { MonthPillSelector } from "../../../src/components/MonthPillSelector";
@@ -13,7 +14,7 @@ import { MonthGridCalendar } from "../../../src/components/MonthGridCalendar";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { ViewModeToggle } from "../../../src/components/ViewModeToggle";
 import { ALL_FILTERS, applyListFilters, type ListFilters } from "../../../src/utils/event-filters";
-import { startOfMonth } from "../../../src/utils/month";
+import { startOfMonth, toIsoDate } from "../../../src/utils/month";
 
 type ViewMode = "pie" | "grid" | "timeline";
 
@@ -31,9 +32,31 @@ type ViewMode = "pie" | "grid" | "timeline";
 /// differently — the mint background carries all the way down for Pie mode
 /// but Grid/Timeline revert to the app's normal off-white content
 /// background.
+///
+/// Pie chart is hidden from the ViewModeToggle per explicit instruction
+/// ("don't want the pie chart view to get displayed for now... keep code
+/// as is in case I want to use it in future") — the "pie" branch of
+/// ViewMode/rendering/state below is intentionally left in place, just
+/// unreachable via the UI, so re-adding its toggle option later is a
+/// one-line change.
+const VALID_VIEW_MODES: ViewMode[] = ["timeline", "grid", "pie"];
+
 export default function MonthlyViewScreen() {
-  const [viewMode, setViewMode] = useState<ViewMode>("pie");
-  const [monthAnchor, setMonthAnchor] = useState(() => startOfMonth(new Date()));
+  // A `view`/`month` query param arrives from Event Details' back arrow
+  // (see MonthGridCalendar's `fromPath`) so returning here restores the
+  // exact view/month the parent was on, instead of always resetting to the
+  // tab's default (reported: "no way to come back to calendar view").
+  const params = useLocalSearchParams<{ view?: string; month?: string }>();
+  const initialViewMode: ViewMode = VALID_VIEW_MODES.includes(params.view as ViewMode) ? (params.view as ViewMode) : "timeline";
+  const initialMonthAnchor = (() => {
+    if (!params.month) return startOfMonth(new Date());
+    const parsed = new Date(`${params.month}T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? startOfMonth(new Date()) : startOfMonth(parsed);
+  })();
+
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
+  const [monthAnchor, setMonthAnchor] = useState(initialMonthAnchor);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [filters, setFilters] = useState<ListFilters>(ALL_FILTERS);
   const [events, setEvents] = useState<AcademicEvent[]>([]);
   const [children, setChildren] = useState<Child[]>([]);
@@ -71,15 +94,20 @@ export default function MonthlyViewScreen() {
           value={viewMode}
           onChange={setViewMode}
           options={[
-            { value: "pie", icon: "pie-chart-outline", activeIcon: "pie-chart", label: "Pie chart view" },
-            { value: "grid", icon: "calendar-outline", activeIcon: "calendar", label: "Calendar grid view" },
             { value: "timeline", icon: "list-outline", activeIcon: "list", label: "Timeline view" },
+            { value: "grid", icon: "calendar-outline", activeIcon: "calendar", label: "Calendar grid view" },
+            // "pie" intentionally omitted — see file-level comment.
           ]}
         />
         {viewMode === "timeline" ? (
           <EventFilterBar filters={filters} onChange={setFilters} children={children} />
         ) : (
-          <MonthPillSelector monthAnchor={monthAnchor} onChange={setMonthAnchor} />
+          <>
+            {viewMode === "grid" ? (
+              <ChildFilterCapsules children={children} selectedChildId={selectedChildId} onChange={setSelectedChildId} />
+            ) : null}
+            <MonthPillSelector monthAnchor={monthAnchor} onChange={setMonthAnchor} />
+          </>
         )}
       </View>
       <View style={[styles.content, viewMode === "pie" ? styles.contentMint : styles.contentPlain]}>
@@ -96,14 +124,19 @@ export default function MonthlyViewScreen() {
             emptyIcon="calendar-outline"
             emptyText="No events match these filters."
             scrollToNewest
-            fromPath="/(app)/(tabs)/monthly"
+            fromPath="/(app)/(tabs)/monthly?view=timeline"
           />
         ) : (
           <ScrollView contentContainerStyle={styles.scroll}>
             {viewMode === "pie" ? (
               <MonthlyPieView monthAnchor={monthAnchor} events={events} children={children} />
             ) : (
-              <MonthGridCalendar monthAnchor={monthAnchor} events={events} children={children} />
+              <MonthGridCalendar
+                monthAnchor={monthAnchor}
+                events={selectedChildId ? events.filter((event) => event.childId === selectedChildId) : events}
+                children={children}
+                fromPath={`/(app)/(tabs)/monthly?view=grid&month=${toIsoDate(monthAnchor)}`}
+              />
             )}
           </ScrollView>
         )}

@@ -39,6 +39,15 @@ export function formatMonthYear(anchor: Date): string {
   return anchor.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 }
 
+const MONTH_ABBREV = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEPT", "OCT", "NOV", "DEC"];
+
+/// "SEPT 26" / "OCT 26" — MonthPillSelector's capsule label (spec: don't
+/// show the year in full). formatMonthYear (full "September 2026") is kept
+/// as the accessibility label for the same pill.
+export function formatMonthYearCapsule(anchor: Date): string {
+  return `${MONTH_ABBREV[anchor.getMonth()]} ${String(anchor.getFullYear()).slice(-2)}`;
+}
+
 export function formatDateLong(iso: string): string {
   const date = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(date.getTime())) return iso;

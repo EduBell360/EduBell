@@ -135,14 +135,17 @@ const styles = StyleSheet.create({
   button: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: spacing.xxs,
+    // flex:1 (not a fixed maxWidth) so EventFilterBar's 3 dropdowns share
+    // the row evenly and fit on one line instead of wrapping.
+    flex: 1,
     borderWidth: 1.5,
     borderColor: colors.border,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     paddingVertical: spacing.xs + 2,
-    paddingHorizontal: spacing.sm + 4,
-    maxWidth: 170,
+    paddingHorizontal: spacing.sm,
   },
   buttonActive: {
     backgroundColor: colors.primary,

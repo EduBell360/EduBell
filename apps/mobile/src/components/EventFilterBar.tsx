@@ -11,6 +11,7 @@ const DATE_PRESET_OPTIONS: Array<{ value: DatePreset; label: string }> = [
   { value: "TODAY", label: "Today" },
   { value: "THIS_WEEK", label: "This Week" },
   { value: "THIS_MONTH", label: "This Month" },
+  { value: "NEXT_MONTH", label: "Next Month" },
 ];
 
 export interface EventFilterBarProps {
@@ -19,12 +20,14 @@ export interface EventFilterBarProps {
   children: Child[];
 }
 
-/// List View's filter bar (spec: "filter on top to filter by date, month,
-/// type of event, and child") — three dropdowns: Date (single-select preset:
-/// Today/This Week/This Month), Type (multi-select, all EventType values),
-/// Child (multi-select). A `date` filter (set only via the Monthly/Calendar
-/// views' "Show details" hand-off) takes over the whole bar with a single
-/// clearable chip instead, since it's already maximally specific.
+/// Timeline view's filter bar (spec: "filter on top to filter by date,
+/// month, type of event, and child") — three dropdowns, each flex:1 so all
+/// three fit on one line: Date (single-select preset: Today/This Week/This
+/// Month/Next Month), Type (multi-select, all EventType values), Child
+/// (multi-select, "All" when none selected). A `date` filter (set only via
+/// the Monthly/Calendar views' "Show details" hand-off) takes over the
+/// whole bar with a single clearable chip instead, since it's already
+/// maximally specific.
 export function EventFilterBar({ filters, onChange, children }: EventFilterBarProps) {
   if (filters.date) {
     return (
@@ -61,7 +64,7 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
         {children.length > 0 ? (
           <FilterDropdown
             label="Child"
-            placeholder="All children"
+            placeholder="All"
             multiSelect
             options={children.map((child) => ({ value: child.id, label: child.firstName }))}
             selected={filters.childIds}
@@ -86,7 +89,6 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing.xs,
     alignItems: "center",
   },

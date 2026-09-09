@@ -1,4 +1,4 @@
-import type { AcademicEvent } from "@edubell/shared-types";
+import { EventType, type AcademicEvent } from "@edubell/shared-types";
 import { relevantDate } from "./event-sort";
 import { isSameMonth, isoDateForDay } from "./month";
 
@@ -29,6 +29,9 @@ export function groupEventsByDate(events: AcademicEvent[]): EventDateSection[] {
 export interface DayBreakdown {
   total: number;
   byChild: Map<string, number>;
+  /// Whether any event on this day is a HOLIDAY — MonthGridCalendar colors
+  /// such days light red instead of the usual green "has events" fill.
+  hasHoliday: boolean;
 }
 
 /// Per-day event counts for the current month anchor — backs both the
@@ -40,7 +43,7 @@ export function computeMonthBreakdown(events: AcademicEvent[], monthAnchor: Date
     const date = relevantDate(event);
     if (!date || !isSameMonth(date, monthAnchor)) continue;
     const day = date.getDate();
-    const entry = breakdown.get(day) ?? { total: 0, byChild: new Map<string, number>() };
+    const entry = breakdown.get(day) ?? { total: 0, byChild: new Map<string, number>(), hasHoliday: false };
     entry.total += 1;
     // childId is only ever null for a PENDING_REVIEW candidate awaiting
     // assignment, which never reaches this general listing (findAllForAccount
@@ -48,6 +51,7 @@ export function computeMonthBreakdown(events: AcademicEvent[], monthAnchor: Date
     // type, not an expected runtime case.
     const childKey = event.childId ?? "unassigned";
     entry.byChild.set(childKey, (entry.byChild.get(childKey) ?? 0) + 1);
+    if (event.eventType === EventType.HOLIDAY) entry.hasHoliday = true;
     breakdown.set(day, entry);
   }
   return breakdown;

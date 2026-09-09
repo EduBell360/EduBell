@@ -1,8 +1,8 @@
 import type { AcademicEvent } from "@edubell/shared-types";
 import { relevantDate } from "./event-sort";
-import { endOfWeek, isSameDay, isSameMonth, startOfWeek } from "./month";
+import { addMonths, endOfWeek, isSameDay, isSameMonth, startOfMonth, startOfWeek } from "./month";
 
-export type DatePreset = "TODAY" | "THIS_WEEK" | "THIS_MONTH";
+export type DatePreset = "TODAY" | "THIS_WEEK" | "THIS_MONTH" | "NEXT_MONTH";
 
 /// List View's filter bar state. `date` (an exact "YYYY-MM-DD") only ever
 /// arrives from the Monthly/Calendar views' "Show details" hand-off and
@@ -46,6 +46,9 @@ export function applyListFilters(events: AcademicEvent[], filters: ListFilters):
     }
     if (filters.datePreset === "THIS_MONTH") {
       return date !== null && isSameMonth(date, now);
+    }
+    if (filters.datePreset === "NEXT_MONTH") {
+      return date !== null && isSameMonth(date, addMonths(startOfMonth(now), 1));
     }
     return true;
   });

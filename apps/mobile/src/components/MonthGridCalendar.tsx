@@ -10,10 +10,22 @@ import { daysInMonth, firstWeekdayOfMonth, formatDateLong, isSameMonth, isoDateF
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/// Slightly darker than colors.dangerLight (which is very pale) so a
+/// holiday day is clearly distinguishable at a glance — scoped to this
+/// file rather than added to the shared theme, since it's a one-off
+/// override just for this specific highlight.
+const HOLIDAY_RED = "#FCA5A5";
+
 export interface MonthGridCalendarProps {
   monthAnchor: Date;
   events: AcademicEvent[];
   children: Child[];
+  /// Forwarded to Event Details as `from` so its back arrow can return here
+  /// via router.replace() — encodes the current view+month (not just the
+  /// bare tab route) so returning lands back on Calendar grid at the same
+  /// month instead of resetting to the tab's default view (reported: "no
+  /// way to come back to calendar view").
+  fromPath: string;
 }
 
 /// The grid half of the Monthly View's Pie/Calendar toggle (both now live
@@ -22,7 +34,10 @@ export interface MonthGridCalendarProps {
 /// events marked in a different color and remaining dates marked in
 /// grey"). Unlike the Pie side, tapping a day doesn't hand off to List
 /// View — its events list inline, below the grid, on this same screen.
-export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCalendarProps) {
+/// Months change only via MonthPillSelector's pills/chevrons — a
+/// swipe-the-grid gesture was tried and reverted (didn't feel reliable in
+/// practice), per explicit feedback.
+export function MonthGridCalendar({ monthAnchor, events, children, fromPath }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);
@@ -52,6 +67,7 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
           if (!cell) return <View key={`blank-${index}`} style={styles.cell} />;
           const entry = breakdown.get(cell.day);
           const hasEvents = Boolean(entry && entry.total > 0);
+          const hasHoliday = Boolean(entry?.hasHoliday);
           const isToday = isCurrentMonth && today.getDate() === cell.day;
           const isSelected = selectedDay === cell.day;
           return (
@@ -60,20 +76,32 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
               style={styles.cell}
               onPress={() => setSelectedDay(cell.day)}
               accessibilityRole="button"
-              accessibilityLabel={`${cell.day}${hasEvents ? `, ${entry?.total} events` : ", no events"}`}
+              accessibilityLabel={`${cell.day}${hasEvents ? `, ${entry?.total} events` : ", no events"}${hasHoliday ? ", holiday" : ""}`}
             >
               {/* A small circular badge carries the visual state (reference
                   screenshot: only has-events/today/selected days get a ring
                   or fill, plain days stay bare text) rather than the whole
-                  square cell being tinted. */}
+                  square cell being tinted. Fill priority: holiday (a
+                  specific, rarer fact) > today (orientation marker, now a
+                  full fill rather than a hard-to-see border) > plain
+                  has-events > no fill. Selected is a border ring layered on
+                  top of whichever fill applies. */}
               <View
                 style={[
                   styles.dayBadge,
-                  hasEvents && styles.dayBadgeActive,
-                  isSelected ? styles.dayBadgeSelected : isToday && styles.dayBadgeToday,
+                  hasHoliday ? styles.dayBadgeHoliday : isToday ? styles.dayBadgeToday : hasEvents ? styles.dayBadgeActive : null,
+                  isSelected && styles.dayBadgeSelected,
                 ]}
               >
-                <Text style={[styles.dayLabel, hasEvents && styles.dayLabelActive]}>{cell.day}</Text>
+                <Text
+                  style={[
+                    styles.dayLabel,
+                    (hasHoliday || isToday || hasEvents) &&
+                      (hasHoliday ? styles.dayLabelHoliday : isToday ? styles.dayLabelToday : styles.dayLabelActive),
+                  ]}
+                >
+                  {cell.day}
+                </Text>
               </View>
             </Pressable>
           );
@@ -82,6 +110,7 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
 
       <View style={styles.legend}>
         <LegendSwatch color={colors.primary} label="Has events" />
+        <LegendSwatch color={HOLIDAY_RED} label="Holiday" />
         <LegendSwatch color={colors.brandBackground} label="No events" />
         <LegendSwatch color={colors.accentBlue} label="Today" />
       </View>
@@ -102,9 +131,7 @@ export function MonthGridCalendar({ monthAnchor, events, children }: MonthGridCa
                 <EventCard
                   key={event.id}
                   event={event}
-                  onPress={() =>
-                    router.push({ pathname: `/(app)/events/${event.id}`, params: { from: "/(app)/(tabs)/monthly" } })
-                  }
+                  onPress={() => router.push({ pathname: `/(app)/events/${event.id}`, params: { from: fromPath } })}
                 />
               ))
             )}
@@ -161,9 +188,13 @@ const styles = StyleSheet.create({
   dayBadgeActive: {
     backgroundColor: colors.primary,
   },
+  dayBadgeHoliday: {
+    backgroundColor: HOLIDAY_RED,
+  },
+  // A full fill (not a border) — the previous border-only ring was too
+  // faint to notice at this badge size (explicit feedback).
   dayBadgeToday: {
-    borderWidth: 2,
-    borderColor: colors.accentBlue,
+    backgroundColor: colors.accentBlue,
   },
   dayBadgeSelected: {
     borderWidth: 2,
@@ -174,6 +205,14 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   dayLabelActive: {
+    color: colors.primaryText,
+    fontWeight: "700",
+  },
+  dayLabelHoliday: {
+    color: colors.primaryText,
+    fontWeight: "700",
+  },
+  dayLabelToday: {
     color: colors.primaryText,
     fontWeight: "700",
   },
