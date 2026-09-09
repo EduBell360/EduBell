@@ -49,6 +49,20 @@ def _redact_text(text: str, pii_provider: PIIRedactionProvider) -> str:
     return "\n".join(result)
 
 
+def extract_candidate_events_from_text(
+    text: str,
+    ai_provider: AIProvider,
+    pii_provider: PIIRedactionProvider,
+    context: dict[str, Any],
+) -> dict[str, Any]:
+    """Paste-text entry point — no OCR, no images, so there's no confidence
+    score to evaluate; mirrors extract_candidate_events's HIGH-confidence
+    text branch exactly, reusing _redact_text as-is."""
+    redacted_text = _redact_text(text, pii_provider)
+    ai_result = ai_provider.classify_and_extract(PROMPT_VERSION, redacted_text, context)
+    return {"ocr": {"overall_confidence": 1.0, "pages": []}, "ai": ai_result}
+
+
 def _is_pdf_with_no_text_layer(mime_type: str, ocr_result: dict[str, Any]) -> bool:
     pages = ocr_result["pages"]
     return mime_type == PDF_MIME_TYPE and bool(pages) and all(not page["text"] for page in pages)

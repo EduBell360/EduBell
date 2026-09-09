@@ -222,6 +222,64 @@ describe("Critical end-to-end flows (spec §61)", () => {
     });
   });
 
+  // ── Paste text: AI extraction from pasted text instead of a file upload ─
+  let pastedTextDocumentId: string;
+
+  describe("Paste text", () => {
+    it("rejects text shorter than the minimum length", async () => {
+      await request(app.getHttpServer())
+        .post("/api/v1/documents/text")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ text: "short" })
+        .expect(400);
+    });
+
+    it("creates a document straight at PROCESSING, skipping the scan stage entirely", async () => {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/documents/text")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ text: "Amit has a Maths Exam on 12th March, report by 8am." })
+        .expect(201);
+      pastedTextDocumentId = res.body.id;
+      expect(res.body.status).toBe(DocumentStatus.PROCESSING);
+    });
+
+    it("extracts an event and tags it with inputSource PASTED_TEXT (not DOCUMENT_UPLOAD)", async () => {
+      await queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_COMPLETED, {
+        documentId: pastedTextDocumentId,
+        accountId: "irrelevant-to-this-listener",
+        status: "COMPLETED",
+        ocrConfidence: 1.0,
+        isAcademicallyRelevant: true,
+        events: [{ title: "Amit's Maths Exam (pasted)", eventType: "EXAM", date: "2026-03-12", startTime: "08:00", confidence: 0.92, childClues: "Amit" }],
+        aiModel: "test",
+        aiPromptVersion: "v1",
+      });
+
+      const document = await waitFor(async () => {
+        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${pastedTextDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
+        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
+      });
+      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
+
+      const events = await request(app.getHttpServer())
+        .get(`/api/v1/events?sourceDocumentId=${pastedTextDocumentId}`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(200);
+      expect(events.body).toHaveLength(1);
+      expect(events.body[0].childId).toBe(amitId);
+      expect(events.body[0].inputSource).toBe("PASTED_TEXT");
+    });
+
+    it("reprocess() re-enqueues DOCUMENT_PROCESS_REQUESTED for a text document instead of failing", async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/documents/${pastedTextDocumentId}/reprocess`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+      expect(res.body.status).toBe(DocumentStatus.PROCESSING);
+    });
+  });
+
   // ── 10: Review event ──────────────────────────────────────────────────
   let reviewEventId: string;
   let reviewDocumentId: string;

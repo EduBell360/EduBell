@@ -117,6 +117,37 @@ def test_republishes_completed_with_candidate_events():
     assert payload["ocrConfidence"] == 0.95
 
 
+def test_rawtext_message_skips_storage_download_and_extracts_from_text():
+    # Empty seed -- download() would raise KeyError if it were ever called,
+    # proving the rawText branch never touches storage at all.
+    storage = _FakeStorageClient({})
+    ai_result = {
+        "isAcademicallyRelevant": True,
+        "events": [{"title": "Sports Day", "eventType": "SPORTS", "confidence": 0.9}],
+        "model": "test-model",
+        "promptVersion": "v1",
+    }
+    ai_provider = _StubAIProvider(ai_result)
+    queue_client = _RecordingQueueClient()
+
+    process_requested_handler.handle(
+        {"documentId": "doc-1", "accountId": "acc-1", "rawText": "Sports Day is on 12th March.", "children": []},
+        queue_client,
+        storage,
+        FixtureOCRProvider(),
+        ai_provider,
+        NullPIIProvider(),
+        _config(),
+    )
+
+    assert len(queue_client.published) == 1
+    queue_name, payload = queue_client.published[0]
+    assert queue_name == DOCUMENT_PROCESS_COMPLETED
+    assert payload["status"] == "COMPLETED"
+    assert payload["ocrConfidence"] == 1.0
+    assert payload["events"] == ai_result["events"]
+
+
 def test_pipeline_failure_republishes_failed_not_silence():
     storage = _FakeStorageClient({})  # empty -> download() raises KeyError
     ocr_provider = FixtureOCRProvider()

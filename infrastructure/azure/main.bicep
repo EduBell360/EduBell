@@ -88,7 +88,16 @@ var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
 // OCR text or a low-confidence-scan image reaches the AI provider). Worker-
 // only, mirrors emailProvider's exact "stays inert until a real value shows
 // up" pattern above.
-var piiRedactionProvider = empty(azureLanguageEndpoint) ? 'none' : 'azure-language'
+//
+// Temporarily forced to 'none' regardless of azureLanguageEndpoint: confirmed
+// live (2026-09-09) that Azure AI Language's default PII categories include
+// PersonType (flags ordinary role nouns like "Parents"/"grandparents" — not
+// PII) and DateTime (flags the event's own date/time — the exact content
+// this app exists to extract), so a real school notice came back so heavily
+// blacked out that the AI classifier correctly saw it as gibberish and
+// rejected it. Re-enable once azure_language_provider.py passes a
+// categories_filter that excludes those two categories.
+var piiRedactionProvider = 'none'
 
 // Staging-only: this subscription's Central India quota caps Container App
 // managedEnvironments at 1 per region (hit for real on production's first

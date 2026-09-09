@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from src.pipeline.extract import extract_candidate_events
+from src.pipeline.extract import extract_candidate_events, extract_candidate_events_from_text
 from src.providers.ocr.fixture_ocr_provider import FixtureOCRProvider
 from src.providers.pii.null_provider import NullPIIProvider
 
@@ -157,6 +157,28 @@ def test_high_confidence_text_path_sends_redacted_text_not_raw_ocr_text(tmp_path
     assert "SECRET123" not in sent_text
     assert "[REDACTED]" in sent_text
     assert "Exam on Friday" in sent_text  # untouched lines pass through unchanged
+
+
+def test_extract_candidate_events_from_text_sends_redacted_text_no_document_bytes():
+    ai_provider = _RecordingAIProvider()
+    pii_provider = _StubPIIProvider(lambda line: "SECRET123" in line)
+
+    result = extract_candidate_events_from_text(
+        "Roll No: SECRET123\nExam on Friday",
+        ai_provider,
+        pii_provider,
+        context={},
+    )
+
+    assert len(ai_provider.calls) == 1
+    assert ai_provider.calls[0]["document_bytes"] is None
+    assert ai_provider.calls[0]["mime_type"] is None
+    sent_text = ai_provider.calls[0]["ocr_text"]
+    assert "SECRET123" not in sent_text
+    assert "[REDACTED]" in sent_text
+    assert "Exam on Friday" in sent_text
+    assert result["ocr"]["overall_confidence"] == 1.0
+    assert result["ocr"]["pages"] == []
 
 
 def test_low_confidence_real_image_redacts_text_and_blacks_out_flagged_regions(tmp_path):

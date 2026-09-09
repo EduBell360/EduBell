@@ -120,6 +120,21 @@ describe("BusinessRulesService.handleProcessCompleted", () => {
     expect(aiJob.aiSchemaVersion).toBe("v1");
   });
 
+  it("tags a created event with PASTED_TEXT (not DOCUMENT_UPLOAD) when the source document has rawText", async () => {
+    const { service, prisma } = buildService();
+    const document = await seedDocument(prisma, {
+      mimeType: "text/plain",
+      storageKeyProcessing: null,
+      rawText: "Sports Day is on 12th March, report by 8am.",
+    });
+    await seedChild(prisma);
+
+    await service.handleProcessCompleted(payload(document.id));
+
+    const [event] = prisma.event._all();
+    expect(event.inputSource).toBe("PASTED_TEXT");
+  });
+
   it("leaves endDateTime null rather than defaulting it to midnight when only a startTime is given", async () => {
     // Regression test: defaulting a missing endTime to date+midnight would
     // put endDateTime *before* a same-day startDateTime that has a real

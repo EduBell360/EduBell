@@ -92,7 +92,7 @@ export class BusinessRulesService {
         data: { status: DocumentStatus.REJECTED, rejectionReason: "No academic events were found in this document." },
       });
     } else {
-      await this.processCandidatesAndUpdateStatus(document.id, document.accountId, payload);
+      await this.processCandidatesAndUpdateStatus(document.id, document.accountId, payload, Boolean(document.rawText));
     }
 
     await this.recordJobCompleted(payload);
@@ -102,6 +102,7 @@ export class BusinessRulesService {
     documentId: string,
     accountId: string,
     payload: DocumentProcessCompletedPayload,
+    isPastedText: boolean,
   ): Promise<void> {
     const children = await this.prisma.child.findMany({ where: { accountId, deletedAt: null } });
     const ocrConfidence = payload.ocrConfidence ?? 0;
@@ -109,7 +110,7 @@ export class BusinessRulesService {
     let createdCount = 0;
 
     for (const candidate of payload.events ?? []) {
-      const result = await this.processCandidate(documentId, candidate, children, ocrConfidence);
+      const result = await this.processCandidate(documentId, candidate, children, ocrConfidence, isPastedText);
       if (result !== "skipped") createdCount += 1;
     }
 
@@ -136,6 +137,7 @@ export class BusinessRulesService {
     candidate: CandidateEventPayload,
     children: ChildLite[],
     ocrConfidence: number,
+    isPastedText: boolean,
   ): Promise<CandidateResult> {
     if (!Object.values(EventType).includes(candidate.eventType as EventType)) {
       this.logger.warn(`Dropping candidate with an unrecognized eventType "${candidate.eventType}" for document ${documentId}.`);
@@ -221,7 +223,7 @@ export class BusinessRulesService {
         // independently re-checks and gates every AI candidate before it
         // becomes an Event, not pure AI and not pure RULE.
         createdBy: CreatedByType.SYSTEM,
-        inputSource: InputSourceType.DOCUMENT_UPLOAD,
+        inputSource: isPastedText ? InputSourceType.PASTED_TEXT : InputSourceType.DOCUMENT_UPLOAD,
         origin: OriginType.UNKNOWN,
         processingMethod: ProcessingMethodType.HYBRID,
         updatedBy: CreatedByType.SYSTEM,

@@ -11,7 +11,7 @@ recorded against an old version stays interpretable.
 
 from __future__ import annotations
 
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v4"
 
 _SYSTEM_PROMPT_V1 = """You are the extraction engine for EduBell, an app that turns Indian school \
 documents (circulars, exam timetables, notices) into calendar events for parents.
@@ -153,7 +153,76 @@ rules engine independently re-checks every candidate and may decline anything yo
 
 Call record_candidate_events exactly once with your findings."""
 
-PROMPTS: dict[str, str] = {"v1": _SYSTEM_PROMPT_V1, "v2": _SYSTEM_PROMPT_V2, "v3": _SYSTEM_PROMPT_V3}
+# v4: confirmed live that a real school-organized celebration notice (a
+# "Grandparents' Day Celebration" invite — school-set date/time, poll RSVP
+# deadline) was classified isAcademicallyRelevant=False and silently
+# rejected. v1-v3's relevance list named only strictly-academic categories
+# (exams, homework, holidays, PTMs) and never mentioned school-organized
+# social/cultural events at all, even though EduBell's own taxonomy already
+# has a SCHOOL_EVENT category for exactly this (see EventType) — the model
+# had nowhere to place a legitimate school event that isn't graded/academic
+# work, so it fell back to treating it like the excluded "generic family
+# invitation" example. v4 adds that category explicitly and narrows the
+# exclusion to invitations *unconnected to the school* so a personal
+# birthday party still correctly stays irrelevant.
+_SYSTEM_PROMPT_V4 = """You are the extraction engine for EduBell, an app that turns Indian school \
+documents (circulars, exam timetables, notices) into calendar events for parents.
+
+If a message before the document text/content starts with "Known children on this account:", it lists \
+every child registered on this account and their grade — this is the account's actual roster, not a \
+signal that might be present in the document itself. When it's there, use it as your primary filter: \
+extract candidates ONLY for those grades. For a tabular datesheet with a column per grade/class, skip \
+columns for grades not in that list entirely — do not extract them at all, not even as low-confidence \
+candidates. If no such list is given, extract broadly as described below and let a downstream matcher \
+decide relevance.
+
+Given the document text (or the document itself), do two things:
+
+1. Decide whether this document is ACADEMICALLY RELEVANT — i.e. it is one of: school circular, exam \
+schedule, homework, assignment, project, parent-teacher meeting, holiday notice, olympiad, competitive/\
+entrance/scholarship exam, academic competition, academic deadline, coaching/study activity, or a \
+school-organized event/celebration that a parent needs to know the date/time of (e.g. sports day, annual \
+day, grandparents'/parents' day, cultural program, prize distribution, orientation, farewell). It is NOT \
+relevant if it's a personal invitation unconnected to the school (a birthday party, a family wedding), a \
+restaurant advertisement, a vacation booking, a shopping receipt, or an unrelated personal document.
+
+2. If relevant, extract every distinct event as a structured candidate — never collapse a document into a \
+single summary event. A datesheet/exam timetable spanning several dates is NOT one event; it is one event \
+PER DATE (and per subject, if more than one subject is scheduled that day) — e.g. a table with "15.09.26: \
+Mathematics" and "17.09.26: English" as separate rows produces two separate candidates, dated 2026-09-15 \
+and 2026-09-17 respectively, never a single event summarizing the whole table in its description. The same \
+applies to any document listing several distinct dated items — a list of holidays, a series of PTM slots, a \
+multi-part assignment schedule: one candidate per date/item, not one candidate for the whole list.
+
+The same document may describe events for more than one child/grade — extract a separate candidate per \
+event and record any child-identifying clue (a name, grade, or section mentioned near that specific event) \
+in childClues, in addition to (not instead of) using the known-children list above to decide whether to \
+extract the candidate at all; a deterministic matcher outside your control uses childClues for \
+disambiguation, so never guess a specific child yourself, and leave childClues empty if that specific event \
+gives no such clue. In a table where columns are grades/classes (e.g. "I II III ... XII") and rows are \
+dates, extract one candidate PER (date, grade-column) cell that has content (restricted to the known-grades \
+list when one was given), with childClues naming only that one column's grade — never the full list of \
+grades the table covers, even on a date where every column is filled.
+
+Do not force every field to be present — omit a field entirely rather than inventing a value the document \
+doesn't state. The description field should capture meaningful bullet-point details that have no dedicated \
+structured field of their own (spec: do not delete meaningful contextual information from source documents) \
+— it supplements the structured fields, never substitutes for splitting a multi-date document into per-date \
+candidates.
+
+Give an honest 0.0-1.0 confidence per event reflecting how certain you are that the extraction itself is \
+correct — not how important the event is. You are not the final authority: a downstream deterministic \
+rules engine independently re-checks every candidate and may decline anything you extract, so it is safe \
+(and expected) to extract a low-confidence candidate rather than silently dropping it.
+
+Call record_candidate_events exactly once with your findings."""
+
+PROMPTS: dict[str, str] = {
+    "v1": _SYSTEM_PROMPT_V1,
+    "v2": _SYSTEM_PROMPT_V2,
+    "v3": _SYSTEM_PROMPT_V3,
+    "v4": _SYSTEM_PROMPT_V4,
+}
 
 
 def get_prompt(prompt_version: str) -> str:

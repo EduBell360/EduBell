@@ -15,6 +15,7 @@ interface DocumentRow {
   createdAt: Date;
   storageKeyQuarantine: string | null;
   mimeType: string;
+  rawText: string | null;
 }
 
 // A document already mid-pipeline has no well-defined "reprocess" — the
@@ -112,6 +113,64 @@ export class DocumentsService {
     return this.toResponseDto(scanning);
   }
 
+  /// Paste-text entry point — models pasted text as a Document with no file
+  /// behind it at all, so it can reuse every downstream stage (business
+  /// rules, review screen, event history) unchanged. There's nothing to
+  /// malware-scan, so this skips QUARANTINED/SCANNING entirely and enqueues
+  /// straight to DOCUMENT_PROCESS_REQUESTED, mirroring exactly what
+  /// DocumentScanCompletionListener does on a clean scan result (children
+  /// lookup, then READY_FOR_PROCESSING -> PROCESSING) — just done
+  /// synchronously here since there's no async scan step to wait for.
+  async uploadText(accountId: string, text: string): Promise<DocumentResponseDto> {
+    const trimmed = text.trim();
+    const contentHash = createHash("sha256").update(trimmed, "utf8").digest("hex");
+
+    // Same per-account content-hash dedup as upload() — pasting the exact
+    // same text twice returns the existing document rather than doing new work.
+    const existing = await this.prisma.document.findFirst({ where: { accountId, contentHash } });
+    if (existing) {
+      return this.toResponseDto(existing);
+    }
+
+    // Rendered as the big heading on the mobile status screen, so a
+    // meaningful-per-paste snippet is far more useful there than a repeated
+    // generic literal.
+    const originalFilename = trimmed.length > 57 ? `${trimmed.slice(0, 57)}…` : trimmed;
+
+    const document = await this.prisma.document.create({
+      data: {
+        accountId,
+        originalFilename,
+        mimeType: "text/plain",
+        sizeBytes: BigInt(Buffer.byteLength(trimmed, "utf8")),
+        contentHash,
+        rawText: trimmed,
+        storageKeyQuarantine: null,
+        storageKeyProcessing: null,
+        storageKeyCanonical: null,
+        status: DocumentStatus.READY_FOR_PROCESSING,
+        rejectionReason: null,
+        pageCount: null,
+        deletedAt: null,
+      },
+    });
+
+    const children = await this.prisma.child.findMany({
+      where: { accountId, deletedAt: null },
+      select: { firstName: true, grade: true },
+    });
+
+    await this.queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED, {
+      documentId: document.id,
+      accountId,
+      rawText: trimmed,
+      children: children.map((child) => ({ firstName: child.firstName, grade: child.grade })),
+    });
+
+    const processing = await this.prisma.document.update({ where: { id: document.id }, data: { status: DocumentStatus.PROCESSING } });
+    return this.toResponseDto(processing);
+  }
+
   /// Re-runs the scan/OCR/AI pipeline against the exact bytes already sitting
   /// in quarantine storage — no re-upload needed. Exists because content-hash
   /// dedup (upload(), above) means re-uploading the identical file just
@@ -131,6 +190,27 @@ export class DocumentsService {
     if (IN_FLIGHT_STATUSES.has(document.status)) {
       throw new BadRequestException("This document is still being processed — wait for it to finish before reprocessing.");
     }
+
+    // A pasted-text document has no file/storage object to re-scan — go
+    // straight back to DOCUMENT_PROCESS_REQUESTED, same as uploadText().
+    if (document.rawText) {
+      const children = await this.prisma.child.findMany({
+        where: { accountId, deletedAt: null },
+        select: { firstName: true, grade: true },
+      });
+      await this.queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED, {
+        documentId: document.id,
+        accountId,
+        rawText: document.rawText,
+        children: children.map((child) => ({ firstName: child.firstName, grade: child.grade })),
+      });
+      const processing = await this.prisma.document.update({
+        where: { id: document.id },
+        data: { status: DocumentStatus.PROCESSING, rejectionReason: null },
+      });
+      return this.toResponseDto(processing);
+    }
+
     if (!document.storageKeyQuarantine) {
       throw new BadRequestException("This document's original file is no longer available to reprocess.");
     }

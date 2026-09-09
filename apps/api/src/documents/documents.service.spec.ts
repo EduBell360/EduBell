@@ -173,5 +173,76 @@ describe("DocumentsService", () => {
 
       await expect(service.reprocess(ACCOUNT_A, doc.id)).rejects.toThrow(NotFoundException);
     });
+
+    it("re-enqueues DOCUMENT_PROCESS_REQUESTED (not a scan) for a pasted-text document", async () => {
+      const { service, prisma, uploads, enqueued } = buildService();
+      const doc = await service.uploadText(ACCOUNT_A, "Sports Day is on 12th March, report by 8am.");
+      await prisma.document.update({ where: { id: doc.id }, data: { status: "REVIEW_REQUIRED", rejectionReason: "nothing extracted" } });
+      enqueued.length = 0;
+
+      const result = await service.reprocess(ACCOUNT_A, doc.id);
+
+      expect(result.status).toBe("PROCESSING");
+      expect(result.rejectionReason).toBeNull();
+      expect(uploads).toHaveLength(0); // no file ever existed to write/re-write
+      expect(enqueued).toHaveLength(1);
+      expect(enqueued[0].queueName).toBe(QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED);
+      expect((enqueued[0].payload as { rawText: string }).rawText).toBe("Sports Day is on 12th March, report by 8am.");
+    });
+  });
+
+  describe("uploadText()", () => {
+    it("creates a document straight at PROCESSING and enqueues DOCUMENT_PROCESS_REQUESTED, skipping the scan stage", async () => {
+      const { service, prisma, uploads, enqueued } = buildService();
+      await prisma.child.create({ data: { accountId: ACCOUNT_A, firstName: "Vihaan", grade: "3" } as never });
+
+      const result = await service.uploadText(ACCOUNT_A, "Maths exam on 12th March for Grade 3, 9am.");
+
+      expect(result.status).toBe("PROCESSING");
+      expect(uploads).toHaveLength(0); // no storage write — there's no file
+
+      const [stored] = prisma.document._all();
+      expect(stored.accountId).toBe(ACCOUNT_A);
+      expect(stored.mimeType).toBe("text/plain");
+      expect(stored.rawText).toBe("Maths exam on 12th March for Grade 3, 9am.");
+      expect(stored.storageKeyQuarantine).toBeNull();
+
+      expect(enqueued).toHaveLength(1);
+      expect(enqueued[0].queueName).toBe(QUEUE_NAMES.DOCUMENT_PROCESS_REQUESTED);
+      const payload = enqueued[0].payload as { documentId: string; rawText: string; children: Array<{ firstName: string; grade: string }> };
+      expect(payload.documentId).toBe(result.id);
+      expect(payload.rawText).toBe("Maths exam on 12th March for Grade 3, 9am.");
+      expect(payload.children).toEqual([{ firstName: "Vihaan", grade: "3" }]);
+    });
+
+    it("is idempotent for the same account pasting identical text", async () => {
+      const { service, prisma, enqueued } = buildService();
+      const first = await service.uploadText(ACCOUNT_A, "Identical pasted text for dedup test.");
+      enqueued.length = 0;
+
+      const second = await service.uploadText(ACCOUNT_A, "Identical pasted text for dedup test.");
+
+      expect(second.id).toBe(first.id);
+      expect(prisma.document._all()).toHaveLength(1);
+      expect(enqueued).toHaveLength(0); // no new work done
+    });
+
+    it("does not dedupe across different accounts, even with identical text", async () => {
+      const { service } = buildService();
+      const first = await service.uploadText(ACCOUNT_A, "Same text, different accounts.");
+      const second = await service.uploadText(ACCOUNT_B, "Same text, different accounts.");
+
+      expect(second.id).not.toBe(first.id);
+    });
+
+    it("truncates a long paste into the originalFilename shown on the status screen", async () => {
+      const { service } = buildService();
+      const longText = "A".repeat(100);
+
+      const result = await service.uploadText(ACCOUNT_A, longText);
+
+      expect(result.originalFilename.length).toBeLessThan(longText.length);
+      expect(result.originalFilename.endsWith("…")).toBe(true);
+    });
   });
 });

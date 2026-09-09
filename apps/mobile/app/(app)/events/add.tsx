@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { colors, radius, spacing, typography } from "@edubell/ui";
+import { Button, TextField, colors, radius, spacing, typography } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
-import type { Child } from "@edubell/shared-types";
+import type { AcademicDocument, Child } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
 import { uploadDocument } from "../../../src/api/upload-document";
 import { EventForm, type EventFormValues } from "../../../src/components/EventForm";
@@ -27,6 +27,8 @@ export default function AddEventScreen() {
   const [loadingChildren, setLoadingChildren] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | undefined>();
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pastedText, setPastedText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | undefined>();
 
@@ -76,6 +78,43 @@ export default function AddEventScreen() {
     await handleUploaded(asset.uri, asset.name, asset.mimeType ?? "application/octet-stream");
   }
 
+  function handlePhotoOptions() {
+    Alert.alert("Add a photo", "Take a new photo or choose one from your gallery.", [
+      { text: "Take Photo", onPress: handleTakePhoto },
+      { text: "Choose from Gallery", onPress: handlePickFromGallery },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }
+
+  async function handlePickFromGallery() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setUploadError("Photo library permission is required to choose a photo.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.9 });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    await handleUploaded(asset.uri, asset.fileName ?? "photo.jpg", asset.mimeType ?? "image/jpeg");
+  }
+
+  async function handlePasteSubmit() {
+    setUploadError(undefined);
+    setUploading(true);
+    try {
+      const document = await apiClient.post<AcademicDocument>("/documents/text", { text: pastedText });
+      router.replace(`/(app)/documents/${document.id}/status`);
+    } catch (err) {
+      setUploadError(
+        err instanceof ApiError && typeof err.body === "object" && err.body && "message" in err.body
+          ? String((err.body as { message: unknown }).message)
+          : "Couldn't process this text. Please try again.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function handleManualSubmit(values: EventFormValues) {
     const startDateTime = parseLocalDateTimeInput(values.startDateTime);
     const deadline = parseLocalDateTimeInput(values.deadline);
@@ -115,11 +154,40 @@ export default function AddEventScreen() {
         <Text style={styles.subheading}>Upload a circular, notice, or screenshot — we'll pull out the details</Text>
 
         <View style={styles.uploadRow}>
-          <UploadIconButton icon="camera" label="Camera" onPress={handleTakePhoto} disabled={uploading} />
+          <UploadIconButton icon="camera" label="Photo" onPress={handlePhotoOptions} disabled={uploading} />
           <UploadIconButton icon="cloud-upload" label="Upload File" onPress={handlePickFile} disabled={uploading} />
+          <UploadIconButton
+            icon="clipboard"
+            label="Paste Text"
+            onPress={() => {
+              setUploadError(undefined);
+              setPasteMode((mode) => !mode);
+            }}
+            disabled={uploading}
+          />
         </View>
 
-        {uploading ? <Text style={styles.uploading}>Uploading…</Text> : null}
+        {pasteMode ? (
+          <View style={styles.pasteBox}>
+            <TextField
+              label="Pasted text"
+              multiline
+              numberOfLines={6}
+              placeholder="Paste the WhatsApp message or notice text here…"
+              value={pastedText}
+              onChangeText={setPastedText}
+              editable={!uploading}
+            />
+            <Button
+              label="Extract Events"
+              onPress={handlePasteSubmit}
+              loading={uploading}
+              disabled={pastedText.trim().length < 10}
+            />
+          </View>
+        ) : null}
+
+        {uploading ? <Text style={styles.uploading}>{pasteMode ? "Processing…" : "Uploading…"}</Text> : null}
         {uploadError ? <Text style={styles.error}>{uploadError}</Text> : null}
 
         <View style={styles.divider}>
@@ -172,9 +240,11 @@ function UploadIconButton({
       accessibilityLabel={label}
     >
       <View style={styles.uploadIcon}>
-        <Ionicons name={icon} size={26} color={colors.primary} />
+        <Ionicons name={icon} size={22} color={colors.primary} />
       </View>
-      <Text style={styles.uploadLabel}>{label}</Text>
+      <Text style={styles.uploadLabel} numberOfLines={2}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -195,16 +265,21 @@ const styles = StyleSheet.create({
   },
   uploadRow: {
     flexDirection: "row",
-    gap: spacing.md,
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: spacing.md,
   },
   uploadButton: {
-    flex: 1,
+    width: "48%",
+    flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1.5,
     borderColor: colors.border,
-    paddingVertical: spacing.lg,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
   },
   uploadButtonPressed: {
     opacity: 0.85,
@@ -213,17 +288,21 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   uploadIcon: {
-    width: 52,
-    height: 52,
+    width: 40,
+    height: 40,
     borderRadius: radius.pill,
     backgroundColor: colors.primaryLight,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: spacing.sm,
+    flexShrink: 0,
   },
   uploadLabel: {
     ...typography.bodyBold,
     color: colors.text,
+    flexShrink: 1,
+  },
+  pasteBox: {
+    marginTop: spacing.md,
   },
   uploading: {
     ...typography.body,
