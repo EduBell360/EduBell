@@ -16,7 +16,6 @@ export class MockOTPProvider implements OTPProvider {
       throw new Error("MockOTPProvider must never be selected in production (OTP_PROVIDER=mock).");
     }
     const masked = `${"*".repeat(Math.max(phoneNumber.length - 2, 0))}${phoneNumber.slice(-2)}`;
-    // eslint-disable-next-line no-console
     console.log(`[MockOTPProvider] DEV ONLY — OTP for ${masked}: ${code}`);
   }
 }

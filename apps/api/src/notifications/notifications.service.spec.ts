@@ -1,11 +1,9 @@
 import { FakePrismaService } from "../database/test-prisma.helper";
 import { fakeAppConfigService } from "../config/test-config.helper";
 import type { EmailMessage, EmailProvider } from "../providers/email/email-provider.interface";
-import type { PushNotification, PushNotificationProvider, PushSendResult } from "../providers/push/push-provider.interface";
+import type { PushNotification, PushNotificationProvider } from "../providers/push/push-provider.interface";
 import type { WhatsAppMessage, WhatsAppProvider } from "../providers/whatsapp/whatsapp-provider.interface";
 import { NotificationsService } from "./notifications.service";
-
-const ACCOUNT_A = "aaaaaaaa-0000-0000-0000-000000000001";
 
 function buildService() {
   const prisma = new FakePrismaService();

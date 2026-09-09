@@ -37,7 +37,7 @@ export interface MonthGridCalendarProps {
 /// Months change only via MonthPillSelector's pills/chevrons — a
 /// swipe-the-grid gesture was tried and reverted (didn't feel reliable in
 /// practice), per explicit feedback.
-export function MonthGridCalendar({ monthAnchor, events, children, fromPath }: MonthGridCalendarProps) {
+export function MonthGridCalendar({ monthAnchor, events, children: _children, fromPath }: MonthGridCalendarProps) {
   const today = new Date();
   const isCurrentMonth = isSameMonth(monthAnchor, today);
   const [selectedDay, setSelectedDay] = useState<number | null>(isCurrentMonth ? today.getDate() : null);

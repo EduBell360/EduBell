@@ -1,8 +1,6 @@
 import { FakePrismaService } from "../../database/test-prisma.helper";
 import { AdminAiQualityService } from "./admin-ai-quality.service";
 
-const ACCOUNT_A = "aaaaaaaa-0000-0000-0000-000000000001";
-
 function buildService() {
   const prisma = new FakePrismaService();
   const service = new AdminAiQualityService(prisma as never);

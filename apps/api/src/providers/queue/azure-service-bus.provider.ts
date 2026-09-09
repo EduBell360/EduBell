@@ -3,8 +3,6 @@ import { ServiceBusClient, type ServiceBusReceiver } from "@azure/service-bus";
 import { AppConfigService } from "../../config/app-config.service";
 import type { EnqueueOptions, QueueMessage, QueueProvider } from "./queue-provider.interface";
 
-type Handler<T = unknown> = (message: QueueMessage<T>) => Promise<void>;
-
 /// @azure/service-bus's ServiceBusReceivedMessage.body getter auto-detects
 /// and JSON-deserializes Data-section content that looks like JSON — so a
 /// message published by the Python worker (which sends a plain JSON string
