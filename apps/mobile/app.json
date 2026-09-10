@@ -18,7 +18,10 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.edubell.app"
+      "bundleIdentifier": "com.edubell.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.edubell.app",
@@ -39,7 +42,12 @@
     "extra": {
       "apiBaseUrl": "https://edubell-api-staging.wonderfulpebble-bcfe1179.centralindia.azurecontainerapps.io",
       "auth0Domain": "dev-0zww2bk3o8xp8ll1.us.auth0.com",
-      "auth0NativeClientId": "773Q8EJBLC3MxmAeGPj6ITf5UsA1fzU2"
-    }
+      "auth0NativeClientId": "773Q8EJBLC3MxmAeGPj6ITf5UsA1fzU2",
+      "router": {},
+      "eas": {
+        "projectId": "57aab44d-3816-4220-97ca-c35af958290a"
+      }
+    },
+    "owner": "edubell360"
   }
 }

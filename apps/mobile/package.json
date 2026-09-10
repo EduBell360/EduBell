@@ -10,7 +10,8 @@
     "web": "expo start --web",
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint \"app/**/*.tsx\" \"src/**/*.tsx\""
+    "lint": "eslint \"app/**/*.tsx\" \"src/**/*.tsx\"",
+    "eas-build-post-install": "cd ../.. && pnpm exec turbo run build --filter=...@edubell/mobile"
   },
   "dependencies": {
     "@babel/runtime": "^7.25.6",
