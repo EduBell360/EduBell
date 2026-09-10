@@ -56,7 +56,7 @@ param azureLanguageEndpoint string = ''
 @secure()
 param smtpPassword string = ''
 
-@description('Firebase service account JSON (Android/FCM real push delivery, async Inbox feature) — API-only, apps/api\'s NotificationsService is the only push sender. Left empty until a real Firebase project\'s service-account key is available as a GitHub secret — PUSH_PROVIDER stays "console" until either this or apnsKeyId below is set (see the pushProvider var), so an empty value is safe, not a broken deploy.')
+@description('Firebase service account JSON, base64-encoded (Android/FCM real push delivery, async Inbox feature) — API-only, apps/api\'s NotificationsService is the only push sender. Left empty until a real Firebase project\'s service-account key is available as a GitHub secret — PUSH_PROVIDER stays "console" until either this or apnsKeyId below is set (see the pushProvider var), so an empty value is safe, not a broken deploy. Must be base64, not raw JSON: Firebase\'s downloaded key file is pretty-printed (multi-line), and deploy.yml passes parameters as a flat space-separated "key=value" string to az deployment group create, which cannot parse a multi-line value (confirmed live with apnsPrivateKey below — same fix applied here pre-emptively). Decoded back to JSON once, in kvSecretFcmServiceAccount below.')
 @secure()
 param fcmServiceAccountJson string = ''
 
@@ -66,7 +66,7 @@ param apnsKeyId string = ''
 @description('Apple Developer Team ID — see apnsKeyId\'s comment.')
 param apnsTeamId string = ''
 
-@description('The actual .p8 Auth Key file contents (PEM) issued by Apple — apnsKeyId/apnsTeamId alone identify the key but cannot sign anything without this.')
+@description('The actual .p8 Auth Key file contents (PEM) issued by Apple, base64-encoded — apnsKeyId/apnsTeamId alone identify the key but cannot sign anything without this. Must be base64, not raw PEM: deploy.yml passes parameters as a flat space-separated "key=value" string to az deployment group create, which chokes on the real newlines in a PEM ("ERROR: Unable to parse parameter: PRIVATE", hit live in staging) — base64 keeps it a single token. Decoded back to PEM once, in kvSecretApnsPrivateKey below.')
 @secure()
 param apnsPrivateKey string = ''
 
@@ -313,19 +313,25 @@ resource kvSecretSmtpPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = i
 }
 
 // Same conditional pattern as kvSecretSmtpPassword above, for the same
-// reason (Key Vault rejects an empty-string secret VALUE outright) — Part
-// 28's push credentials are optional until the user actually provisions a
-// Firebase project / Apple Developer key.
+// reason (Key Vault rejects an empty-string secret VALUE outright) — the
+// async Inbox feature's push credentials are optional until the user
+// actually provisions a Firebase project / Apple Developer key.
 resource kvSecretFcmServiceAccount 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(fcmServiceAccountJson)) {
   parent: keyVault
   name: 'fcm-service-account-json'
-  properties: { value: fcmServiceAccountJson }
+  // fcmServiceAccountJson arrives here base64-encoded — see its
+  // @description above (same reasoning as kvSecretApnsPrivateKey's).
+  properties: { value: base64ToString(fcmServiceAccountJson) }
 }
 
 resource kvSecretApnsPrivateKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(apnsPrivateKey)) {
   parent: keyVault
   name: 'apns-private-key'
-  properties: { value: apnsPrivateKey }
+  // apnsPrivateKey arrives here base64-encoded (see its @description above)
+  // — decoded once, so the Key Vault secret (and everything downstream:
+  // the container app's secretRef, the API's APNS_PRIVATE_KEY env var)
+  // holds the real multi-line PEM exactly as apps/api expects it.
+  properties: { value: base64ToString(apnsPrivateKey) }
 }
 
 // Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
