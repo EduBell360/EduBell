@@ -28,6 +28,7 @@
     "production": {
       "ios": {
         "appleTeamId": "9ZY6CNUSH9",
+        "ascAppId": "6810291901",
         "ascApiKeyPath": "/Users/ritwikm/Documents/Projects/AuthKey_LL65KM95B8.p8",
         "ascApiKeyId": "LL65KM95B8",
         "ascApiKeyIssuerId": "b9486e12-b066-45b5-959e-973dc3a674ae"
