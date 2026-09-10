@@ -178,10 +178,21 @@ requirements — a device missing its platform's credentials fails only that one
 (`success: false`), never throws and takes a whole `sendBatch()` call down with it.
 `PUSH_PROVIDER` flips from `console` to `fcm-apns` automatically the moment either
 credential set is supplied (same "stays inert until a real value shows up" pattern as
-`EMAIL_PROVIDER`/`PII_REDACTION_PROVIDER`). `NotificationsService.notifyDocumentReadyForReview`
+`EMAIL_PROVIDER`/`PII_REDACTION_PROVIDER`) — live on staging as of 2026-09-10 (iOS side;
+Android/FCM still awaits a Firebase service-account JSON). `NotificationsService.notifyDocumentReadyForReview`
 (called from `BusinessRulesService` the moment a document first reaches
 `REVIEW_REQUIRED` with a surviving candidate) is the one call site today; it reuses the
 existing general PUSH-channel `NotificationPreference` toggle rather than a dedicated one.
+
+`APNS_PRIVATE_KEY`/`FCM_SERVICE_ACCOUNT_JSON` are stored as **base64** in GitHub
+Secrets, not raw — `deploy.yml`'s `azure/arm-deploy` step passes every Bicep parameter
+as one flat space-separated `key=value` string, which can't parse a value containing
+real newlines (a `.p8` key's PEM content, or Firebase's pretty-printed JSON key file,
+both always have them; hit live in staging as "ERROR: Unable to parse parameter:
+PRIVATE"). `main.bicep` decodes both back to the real value once, right where each Key
+Vault secret is created (`base64ToString(...)` in `kvSecretApnsPrivateKey`/
+`kvSecretFcmServiceAccount`) — local dev's `.env` is unaffected, still raw PEM/JSON,
+since it never passes through this parameter string.
 
 ## Mobile architecture (`apps/mobile`)
 
@@ -228,8 +239,28 @@ simulator with no push capability just means no token gets registered, never a b
 error). A notification tap deep-links via `addNotificationResponseReceivedListener`
 straight into the relevant document's Review screen using the `documentId` carried in
 the notification's `data` payload. **Testing this for real requires a custom dev-client
-build** (`eas build`/local prebuild) — Expo Go does not support remote push on Android
-since SDK 53 and is unreliable for it on iOS.
+build or a TestFlight/production build** — Expo Go does not support remote push on
+Android since SDK 53 and is unreliable for it on iOS. Confirmed working end-to-end on a
+real device via TestFlight on 2026-09-10 (staging's `PUSH_PROVIDER=fcm-apns`, iOS side).
+
+**EAS / TestFlight builds**: the project is linked to EAS project `@edubell360/edubell`
+(`apps/mobile/eas.json` — `development`/`preview`/`production` build profiles, plus a
+`submit.production.ios` block with the Apple Team ID, App Store Connect API key
+path/Key ID/Issuer ID, and `ascAppId`). Run from `apps/mobile`:
+`npx eas-cli build --platform ios --profile production` then `npx eas-cli submit
+--platform ios --profile production --latest`. Two gotchas hit setting this up:
+- **`dist/` is gitignored** (see "Internal `@edubell/*` packages" above), so EAS's clean
+  remote build snapshot never has `packages/{shared-types,api-client,ui}/dist` and Metro's
+  "Bundle JavaScript" phase fails outright on a fresh build. Fixed with an
+  `eas-build-post-install` script in `apps/mobile/package.json`
+  (`cd ../.. && pnpm exec turbo run build --filter=...@edubell/mobile`) that compiles
+  them on EAS's server before the native build starts.
+- The App Store Connect app record's bundle ID is **immutable once a build has actually
+  been attached to it** (Apple's ITMS-90055) — double check the bundle ID dropdown
+  resolves to `com.edubell.app` (not e.g. `com.edubell360.edubell`, easy to fat-finger
+  when the EAS/Apple account is itself named `edubell360`) before the first successful
+  submission; a rejected/never-attached submission can still have its bundle ID
+  corrected in place, but don't rely on that.
 
 The Inbox tab (`(app)/(tabs)/inbox.tsx`) and the async upload confirmation screen
 (`(app)/documents/[id]/uploaded.tsx`) both replaced what used to force the parent onto

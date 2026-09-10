@@ -259,7 +259,7 @@ through the same deterministic academic-category gate and event model.
 
 | Layer | Choice | Status |
 |---|---|---|
-| Mobile | React Native + TypeScript, Expo (managed), Expo Router | Built, verified via Metro bundle fetch every part |
+| Mobile | React Native + TypeScript, Expo (managed), Expo Router | Built, verified via Metro bundle fetch every part; first build submitted to TestFlight (EAS project `@edubell360/edubell`) 2026-09-10 |
 | Backend | Node.js + NestJS + TypeScript | Built, verified live against real Postgres throughout |
 | Admin | Vite + React SPA (separate app, Decision D9) | Built, verified; extracted to its own repo ([EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin)) 2026-08-24 |
 | Database | PostgreSQL — Supabase in production, self-hosted Docker locally/in tests | Real (local); Supabase staging project live and verified, production project not yet created |
@@ -1514,4 +1514,34 @@ GitHub secrets (`PUSH_PROVIDER` flips from `console` to `fcm-apns`
 automatically, same "stays inert until a real value shows up" pattern as
 `EMAIL_PROVIDER`/`PII_REDACTION_PROVIDER`), and testing it for real requires
 a custom dev-client build (`eas build`/local prebuild) rather than Expo Go,
-which doesn't support remote push on Android since SDK 53.
+which doesn't support remote push on Android since SDK 53. (Superseded the
+next day — see 2026-09-10 below: the iOS half of this went live.)
+
+**2026-09-10 — TestFlight distribution + real iOS push notifications went
+live** (ad hoc infra work, outside the numbered roadmap): the mobile app is
+now linked to EAS project `@edubell360/edubell` (`apps/mobile/eas.json` —
+build profiles plus a `submit.production.ios` block carrying the Apple Team
+ID and an App Store Connect API key), and the first build was submitted to
+TestFlight (bundle id `com.edubell.app`, Apple Team `9ZY6CNUSH9`). Two gaps
+surfaced getting there, both fixed:
+- EAS's remote build server starts from a clean checkout, so
+  `packages/{shared-types,api-client,ui}/dist` — gitignored, and what those
+  packages resolve via per this file's "internal `@edubell/*` packages"
+  convention — was simply missing, failing Metro's bundling step outright.
+  An `eas-build-post-install` hook in `apps/mobile/package.json` now builds
+  them (`pnpm exec turbo run build --filter=...@edubell/mobile`) before the
+  native build starts.
+- `deploy.yml`'s `azure/arm-deploy` step passes every Bicep parameter as one
+  flat `key=value key2=value2 ...` string, which broke the moment a real
+  multi-line secret (`APNS_PRIVATE_KEY`'s PEM content) was supplied for the
+  first time ("ERROR: Unable to parse parameter: PRIVATE"). Fixed by storing
+  `APNS_PRIVATE_KEY` — and, pre-emptively, `FCM_SERVICE_ACCOUNT_JSON`, same
+  risk once Android push credentials are added — as base64 in GitHub
+  Secrets, decoded back to the real value once inside `main.bicep`.
+
+With `APNS_KEY_ID`/`APNS_TEAM_ID`/`APNS_PRIVATE_KEY` now real secrets,
+staging's `PUSH_PROVIDER` auto-flipped to `fcm-apns` on redeploy — real iOS
+push notification delivery is confirmed working end-to-end on a real
+device via TestFlight (upload → `REVIEW_REQUIRED` → push notification
+received, tap opens the Review screen). Android/FCM stays on `console`
+until a Firebase service-account JSON is supplied.
