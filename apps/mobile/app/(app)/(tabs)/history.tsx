@@ -8,12 +8,17 @@ import { AddEventHeaderButton } from "../../../src/components/AddEventHeaderButt
 import { DateGroupedEventList } from "../../../src/components/DateGroupedEventList";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { relevantDate } from "../../../src/utils/event-sort";
+import { startOfDay } from "../../../src/utils/month";
 
 /// History (spec wireframe, footer item iv) — past events in the same
 /// date-grouped format as List View. "Past" is purely a client-side check
 /// against the event's relevant date (EventStatus has no completed/past
 /// concept — confirmed against packages/shared-types/src/enums.ts — and the
-/// user explicitly confirmed "date has passed" as the definition).
+/// user explicitly confirmed "date has passed" as the definition). The
+/// boundary is calendar-day (startOfDay), not the exact current instant, so
+/// this is the exact complement of Timeline's "today and future" — an event
+/// happening later today never counts as historic just because part of
+/// today has already elapsed.
 export default function HistoryScreen() {
   const [events, setEvents] = useState<AcademicEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,10 +33,10 @@ export default function HistoryScreen() {
     }, []),
   );
 
-  const now = Date.now();
+  const todayStart = startOfDay(new Date()).getTime();
   const past = events.filter((event) => {
     const date = relevantDate(event);
-    return date !== null && date.getTime() < now;
+    return date !== null && date.getTime() < todayStart;
   });
 
   return (

@@ -35,6 +35,14 @@ export function isSameDay(a: Date, b: Date): boolean {
   return isSameMonth(a, b) && a.getDate() === b.getDate();
 }
 
+/// Midnight local time for the given date — the calendar-day boundary
+/// History and Timeline split on ("today and future" vs. "historic"), so an
+/// earlier-today event doesn't flip to "past" just because its time of day
+/// has already elapsed.
+export function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
 export function formatMonthYear(anchor: Date): string {
   return anchor.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 }

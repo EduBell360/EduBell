@@ -14,12 +14,15 @@ import { MonthGridCalendar } from "../../../src/components/MonthGridCalendar";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { ViewModeToggle } from "../../../src/components/ViewModeToggle";
 import { ALL_FILTERS, applyListFilters, type ListFilters } from "../../../src/utils/event-filters";
-import { startOfMonth, toIsoDate } from "../../../src/utils/month";
+import { relevantDate } from "../../../src/utils/event-sort";
+import { startOfDay, startOfMonth, toIsoDate } from "../../../src/utils/month";
 
 type ViewMode = "pie" | "grid" | "timeline";
 
 /// Calendar tab (spec wireframe, footer item ii) — three lenses on the same
-/// fetched events: Pie chart and Calendar grid (both month-scoped, sharing
+/// fetched events, all scoped to current+future only (History owns
+/// historic events exclusively — see history.tsx's startOfDay-based split):
+/// Pie chart and Calendar grid (both month-scoped, sharing
 /// monthAnchor/MonthPillSelector) and Timeline (relocated here from the old
 /// List View landing tab — see (tabs)/list.tsx, now the Home digest
 /// instead). Timeline deliberately does NOT share the month-pill scoping —
@@ -74,6 +77,20 @@ export default function MonthlyViewScreen() {
     }, []),
   );
 
+  // All three Calendar views are current/future only — History is the sole
+  // place historic events live (explicit split: "history should show only
+  // historic events, while timeline [and all other calendar views] should
+  // show current and future events only"). A null relevant-date passes
+  // through here since it's neither past nor future and every downstream
+  // view already ignores dateless events on its own (grouping/breakdown
+  // logic keys off relevantDate), so this filter only ever removes events
+  // that are unambiguously historic.
+  const todayStart = startOfDay(new Date()).getTime();
+  const upcomingEvents = events.filter((event) => {
+    const date = relevantDate(event);
+    return date === null || date.getTime() >= todayStart;
+  });
+
   const titles: Record<ViewMode, string> = {
     timeline: "Timeline View",
     grid: "Calendar View",
@@ -120,7 +137,7 @@ export default function MonthlyViewScreen() {
           // ScrollView used by Pie/Grid below to avoid nesting a FlatList
           // inside a ScrollView (same reason List View never did either).
           <DateGroupedEventList
-            events={applyListFilters(events, filters)}
+            events={applyListFilters(upcomingEvents, filters)}
             emptyIcon="calendar-outline"
             emptyText="No events match these filters."
             scrollToNewest
@@ -129,11 +146,11 @@ export default function MonthlyViewScreen() {
         ) : (
           <ScrollView contentContainerStyle={styles.scroll}>
             {viewMode === "pie" ? (
-              <MonthlyPieView monthAnchor={monthAnchor} events={events} children={children} />
+              <MonthlyPieView monthAnchor={monthAnchor} events={upcomingEvents} children={children} />
             ) : (
               <MonthGridCalendar
                 monthAnchor={monthAnchor}
-                events={selectedChildId ? events.filter((event) => event.childId === selectedChildId) : events}
+                events={selectedChildId ? upcomingEvents.filter((event) => event.childId === selectedChildId) : upcomingEvents}
                 children={children}
                 fromPath={`/(app)/(tabs)/monthly?view=grid&month=${toIsoDate(monthAnchor)}`}
               />
