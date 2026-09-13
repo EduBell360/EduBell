@@ -59,8 +59,10 @@ export class SmtpEmailProvider implements EmailProvider {
     const info = await transporter.sendMail({
       from: this.config.get("EMAIL_FROM_ADDRESS"),
       to: message.to,
+      replyTo: message.replyTo,
       subject: message.subject,
       text: message.text,
+      attachments: message.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
     });
     return { providerMessageId: info.messageId };
   }

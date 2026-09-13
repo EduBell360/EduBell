@@ -9,7 +9,12 @@ export class ConsoleEmailProvider implements EmailProvider {
   private readonly logger = new Logger(ConsoleEmailProvider.name);
 
   async sendMessage(message: EmailMessage): Promise<{ providerMessageId?: string }> {
-    this.logger.log(`[ConsoleEmailProvider] to=${message.to} subject="${message.subject}"\n${message.text}`);
+    const attachmentNote = message.attachments?.length
+      ? ` attachments=[${message.attachments.map((a) => a.filename).join(", ")}]`
+      : "";
+    this.logger.log(
+      `[ConsoleEmailProvider] to=${message.to}${message.replyTo ? ` replyTo=${message.replyTo}` : ""} subject="${message.subject}"${attachmentNote}\n${message.text}`,
+    );
     return { providerMessageId: undefined };
   }
 }
