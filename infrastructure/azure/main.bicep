@@ -73,6 +73,23 @@ param apnsPrivateKey string = ''
 @description('iOS app bundle identifier APNs delivers to — matches apps/mobile/app.json\'s ios.bundleIdentifier.')
 param apnsBundleId string = 'com.edubell.app'
 
+@description('Cloudflare account ID owning the R2 bucket (cost-reduction cutover off Azure Blob Storage — CloudflareR2Provider/R2StorageClient). Not secret by itself (it is visible in R2\'s dashboard URLs), but grouped with the other R2 params for clarity. Left empty (the default) until real R2 credentials exist — STORAGE_PROVIDER stays "azure-blob" until then (see the storageProvider var), so an empty value is safe, not a broken deploy.')
+param r2AccountId string = ''
+
+@description('R2 API token\'s Access Key ID.')
+@secure()
+param r2AccessKeyId string = ''
+
+@description('R2 API token\'s Secret Access Key.')
+@secure()
+param r2SecretAccessKey string = ''
+
+@description('R2 bucket name.')
+param r2BucketName string = ''
+
+@description('R2\'s S3-compatible endpoint for this account, e.g. https://<account-id>.r2.cloudflarestorage.com.')
+param r2Endpoint string = ''
+
 @description('Comma-separated admin email allowlist (spec §48) — see AdminGuard.')
 param adminAllowedEmails string
 
@@ -115,6 +132,16 @@ var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
 // rejected it. Re-enable once azure_language_provider.py passes a
 // categories_filter that excludes those two categories.
 var piiRedactionProvider = 'none'
+
+// Object storage cost-reduction cutover: Azure Blob Storage has a
+// per-environment Storage account cost plus egress fees; Cloudflare R2's
+// free tier (10GB, zero egress) covers this app's current scale. Same
+// "stays inert until a real value shows up" pattern as pushProvider below —
+// flips to 'r2' automatically once real R2 credentials are supplied,
+// consumed identically by both apps/api's CloudflareR2Provider and
+// apps/document-worker's R2StorageClient (both real implementations, not
+// stubs, as of this cutover).
+var storageProvider = empty(r2AccessKeyId) ? 'azure-blob' : 'r2'
 
 // Push notifications (async Inbox feature's nudge). API-only — mirrors
 // emailProvider's exact "stays inert until a real value shows up" pattern:
@@ -334,6 +361,22 @@ resource kvSecretApnsPrivateKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' =
   properties: { value: base64ToString(apnsPrivateKey) }
 }
 
+// Same conditional-presence pattern as kvSecretSmtpPassword — R2 credentials
+// are optional until the user actually creates an R2 bucket/token (storage
+// cost-reduction cutover). Unlike the push credentials above, both apps
+// (api and worker) need these — see sharedSecrets/r2Secret below.
+resource kvSecretR2AccessKeyId 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(r2AccessKeyId)) {
+  parent: keyVault
+  name: 'r2-access-key-id'
+  properties: { value: r2AccessKeyId }
+}
+
+resource kvSecretR2SecretAccessKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(r2AccessKeyId)) {
+  parent: keyVault
+  name: 'r2-secret-access-key'
+  properties: { value: r2SecretAccessKey }
+}
+
 // Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
 // attempt was a Bicep-managed `kind: OpenAI` account (edubell-foundry-*),
 // but this subscription caps OpenAI-kind S0 accounts at 1 total (a hard
@@ -406,12 +449,19 @@ var containerAppsEnvId = environmentName == 'staging' ? containerAppsEnvNew.id :
 // secretRef names a secret that isn't declared in `secrets:`, so both must
 // omit "smtp-password" together, exactly when kvSecretSmtpPassword itself
 // doesn't exist (see that resource's comment).
-var sharedSecrets = [
+// R2 credentials are needed by both apps (unlike smtp/fcm/apns, which are
+// API-only), so this conditional lives alongside sharedSecrets rather than
+// apiSecrets-only.
+var r2Secret = !empty(r2AccessKeyId) ? [
+  { name: 'r2-access-key-id', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/r2-access-key-id', identity: appIdentity.id }
+  { name: 'r2-secret-access-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/r2-secret-access-key', identity: appIdentity.id }
+] : []
+var sharedSecrets = concat([
   { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
   { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
   { name: 'foundry-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/foundry-api-key', identity: appIdentity.id }
   { name: 'storage-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/storage-connection', identity: appIdentity.id }
-]
+], r2Secret)
 var smtpSecret = !empty(smtpPassword) ? [
   { name: 'smtp-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/smtp-password', identity: appIdentity.id }
 ] : []
@@ -451,6 +501,23 @@ var pushEnv = concat([
   { name: 'FCM_SERVICE_ACCOUNT_JSON', secretRef: 'fcm-service-account-json' }
 ] : [], !empty(apnsPrivateKey) ? [
   { name: 'APNS_PRIVATE_KEY', secretRef: 'apns-private-key' }
+] : [])
+
+// Object storage — shared by both apps (unlike emailEnv/pushEnv, which are
+// API-only): apps/document-worker reads/writes the same documents apps/api
+// does. R2_ACCOUNT_ID/R2_BUCKET_NAME/R2_ENDPOINT aren't secret (only the
+// access key pair is), so they're plain values even when unset — same
+// pattern as pushEnv's APNS_KEY_ID/APNS_TEAM_ID/APNS_BUNDLE_ID above.
+var storageEnv = concat([
+  { name: 'STORAGE_PROVIDER', value: storageProvider }
+  { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
+  { name: 'AZURE_STORAGE_CONTAINER_NAME', value: 'documents' }
+], !empty(r2AccessKeyId) ? [
+  { name: 'R2_ACCOUNT_ID', value: r2AccountId }
+  { name: 'R2_ACCESS_KEY_ID', secretRef: 'r2-access-key-id' }
+  { name: 'R2_SECRET_ACCESS_KEY', secretRef: 'r2-secret-access-key' }
+  { name: 'R2_BUCKET_NAME', value: r2BucketName }
+  { name: 'R2_ENDPOINT', value: r2Endpoint }
 ] : [])
 
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
@@ -497,9 +564,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'OTP_PROVIDER', value: environmentName == 'production' ? 'http' : 'mock' }
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
-            { name: 'STORAGE_PROVIDER', value: 'azure-blob' }
-            { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
-            { name: 'AZURE_STORAGE_CONTAINER_NAME', value: 'documents' }
             { name: 'ADMIN_ALLOWED_EMAILS', value: adminAllowedEmails }
             { name: 'CORS_ALLOWED_ORIGINS', value: corsAllowedOrigins }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
@@ -507,7 +571,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: 'gpt-4.1-mini' }
-          ], emailEnv, pushEnv)
+          ], emailEnv, pushEnv, storageEnv)
         }
       ]
       scale: {
@@ -571,12 +635,9 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           // shared staging+production environment -- deferred as a bigger,
           // costlier change than this incident fix warrants.
           resources: { cpu: json('1.25'), memory: '2.5Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
-          env: [
+          env: concat([
             { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
             { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
-            { name: 'STORAGE_PROVIDER', value: 'azure-blob' }
-            { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
-            { name: 'AZURE_STORAGE_CONTAINER_NAME', value: 'documents' }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
             { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
@@ -585,7 +646,7 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
             { name: 'PII_REDACTION_PROVIDER', value: piiRedactionProvider }
             { name: 'AZURE_LANGUAGE_ENDPOINT', value: azureLanguageEndpoint }
-          ]
+          ], storageEnv)
         }
         {
           // Real clamd (spec §20, Decision D3) — was never wired here

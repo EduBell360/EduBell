@@ -182,6 +182,11 @@ jobs:
             apnsKeyId=${{ secrets.APNS_KEY_ID }}
             apnsTeamId=${{ secrets.APNS_TEAM_ID }}
             apnsPrivateKey=${{ secrets.APNS_PRIVATE_KEY }}
+            r2AccountId=${{ secrets.R2_ACCOUNT_ID }}
+            r2AccessKeyId=${{ secrets.R2_ACCESS_KEY_ID }}
+            r2SecretAccessKey=${{ secrets.R2_SECRET_ACCESS_KEY }}
+            r2BucketName=${{ secrets.R2_BUCKET_NAME }}
+            r2Endpoint=${{ secrets.R2_ENDPOINT }}
             apiMinReplicas=0
             workerMinReplicas=0
 
@@ -223,5 +228,10 @@ jobs:
             apnsKeyId=${{ secrets.APNS_KEY_ID }}
             apnsTeamId=${{ secrets.APNS_TEAM_ID }}
             apnsPrivateKey=${{ secrets.APNS_PRIVATE_KEY }}
+            r2AccountId=${{ secrets.R2_ACCOUNT_ID }}
+            r2AccessKeyId=${{ secrets.R2_ACCESS_KEY_ID }}
+            r2SecretAccessKey=${{ secrets.R2_SECRET_ACCESS_KEY }}
+            r2BucketName=${{ secrets.R2_BUCKET_NAME }}
+            r2Endpoint=${{ secrets.R2_ENDPOINT }}
             apiMinReplicas=1
             workerMinReplicas=1
