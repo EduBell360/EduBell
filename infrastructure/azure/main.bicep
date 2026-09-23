@@ -651,7 +651,10 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'QUEUE_PROVIDER', value: 'postgres' }
             // Where this container reaches apps/api's internal queue
             // endpoints — apiApp's own resource, so this creates an
-            // implicit dependsOn (the worker deploys after the API).
+            // implicit dependsOn (the worker deploys after the API). Bare
+            // host, no /api/v1 — matches apps/mobile/src/api/client.ts's
+            // identical apiBaseUrl convention; HttpPollingQueueClient
+            // appends the versioned prefix itself.
             { name: 'API_BASE_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
             { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }

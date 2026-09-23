@@ -41,6 +41,12 @@ class HttpPollingQueueClient:
                 "INTERNAL_WORKER_SECRET are not both set. See .env.example."
             )
         self._config = config
+        # API_BASE_URL is the bare host (matches apps/mobile/src/api/client.ts's
+        # identical apiBaseUrl convention) — apps/api's bootstrap.ts sets a
+        # global 'api' prefix plus URI versioning defaulting to v1, so every
+        # real route (including internal-queue's) lives under /api/v1.
+        # Confirmed live in staging: forgetting this 404'd every poll.
+        self._api_base_url = f"{config.api_base_url.rstrip('/')}/api/v1"
         self._handlers: dict[str, list[Handler]] = {}
         self._stop_event = threading.Event()
 
@@ -97,7 +103,7 @@ class HttpPollingQueueClient:
                 self._request("POST", f"/internal/queue/{queue_name}/{message_id}/fail")
 
     def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any] | None:
-        url = f"{self._config.api_base_url.rstrip('/')}{path}"
+        url = f"{self._api_base_url}{path}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         request = urllib.request.Request(
             url,

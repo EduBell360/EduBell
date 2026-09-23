@@ -81,7 +81,7 @@ def test_publish_posts_the_payload_with_a_bearer_token():
         client.publish("document.scan.completed", {"documentId": "doc-1"})
 
     request = mock_urlopen.call_args.args[0]
-    assert request.full_url == "http://api.local/internal/queue/document.scan.completed/enqueue"
+    assert request.full_url == "http://api.local/api/v1/internal/queue/document.scan.completed/enqueue"
     assert request.get_method() == "POST"
     assert request.get_header("Authorization") == "Bearer s3cret"
     assert json.loads(request.data) == {"documentId": "doc-1"}
@@ -110,7 +110,7 @@ def test_poll_queue_invokes_the_handler_then_completes_the_message():
         thread.join(timeout=2)
 
     assert received == [{"documentId": "doc-1"}]
-    assert ("POST", "http://api.local/internal/queue/document.scan.requested/msg-1/complete") in calls
+    assert ("POST", "http://api.local/api/v1/internal/queue/document.scan.requested/msg-1/complete") in calls
 
 
 def test_poll_queue_fails_the_message_when_the_handler_raises():
@@ -130,8 +130,8 @@ def test_poll_queue_fails_the_message_when_the_handler_raises():
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         thread = threading.Thread(target=client._poll_queue, args=("document.scan.requested",), daemon=True)
         thread.start()
-        _wait_for(lambda: ("POST", "http://api.local/internal/queue/document.scan.requested/msg-1/fail") in calls)
+        _wait_for(lambda: ("POST", "http://api.local/api/v1/internal/queue/document.scan.requested/msg-1/fail") in calls)
         client.stop()
         thread.join(timeout=2)
 
-    assert ("POST", "http://api.local/internal/queue/document.scan.requested/msg-1/fail") in calls
+    assert ("POST", "http://api.local/api/v1/internal/queue/document.scan.requested/msg-1/fail") in calls
