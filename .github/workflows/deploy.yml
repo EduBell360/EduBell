@@ -197,7 +197,16 @@ jobs:
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
             internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=0
-            workerMinReplicas=0
+            # Bumped from 0 (2026-09-23): the worker's KEDA postgresql
+            # scale-from-zero rule (replacing Service Bus's azure-servicebus
+            # scaler in the same cutover) failed to scale it back up after a
+            # real paste-text upload sat pending with zero KEDA scale-up
+            # activity logged — confirmed live via ContainerAppSystemLogs_CL
+            # (a scale-down event, then nothing, no error either). Keeping
+            # the worker always-on sidesteps that reliability risk entirely
+            # while the scaler itself gets debugged separately; small,
+            # predictable cost versus a silently-stuck pipeline.
+            workerMinReplicas=1
 
   deploy-production:
     needs: [build-push-api, build-push-worker, deploy-staging]
