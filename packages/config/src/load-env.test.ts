@@ -76,7 +76,7 @@ describe("loadEnv", () => {
         NODE_ENV: "production",
         AUTH_MODE: "auth0",
         OTP_PROVIDER: "http",
-        QUEUE_PROVIDER: "azure-service-bus",
+        QUEUE_PROVIDER: "postgres",
         CORS_ALLOWED_ORIGINS: "https://app.edubell.example",
       }),
     ).not.toThrow();

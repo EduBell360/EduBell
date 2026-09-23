@@ -2,6 +2,9 @@ import * as os from "node:os";
 import { Test } from "@nestjs/testing";
 import { AppConfigService } from "../config/app-config.service";
 import { fakeAppConfigService } from "../config/test-config.helper";
+import { DatabaseModule } from "../database/prisma.module";
+import { PrismaService } from "../database/prisma.service";
+import { FakePrismaService } from "../database/test-prisma.helper";
 import { ProvidersModule } from "./providers.module";
 
 import { STORAGE_PROVIDER } from "./storage/storage-provider.interface";
@@ -11,7 +14,7 @@ import { CloudflareR2Provider } from "./storage/cloudflare-r2.provider";
 import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
 import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
 import { FileSystemQueueProvider } from "./queue/filesystem-queue.provider";
-import { AzureServiceBusProvider } from "./queue/azure-service-bus.provider";
+import { PostgresQueueProvider } from "./queue/postgres-queue.provider";
 
 import { OTP_PROVIDER } from "./otp/otp-provider.interface";
 import { MockOTPProvider } from "./otp/mock-otp.provider";
@@ -36,10 +39,16 @@ import { ClaudeProvider } from "./ai/claude.provider";
 describe("ProvidersModule", () => {
   async function buildModule(envOverrides: Record<string, string>) {
     const moduleRef = await Test.createTestingModule({
-      imports: [ProvidersModule],
+      // DatabaseModule is real (@Global()) but its PrismaService is
+      // overridden below with the fake — PostgresQueueProvider (Part 33
+      // cost-reduction cutover off Azure Service Bus) now needs it injected,
+      // same as every other Prisma-backed provider's tests in this repo.
+      imports: [ProvidersModule, DatabaseModule],
     })
       .overrideProvider(AppConfigService)
       .useValue(fakeAppConfigService(envOverrides as never))
+      .overrideProvider(PrismaService)
+      .useValue(new FakePrismaService())
       .compile();
     return moduleRef.init();
   }
@@ -83,7 +92,7 @@ describe("ProvidersModule", () => {
   it("resolves every interface token to its real-vendor implementation once the env switch says so", async () => {
     const moduleRef = await buildModule({
       STORAGE_PROVIDER: "r2",
-      QUEUE_PROVIDER: "azure-service-bus",
+      QUEUE_PROVIDER: "postgres",
       OTP_PROVIDER: "http",
       WHATSAPP_PROVIDER: "http",
       PUSH_PROVIDER: "fcm-apns",
@@ -91,7 +100,7 @@ describe("ProvidersModule", () => {
     });
 
     expect(moduleRef.get(STORAGE_PROVIDER)).toBeInstanceOf(CloudflareR2Provider);
-    expect(moduleRef.get(QUEUE_PROVIDER)).toBeInstanceOf(AzureServiceBusProvider);
+    expect(moduleRef.get(QUEUE_PROVIDER)).toBeInstanceOf(PostgresQueueProvider);
     expect(moduleRef.get(OTP_PROVIDER)).toBeInstanceOf(ConfigurableHttpOTPProvider);
     expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConfigurableHttpWhatsAppProvider);
     expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(FcmApnsPushProvider);

@@ -11,13 +11,15 @@ from __future__ import annotations
 from src.config import WorkerConfig
 from src.queue_client.factory import get_queue_client
 from src.queue_client.filesystem_queue_client import FileQueueClient
+from src.queue_client.http_polling_queue_client import HttpPollingQueueClient
 
 
 def _config(tmp_path, queue_provider="local-fs") -> WorkerConfig:
     return WorkerConfig(
         queue_provider=queue_provider,
         local_queue_root=str(tmp_path),
-        azure_service_bus_connection_string=None,
+        api_base_url="http://api.local",
+        internal_worker_secret="s3cret",
         storage_provider="local",
         local_storage_root=str(tmp_path / "storage"),
         r2_account_id=None,
@@ -52,6 +54,11 @@ def _config(tmp_path, queue_provider="local-fs") -> WorkerConfig:
 def test_factory_returns_file_queue_client_for_local_fs(tmp_path):
     client = get_queue_client(_config(tmp_path))
     assert isinstance(client, FileQueueClient)
+
+
+def test_factory_returns_http_polling_queue_client_for_postgres(tmp_path):
+    client = get_queue_client(_config(tmp_path, queue_provider="postgres"))
+    assert isinstance(client, HttpPollingQueueClient)
 
 
 def test_publishes_a_message_a_second_independent_client_can_consume(tmp_path):

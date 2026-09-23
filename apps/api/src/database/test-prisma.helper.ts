@@ -86,6 +86,25 @@ class FakeModel<T extends { id: string }> {
     return { ...row };
   }
 
+  /// PostgresQueueProvider's claimNext() (Part 33 cost-reduction cutover off
+  /// Azure Service Bus) uses this for its optimistic claim: an updateMany
+  /// guarded by the exact row state just read, so a losing racer's write
+  /// simply matches zero rows (`count: 0`) instead of throwing like
+  /// update() would.
+  async updateMany({
+    where,
+    data,
+  }: {
+    where?: Partial<Record<keyof T, unknown>> & Record<string, unknown>;
+    data: Record<string, unknown>;
+  }): Promise<{ count: number }> {
+    const matching = this.rows.filter((row) => matchesWhere(row, where));
+    for (const row of matching) {
+      this.applyData(row, data);
+    }
+    return { count: matching.length };
+  }
+
   /// Minimal stand-in for Prisma's `groupBy` — covers the shape the AI
   /// Quality and Analytics modules need: group matching rows by one or more
   /// `by` fields and return a per-group row count. Supports both
@@ -154,6 +173,16 @@ class FakeModel<T extends { id: string }> {
     });
   }
 
+  /// PostgresQueueProvider's complete() deletes a message row outright on
+  /// success (mirrors Service Bus's completeMessage(), no retained history)
+  /// — deleteMany rather than delete() since completing an already-gone
+  /// message (a duplicate completion call) should be a no-op, not a throw.
+  async deleteMany({ where }: { where?: Partial<Record<keyof T, unknown>> & Record<string, unknown> } = {}): Promise<{ count: number }> {
+    const before = this.rows.length;
+    this.rows = this.rows.filter((row) => !matchesWhere(row, where));
+    return { count: before - this.rows.length };
+  }
+
   /// Test-only escape hatch to seed/inspect rows directly.
   _all(): T[] {
     return this.rows;
@@ -169,15 +198,24 @@ function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
     // `undefined` rather than the real DB's `0`/`null` — treat them the same
     // for matching purposes (`== null` catches both undefined and null).
     if (expected === null) return (row as Record<string, unknown>)[key] == null;
-    // Combined range filter (e.g. { gt: now, lt: windowEnd }) — both bounds
-    // are optional and independent, matching Prisma's gt/gte/lt/lte shape
-    // closely enough for this fake's needs (reminder-window queries, Part 26).
-    if (expected && typeof expected === "object" && ("gt" in (expected as Record<string, unknown>) || "lt" in (expected as Record<string, unknown>))) {
+    // Combined range filter (e.g. { gt: now, lt: windowEnd }) — bounds are
+    // optional and independent, matching Prisma's gt/gte/lt/lte shape.
+    // gte/lte added for PostgresQueueProvider's claimNext() (Part 33 cost-
+    // reduction cutover off Azure Service Bus) — "available_at <= now" needs
+    // inclusive comparison, unlike the gt/lt-only reminder-window queries
+    // (Part 26) this branch originally covered.
+    if (
+      expected &&
+      typeof expected === "object" &&
+      ["gt", "gte", "lt", "lte"].some((op) => op in (expected as Record<string, unknown>))
+    ) {
       const actual = (row as Record<string, unknown>)[key] as number | string | Date | null | undefined;
       if (actual == null) return false;
-      const bounds = expected as { gt?: number | string | Date; lt?: number | string | Date };
+      const bounds = expected as { gt?: number | string | Date; gte?: number | string | Date; lt?: number | string | Date; lte?: number | string | Date };
       if (bounds.gt !== undefined && !(actual > bounds.gt)) return false;
+      if (bounds.gte !== undefined && !(actual >= bounds.gte)) return false;
       if (bounds.lt !== undefined && !(actual < bounds.lt)) return false;
+      if (bounds.lte !== undefined && !(actual <= bounds.lte)) return false;
       return true;
     }
     if (expected && typeof expected === "object" && "in" in (expected as Record<string, unknown>)) {
@@ -410,6 +448,18 @@ export interface FakeSystemConfig {
   updatedAt: Date;
 }
 
+export interface FakeQueueMessage {
+  id: string;
+  queueName: string;
+  payload: unknown;
+  status: string;
+  attemptCount: number;
+  availableAt: Date;
+  lockedUntil: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export class FakePrismaService {
   otpChallenge = new FakeModel<FakeOtpChallenge>();
   account = new FakeModel<FakeAccount>();
@@ -426,4 +476,5 @@ export class FakePrismaService {
   document = new FakeModel<FakeDocument>();
   documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();
   systemConfig = new FakeModel<FakeSystemConfig>();
+  queueMessage = new FakeModel<FakeQueueMessage>();
 }

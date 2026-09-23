@@ -57,10 +57,18 @@ const baseEnvSchema = z.object({
   // filesystem-backed dev queue added in Part 17 specifically to prove a
   // genuine cross-process Node <-> Python round trip without needing a real
   // Azure Service Bus namespace — see providers/queue/filesystem-queue.provider.ts.
-  QUEUE_PROVIDER: z.enum(["local", "local-fs", "azure-service-bus"]).default("local"),
+  // "postgres" (cost-reduction cutover, replacing the former
+  // azure-service-bus — Service Bus had a fixed monthly cost regardless of
+  // usage) backs onto the same Postgres this app already needs — see
+  // providers/queue/postgres-queue.provider.ts.
+  QUEUE_PROVIDER: z.enum(["local", "local-fs", "postgres"]).default("local"),
   LOCAL_QUEUE_ROOT: z.string().default("./.local-queue"),
-  AZURE_SERVICE_BUS_CONNECTION_STRING: z.string().optional(),
-  AZURE_SERVICE_BUS_NAMESPACE: z.string().optional(),
+  // Shared secret authenticating the Python worker's polling calls to
+  // apps/api's internal queue endpoints (internal-queue module) — the
+  // worker has no Postgres access at all (Decision D4), so it reaches the
+  // two worker-bound queues (document.scan.requested/document.process.requested)
+  // over HTTP instead of a direct DB connection.
+  INTERNAL_WORKER_SECRET: z.string().optional(),
 
   // "fixture" returns one canned candidate event (mirrors OCR_PROVIDER=fixture)
   // — lets a local run or CI test exercise the full extraction ->
@@ -211,7 +219,7 @@ export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["QUEUE_PROVIDER"],
-        message: "QUEUE_PROVIDER=local/local-fs must never be used in production. Set QUEUE_PROVIDER=azure-service-bus.",
+        message: "QUEUE_PROVIDER=local/local-fs must never be used in production. Set QUEUE_PROVIDER=postgres.",
       });
     }
     if (!env.CORS_ALLOWED_ORIGINS) {

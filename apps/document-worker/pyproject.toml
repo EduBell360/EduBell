@@ -27,7 +27,7 @@ dependencies = [
 # pin until this provider is deliberately migrated to the 3.x API.
 ocr = ["paddleocr>=2.9.0,<3.0.0", "paddlepaddle>=2.6.2"]
 ai = ["anthropic>=0.36.0", "openai>=1.51.0"]
-azure = ["azure-servicebus>=7.12.2", "azure-ai-textanalytics>=5.3.0"]
+azure = ["azure-ai-textanalytics>=5.3.0"]
 storage = ["boto3>=1.35.0", "azure-storage-blob>=12.22.0"]
 dev = ["pytest>=8.3.3", "pytest-asyncio>=0.24.0", "black>=24.10.0", "ruff>=0.6.9"]
 

@@ -545,3 +545,39 @@ model AnalyticsDailySnapshot {
 
   @@map("analytics_daily_snapshots")
 }
+
+/// Postgres-backed queue (cost-reduction cutover off Azure Service Bus,
+/// which had a fixed monthly cost regardless of usage) — backs
+/// PostgresQueueProvider, apps/api/src/providers/queue's production
+/// QueueProvider implementation. One row per in-flight message across all 4
+/// QUEUE_NAMES; deleted on successful completion (mirrors Service Bus's own
+/// completeMessage()) rather than kept as history. `status: "FAILED"` is
+/// this queue's dead-letter equivalent — kept around for visibility once
+/// maxDeliveryCount is exhausted, same as Service Bus's own dead-letter
+/// sub-queue, instead of being deleted. Plain String status (not an enum),
+/// matching DocumentProcessingJob's precedent for pipeline/operational
+/// tracking rows, as opposed to core domain entities like Document/Event.
+///
+/// Decision D4 (worker has no direct Postgres access) still holds: the
+/// worker never queries this table itself. The two worker-bound queues
+/// (document.scan.requested/document.process.requested) are polled via new
+/// internal HTTP endpoints on apps/api instead — see
+/// apps/api/src/internal-queue/. Only the two API-bound queues
+/// (document.scan.completed/document.process.completed) are ever polled
+/// in-process by PostgresQueueProvider.subscribe().
+model QueueMessage {
+  id           String    @id @default(uuid()) @db.Uuid
+  queueName    String    @map("queue_name")
+  payload      Json
+  status       String    @default("PENDING")
+  attemptCount Int       @default(0) @map("attempt_count")
+  availableAt  DateTime  @default(now()) @map("available_at")
+  lockedUntil  DateTime? @map("locked_until")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  // Every poll (both PostgresQueueProvider's loop and the internal HTTP
+  // endpoints) filters on exactly these three columns together.
+  @@index([queueName, status, availableAt])
+  @@map("queue_messages")
+}

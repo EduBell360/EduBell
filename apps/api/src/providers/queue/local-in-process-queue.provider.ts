@@ -4,10 +4,11 @@ import type { EnqueueOptions, QueueMessage, QueueProvider } from "./queue-provid
 
 type Handler<T = unknown> = (message: QueueMessage<T>) => Promise<void>;
 
-/// Dev-only QueueProvider: an in-process event emitter standing in for Azure
-/// Service Bus (user decision: mock everything for now). Good enough to prove
-/// the Node ↔ "queue" round trip in Part 1/17; the real cross-process worker
-/// hop is exercised once AzureServiceBusProvider is activated in staging.
+/// Dev-only QueueProvider: an in-process event emitter standing in for the
+/// real production queue (user decision: mock everything for now). Good
+/// enough to prove the Node ↔ "queue" round trip in Part 1/17; the real
+/// cross-process worker hop is exercised once PostgresQueueProvider is
+/// activated in staging.
 @Injectable()
 export class LocalInProcessQueueProvider implements QueueProvider {
   private readonly logger = new Logger(LocalInProcessQueueProvider.name);

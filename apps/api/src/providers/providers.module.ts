@@ -10,7 +10,7 @@ import { AzureBlobStorageProvider } from "./storage/azure-blob-storage.provider"
 import { QUEUE_PROVIDER } from "./queue/queue-provider.interface";
 import { LocalInProcessQueueProvider } from "./queue/local-in-process-queue.provider";
 import { FileSystemQueueProvider } from "./queue/filesystem-queue.provider";
-import { AzureServiceBusProvider } from "./queue/azure-service-bus.provider";
+import { PostgresQueueProvider } from "./queue/postgres-queue.provider";
 
 import { OTP_PROVIDER } from "./otp/otp-provider.interface";
 import { MockOTPProvider } from "./otp/mock-otp.provider";
@@ -61,21 +61,21 @@ import { AzureFoundryProvider } from "./ai/azure-foundry.provider";
 
     LocalInProcessQueueProvider,
     FileSystemQueueProvider,
-    AzureServiceBusProvider,
+    PostgresQueueProvider,
     {
       provide: QUEUE_PROVIDER,
       useFactory: (
         config: AppConfigService,
         local: LocalInProcessQueueProvider,
         fileSystem: FileSystemQueueProvider,
-        azure: AzureServiceBusProvider,
+        postgres: PostgresQueueProvider,
       ) => {
         const setting = config.get("QUEUE_PROVIDER");
-        if (setting === "azure-service-bus") return azure;
+        if (setting === "postgres") return postgres;
         if (setting === "local-fs") return fileSystem;
         return local;
       },
-      inject: [AppConfigService, LocalInProcessQueueProvider, FileSystemQueueProvider, AzureServiceBusProvider],
+      inject: [AppConfigService, LocalInProcessQueueProvider, FileSystemQueueProvider, PostgresQueueProvider],
     },
 
     MockOTPProvider,
@@ -149,6 +149,21 @@ import { AzureFoundryProvider } from "./ai/azure-foundry.provider";
       inject: [AppConfigService, NullAIProvider, ClaudeProvider, AzureFoundryProvider],
     },
   ],
-  exports: [STORAGE_PROVIDER, QUEUE_PROVIDER, OTP_PROVIDER, WHATSAPP_PROVIDER, EMAIL_PROVIDER, PUSH_PROVIDER, AI_PROVIDER],
+  // PostgresQueueProvider is exported by concrete class, not just its
+  // QUEUE_PROVIDER token — apps/internal-queue's HTTP endpoints inject it
+  // directly (claimNext/complete/fail are its own methods, beyond the
+  // QueueProvider interface), since the worker-bound queues are always
+  // Postgres-backed regardless of which QueueProvider the API itself is
+  // configured to use for its in-process subscriptions.
+  exports: [
+    STORAGE_PROVIDER,
+    QUEUE_PROVIDER,
+    PostgresQueueProvider,
+    OTP_PROVIDER,
+    WHATSAPP_PROVIDER,
+    EMAIL_PROVIDER,
+    PUSH_PROVIDER,
+    AI_PROVIDER,
+  ],
 })
 export class ProvidersModule {}

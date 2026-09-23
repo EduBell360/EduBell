@@ -19,7 +19,8 @@ def _config(conn_str: str | None = "DefaultEndpointsProtocol=https;AccountName=f
     return WorkerConfig(
         queue_provider="local",
         local_queue_root="./.local-queue",
-        azure_service_bus_connection_string=None,
+        api_base_url="http://api.local",
+        internal_worker_secret="s3cret",
         storage_provider="azure-blob",
         local_storage_root="./storage/local",
         r2_account_id=None,

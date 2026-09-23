@@ -15,7 +15,13 @@ from dataclasses import dataclass
 class WorkerConfig:
     queue_provider: str
     local_queue_root: str
-    azure_service_bus_connection_string: str | None
+    # Cost-reduction cutover off Azure Service Bus (fixed monthly cost
+    # regardless of usage) — see HttpPollingQueueClient. api_base_url is
+    # where the worker reaches apps/api's internal queue endpoints;
+    # internal_worker_secret authenticates it (Decision D4: the worker still
+    # never touches Postgres directly, only this HTTP surface).
+    api_base_url: str | None
+    internal_worker_secret: str | None
     storage_provider: str
     local_storage_root: str
     r2_account_id: str | None
@@ -50,7 +56,8 @@ def load_config() -> WorkerConfig:
     return WorkerConfig(
         queue_provider=os.environ.get("QUEUE_PROVIDER", "local"),
         local_queue_root=os.environ.get("LOCAL_QUEUE_ROOT", "./.local-queue"),
-        azure_service_bus_connection_string=os.environ.get("AZURE_SERVICE_BUS_CONNECTION_STRING"),
+        api_base_url=os.environ.get("API_BASE_URL"),
+        internal_worker_secret=os.environ.get("INTERNAL_WORKER_SECRET"),
         storage_provider=os.environ.get("STORAGE_PROVIDER", "local"),
         local_storage_root=os.environ.get("LOCAL_STORAGE_ROOT", "./storage/local"),
         r2_account_id=os.environ.get("R2_ACCOUNT_ID"),

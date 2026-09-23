@@ -45,7 +45,8 @@ def _config() -> WorkerConfig:
     return WorkerConfig(
         queue_provider="local-fs",
         local_queue_root="/tmp/unused",
-        azure_service_bus_connection_string=None,
+        api_base_url="http://api.local",
+        internal_worker_secret="s3cret",
         storage_provider="local",
         local_storage_root="/tmp/unused-storage",
         r2_account_id=None,
