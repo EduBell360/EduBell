@@ -10,9 +10,11 @@ school management system or a generic family calendar.
 > pipeline, hardening, the automated test suite, and CI are real and
 > verified. Part 33 (Azure deployment), originally deferred, has since been
 > picked back up and is now **live in staging** — real Azure Container Apps
-> running the API and worker, Postgres via Supabase, Azure Service Bus,
-> Azure Blob Storage, Azure AI Foundry, Key Vault-backed secrets, and a
-> working CI/CD pipeline — with production cutover blocked on a single
+> running the API and worker, Postgres via Supabase (also backing the
+> production queue as of a 2026-09-23 cost-reduction cutover — see §37),
+> Cloudflare R2 object storage, Azure AI Foundry, Key Vault-backed secrets,
+> GitHub Container Registry, and a working CI/CD pipeline — with production
+> cutover blocked on a single
 > external step (a production Supabase project). Part 35 (final
 > launch-readiness review) remains deferred. See
 > [Build Roadmap](#37-build-roadmap--current-status) for exactly what that
@@ -120,7 +122,7 @@ flowchart TD
     API --> Auth0["Auth0 (session tokens)"]
     API --> DB[("Postgres — Supabase in prod")]
     API --> Storage[("Object storage — R2 in prod")]
-    API --> Queue["Queue — Azure Service Bus in prod"]
+    API --> Queue["Queue — Postgres-backed in prod"]
     Queue --> Worker["Python Document-Processing Worker"]
     Worker --> Storage
     Worker --> ClamAV["ClamAV (malware scan)"]
@@ -263,10 +265,10 @@ through the same deterministic academic-category gate and event model.
 | Backend | Node.js + NestJS + TypeScript | Built, verified live against real Postgres throughout |
 | Admin | Vite + React SPA (separate app, Decision D9) | Built, verified; extracted to its own repo ([EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin)) 2026-08-24 |
 | Database | PostgreSQL — Supabase in production, self-hosted Docker locally/in tests | Real (local); Supabase staging project live and verified, production project not yet created |
-| Object storage | Azure Blob Storage in production (switched from the originally-planned Cloudflare R2 during Part 33), local disk in dev/tests | `LocalDiskStorageProvider` real; `AzureBlobStorageProvider` real and live in staging |
-| Compute | Azure Container Apps | Live in staging (Part 33); production blocked only on its own Supabase project |
+| Object storage | Cloudflare R2 in production (cost-reduction cutover off Azure Blob Storage, 2026-09-23 — see §37), local disk in dev/tests | `LocalDiskStorageProvider` real; `CloudflareR2Provider` real and live in staging (existing documents migrated) |
+| Compute | Azure Container Apps, images from GitHub Container Registry (cost-reduction cutover off Azure Container Registry, 2026-09-23) | Live in staging (Part 33); production blocked only on its own Supabase project |
 | Document processing | Separate Python worker, Dockerized | Built, verified live (local and Azure staging) |
-| Queue | Azure Service Bus in production, in-process/filesystem locally | `AzureServiceBusProvider` real and live in staging (both TS and Python sides) |
+| Queue | Postgres-backed (cost-reduction cutover off Azure Service Bus, 2026-09-23 — see §37), in-process/filesystem locally | `PostgresQueueProvider`/`HttpPollingQueueClient` real and live in staging (both TS and Python sides) |
 | Auth | Auth0 (RS256) in production, HS256 dev signer locally | Dev signer real and what every test runs against; Auth0 path code-complete, untested against a live tenant |
 | AI | Claude, behind an `AIProvider` abstraction (Node + Python) | `NullAIProvider`/`FixtureAIProvider` real; `ClaudeProvider` code-complete, credential-gated |
 | OCR | PaddleOCR (self-hosted), vision-LLM fallback | `FixtureOCRProvider` real; `PaddleOCRProvider`'s PDF-text-layer path real, image-inference path credential/dependency-gated |
@@ -561,8 +563,9 @@ implementations: `LocalInProcessQueueProvider` (default dev, in-process,
 async via `setImmediate` — also what the e2e suite publishes directly onto
 to simulate the worker's callbacks), `FileSystemQueueProvider` (a real
 cross-**process** dev queue, proving the genuine Node↔Python round trip
-without needing Azure), and `AzureServiceBusProvider` (production,
-code-complete, credential-gated). Four-topic pipeline:
+without needing any cloud queue), and `PostgresQueueProvider` (production,
+real, backed by this app's own Postgres — a 2026-09-23 cost-reduction
+cutover off Azure Service Bus; see §37). Four-topic pipeline:
 `document.scan.requested` → `document.scan.completed` →
 `document.process.requested` → `document.process.completed` (Decision D4 —
 the worker never touches Postgres directly; §7 has the full sequence).
@@ -663,8 +666,8 @@ docker run --env-file .env edubell-document-worker
 
 For the worker to actually see messages the API publishes, both processes
 need `QUEUE_PROVIDER` set to the same real cross-process option —
-`local-fs` (a filesystem-backed dev queue, no Azure account needed,
-proves the genuine round trip) or `azure-service-bus` in staging/production.
+`local-fs` (a filesystem-backed dev queue, no cloud account needed,
+proves the genuine round trip) or `postgres` in staging/production.
 The API's own default (`QUEUE_PROVIDER=local`) is in-process only and
 invisible to a separately-running worker.
 
@@ -1545,3 +1548,46 @@ push notification delivery is confirmed working end-to-end on a real
 device via TestFlight (upload → `REVIEW_REQUIRED` → push notification
 received, tap opens the Review screen). Android/FCM stays on `console`
 until a Firebase service-account JSON is supplied.
+
+**2026-09-23 — Three cost-reduction cutovers off Azure's per-usage/fixed-cost
+services** (ad hoc infra work, outside the numbered roadmap; also tore down
+all production-environment Azure resources this same day, keeping only
+staging, since production had no active users yet and the running cost
+wasn't justified):
+
+- **Object storage: Azure Blob → Cloudflare R2.** `CloudflareR2Provider`/
+  `R2StorageClient` were previously pure stubs (every method threw "not yet
+  implemented") despite their doc comments implying otherwise — implemented
+  for real (AWS S3 SDK / boto3 against R2's S3-compatible endpoint) as part
+  of this cutover. All 34 existing staging documents' blobs were migrated
+  from Azure to the new R2 bucket first (same keys), so nothing already
+  uploaded broke when `STORAGE_PROVIDER` flipped.
+- **Container registry: Azure Container Registry → GitHub Container
+  Registry.** `deploy.yml` now pushes to `ghcr.io/edubell360` via the
+  workflow's own `GITHUB_TOKEN` (no more `AZURE_CREDENTIALS`-gated ACR
+  login just to push an image); Azure Container Apps pulls the (private)
+  images using a GitHub PAT (`GHCR_PAT`/`GHCR_USERNAME` secrets).
+- **Queue: Azure Service Bus → Postgres.** The biggest of the three —
+  `PostgresQueueProvider` (`apps/api/src/providers/queue/`) backs
+  `QUEUE_PROVIDER=postgres` onto a new `QueueMessage` Prisma model, reusing
+  this app's existing Postgres rather than a separate paid message broker.
+  Decision D4 (the worker has zero direct Postgres access) still holds in
+  full: the two worker-bound queues
+  (`document.scan.requested`/`document.process.requested`) are polled by
+  the Python worker's new `HttpPollingQueueClient` over a small new
+  authenticated HTTP surface (`apps/api/src/internal-queue/` —
+  `InternalWorkerAuthGuard` checks a shared-secret bearer token,
+  `INTERNAL_WORKER_SECRET`) instead of a direct DB connection; the worker
+  publishes its own completion messages
+  (`document.scan.completed`/`document.process.completed`) back through
+  the same surface for `PostgresQueueProvider`'s in-process
+  `subscribe()` to pick up. `AzureServiceBusProvider`/
+  `AzureServiceBusQueueClient` were deleted outright (not kept as a
+  parallel option) — verified with a genuine cross-process round trip
+  (real Python `HttpPollingQueueClient` → real running NestJS API → real
+  Postgres) before shipping, not just unit tests. The worker's KEDA
+  scale-from-zero rule was ported from Azure Service Bus's `azure-servicebus`
+  scaler type to KEDA's `postgresql` scaler (counting pending
+  `document.scan.requested` rows) — **not yet verified against a real
+  scale-from-zero event on staging**, worth confirming directly (upload a
+  document while the worker is scaled to zero, watch it wake up).

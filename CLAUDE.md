@@ -100,7 +100,7 @@ WhatsApp, push, AI) is a TypeScript interface bound via a DI `Symbol` token, wit
 working dev/mock implementation and a credential-gated real-vendor implementation
 selected at runtime by a `*_PROVIDER` env var — see `apps/api/src/providers/providers.module.ts`
 for the factory pattern and `.env.example` for the switch values (`STORAGE_PROVIDER=local|r2`,
-`QUEUE_PROVIDER=local|azure-service-bus`, `OTP_PROVIDER=mock|http`, etc.). Feature modules
+`QUEUE_PROVIDER=local|postgres`, `OTP_PROVIDER=mock|http`, etc.). Feature modules
 inject the interface token and never know which concrete class is behind it. When adding
 a new external dependency, follow this exact pattern rather than reaching for the vendor
 SDK directly in a service.
@@ -194,6 +194,49 @@ Vault secret is created (`base64ToString(...)` in `kvSecretApnsPrivateKey`/
 `kvSecretFcmServiceAccount`) — local dev's `.env` is unaffected, still raw PEM/JSON,
 since it never passes through this parameter string.
 
+**Object storage** (`apps/api/src/providers/storage/`, `apps/document-worker/src/storage_client/`):
+`CloudflareR2Provider`/`R2StorageClient` are real implementations (AWS S3 SDK / boto3
+against R2's S3-compatible endpoint, `forcePathStyle: true`, `region: "auto"`) — a
+2026-09-23 cost-reduction cutover off Azure Blob Storage (per-environment Storage
+account + egress fees). `STORAGE_PROVIDER` flips from `azure-blob` to `r2` automatically
+once R2 credentials exist, same "stays inert until configured" pattern as push. Existing
+documents' blobs need a one-time copy from Azure to R2 (same `storageKey`, new bucket)
+before flipping the switch on a given environment — `Document` rows don't track which
+provider a given key lives in, so a naive flip would orphan every already-uploaded file.
+
+**Queue** (`apps/api/src/providers/queue/postgres-queue.provider.ts`,
+`apps/api/src/internal-queue/`, `apps/document-worker/src/queue_client/http_polling_queue_client.py`):
+`PostgresQueueProvider` is a real implementation backing `QUEUE_PROVIDER=postgres` — a
+2026-09-23 cost-reduction cutover off Azure Service Bus (fixed monthly cost regardless of
+usage), reusing this app's existing Postgres (`QueueMessage` model) instead of a separate
+broker. Unlike every other provider swap, this one is **not** optional/credential-gated —
+`QUEUE_PROVIDER` is unconditionally `postgres` in `main.bicep` now (`AzureServiceBusProvider`
+was deleted outright, not kept as a parallel option).
+Decision D4 (the worker has zero direct Postgres access) still holds in full: the two
+worker-bound queues (`document.scan.requested`/`document.process.requested`) are polled by
+the worker's `HttpPollingQueueClient` over `apps/api/src/internal-queue/`'s HTTP endpoints
+(`InternalWorkerAuthGuard` checks a shared-secret bearer token, `INTERNAL_WORKER_SECRET` —
+**not** a parent JWT, so these routes are `@Public()` + `@SkipThrottle()`'d, opted out of
+both the global auth guard and the 20-req/min rate limit a 500ms poll loop would blow
+through immediately), never a direct DB connection; the worker publishes its own
+completion messages back through the same surface (`POST .../enqueue`) for
+`PostgresQueueProvider`'s in-process `subscribe()` to pick up. `claimNext()`/`complete()`/`fail()`
+are exposed as public methods beyond the `QueueProvider` interface specifically so the
+internal-queue controller can call them directly (`PostgresQueueProvider` itself is
+exported from `ProvidersModule`, not just its `QUEUE_PROVIDER` token). The atomic message
+claim is an optimistic `updateMany` guarded by the exact row state just read (`id` +
+`status` + `attemptCount`), not a raw `SELECT ... FOR UPDATE SKIP LOCKED` — a losing
+racer's `updateMany` just matches zero rows (retried next tick) rather than double-claiming,
+and this composes with `FakePrismaService`'s plain `updateMany`/`gte`/`lte` support
+(both added for this) rather than needing a `$queryRaw` escape hatch the fake can't express.
+The worker's KEDA scale-from-zero rule (what wakes it up from `workerMinReplicas=0`) was
+ported from Azure Service Bus's `azure-servicebus` scaler to KEDA's `postgresql` scaler
+(counting pending `document.scan.requested` rows) — **not yet verified against a real
+scale-from-zero event on staging**, only against a running-instance smoke test (real
+Python client → real NestJS API → real Postgres, confirmed working); worth confirming
+directly (upload a document while the worker is scaled to zero, watch it wake up) before
+relying on it in production.
+
 ## Mobile architecture (`apps/mobile`)
 
 Expo Router file-based routes under `app/`, split into `(auth)` and `(app)` groups.
@@ -279,9 +322,12 @@ never drift on what a given `DocumentStatus` is called or looks like.
 - Every provider module ships both a working dev implementation and a code-complete but
   credential-gated real-vendor implementation — "mock everything for now" is a standing
   project decision, not a shortcut to fill in later on a whim. `FcmApnsPushProvider`
-  (push notifications) is the one deliberate exception, built as a real implementation
-  on explicit user request — see its own section above before assuming "real vendor
-  code" always means "not yet done."
+  (push notifications), `CloudflareR2Provider`/`R2StorageClient` (object storage), and
+  `PostgresQueueProvider`/`HttpPollingQueueClient` (queue) are the deliberate exceptions,
+  built as real implementations — see their own sections above before assuming "real
+  vendor code" always means "not yet done." (The latter two were also *cost-reduction*
+  cutovers off paid/fixed-cost Azure services, not just feature requests — see README
+  §37's 2026-09-23 entry.)
 - Avoid backticks inside `git commit -m "..."` messages in this shell — they get
   interpreted as command substitution and silently truncate the commit message (the
   commit still succeeds with the mangled message; not worth amending after the fact, but
