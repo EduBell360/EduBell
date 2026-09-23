@@ -30,7 +30,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: ${{ secrets.ACR_LOGIN_SERVER }}
+  # GitHub Container Registry (cost-reduction cutover off Azure Container
+  # Registry — ACR's Basic tier had a fixed daily cost; GHCR is free for
+  # private images). Hardcoded rather than derived from
+  # ${{ github.repository_owner }}: Docker registry paths must be lowercase
+  # and the org name (EduBell360) isn't, so a dynamic lowercase step would
+  # be more moving parts than this single-maintainer pipeline needs.
+  REGISTRY: ghcr.io/edubell360
 
 jobs:
   # Phase 8: detect which image(s) actually need rebuilding. A change under
@@ -61,6 +67,12 @@ jobs:
   build-push-api:
     needs: changes
     runs-on: ubuntu-latest
+    # packages: write lets the built-in GITHUB_TOKEN push to GHCR — no
+    # separate registry credential needed for this job (unlike ACR before,
+    # which needed AZURE_CREDENTIALS just to fetch its password).
+    permissions:
+      contents: read
+      packages: write
     outputs:
       # 'latest' when this run didn't touch anything api-relevant — the
       # image tagged 'latest' always reflects the last run that *did*
@@ -77,15 +89,11 @@ jobs:
             echo "value=latest" >> "$GITHUB_OUTPUT"
           fi
       - if: needs.changes.outputs.api == 'true'
-        uses: azure/login@v2
+        uses: docker/login-action@v3
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-      - if: needs.changes.outputs.api == 'true'
-        uses: azure/docker-login@v2
-        with:
-          login-server: ${{ secrets.ACR_LOGIN_SERVER }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - if: needs.changes.outputs.api == 'true'
         uses: docker/setup-buildx-action@v3
       - if: needs.changes.outputs.api == 'true'
@@ -107,6 +115,9 @@ jobs:
   build-push-worker:
     needs: changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       image-tag: ${{ steps.tag.outputs.value }}
     steps:
@@ -119,15 +130,11 @@ jobs:
             echo "value=latest" >> "$GITHUB_OUTPUT"
           fi
       - if: needs.changes.outputs.worker == 'true'
-        uses: azure/login@v2
+        uses: docker/login-action@v3
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-      - if: needs.changes.outputs.worker == 'true'
-        uses: azure/docker-login@v2
-        with:
-          login-server: ${{ secrets.ACR_LOGIN_SERVER }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - if: needs.changes.outputs.worker == 'true'
         uses: docker/setup-buildx-action@v3
       - if: needs.changes.outputs.worker == 'true'
@@ -169,7 +176,8 @@ jobs:
             environmentName=staging
             apiImageTag=${{ needs.build-push-api.outputs.image-tag }}
             workerImageTag=${{ needs.build-push-worker.outputs.image-tag }}
-            acrLoginServer=${{ secrets.ACR_LOGIN_SERVER }}
+            ghcrUsername=${{ secrets.GHCR_USERNAME }}
+            ghcrPat=${{ secrets.GHCR_PAT }}
             databaseUrl=${{ secrets.DATABASE_URL }}
             jwtSigningSecret=${{ secrets.JWT_DEV_SECRET }}
             adminAllowedEmails=${{ secrets.ADMIN_ALLOWED_EMAILS }}
@@ -187,6 +195,7 @@ jobs:
             r2SecretAccessKey=${{ secrets.R2_SECRET_ACCESS_KEY }}
             r2BucketName=${{ secrets.R2_BUCKET_NAME }}
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
+            internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=0
             workerMinReplicas=0
 
@@ -215,7 +224,8 @@ jobs:
             environmentName=production
             apiImageTag=${{ needs.build-push-api.outputs.image-tag }}
             workerImageTag=${{ needs.build-push-worker.outputs.image-tag }}
-            acrLoginServer=${{ secrets.ACR_LOGIN_SERVER }}
+            ghcrUsername=${{ secrets.GHCR_USERNAME }}
+            ghcrPat=${{ secrets.GHCR_PAT }}
             databaseUrl=${{ secrets.DATABASE_URL }}
             jwtSigningSecret=${{ secrets.JWT_DEV_SECRET }}
             adminAllowedEmails=${{ secrets.ADMIN_ALLOWED_EMAILS }}
@@ -233,5 +243,6 @@ jobs:
             r2SecretAccessKey=${{ secrets.R2_SECRET_ACCESS_KEY }}
             r2BucketName=${{ secrets.R2_BUCKET_NAME }}
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
+            internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=1
             workerMinReplicas=1

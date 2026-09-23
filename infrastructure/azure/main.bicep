@@ -31,8 +31,12 @@ param apiImageTag string
 @description('document-worker image tag to deploy — see apiImageTag\'s comment.')
 param workerImageTag string
 
-@description('Full ACR login server, e.g. edubellacr.azurecr.io.')
-param acrLoginServer string
+@description('GitHub username owning the GHCR PAT below (cost-reduction cutover off Azure Container Registry) — used as the registry login username, matching how a PAT is scoped to its owning account\'s packages.')
+param ghcrUsername string
+
+@description('GitHub Personal Access Token (read:packages scope) letting Azure Container Apps pull private images from ghcr.io/edubell360 — GHCR has no equivalent of ACR\'s listCredentials(), so this is a plain external credential the user creates on GitHub, not something Azure can mint.')
+@secure()
+param ghcrPat string
 
 @description('Supabase Postgres connection string (spec §49) — external to this deployment, supplied as a secret.')
 @secure()
@@ -90,6 +94,10 @@ param r2BucketName string = ''
 @description('R2\'s S3-compatible endpoint for this account, e.g. https://<account-id>.r2.cloudflarestorage.com.')
 param r2Endpoint string = ''
 
+@description('Shared secret authenticating the Python worker\'s HTTP calls to apps/api\'s internal queue endpoints (cost-reduction cutover off Azure Service Bus — see InternalWorkerAuthGuard/HttpPollingQueueClient). Required for QUEUE_PROVIDER=postgres to actually work end-to-end: unlike the push/storage credentials elsewhere in this file, an empty value here doesn\'t mean "stays inert" — the worker container fails fast on boot without it, since it has no other way to reach its two worker-bound queues.')
+@secure()
+param internalWorkerSecret string = ''
+
 @description('Comma-separated admin email allowlist (spec §48) — see AdminGuard.')
 param adminAllowedEmails string
 
@@ -104,6 +112,10 @@ param workerMinReplicas int = 0
 
 var resourceSuffix = '-${environmentName}'
 var nodeEnv = environmentName == 'production' ? 'production' : 'staging'
+
+// GitHub Container Registry, replacing edubellacr.azurecr.io — see
+// ghcrUsername/ghcrPat's @description above.
+var containerRegistry = 'ghcr.io/edubell360'
 
 // Phase 6 — GoDaddy Professional Email, shared by both environments (one
 // real mailbox, not one per environment). Host/user/from aren't secret
@@ -171,40 +183,6 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if
 // One Service Bus namespace backs every queue in QUEUE_NAMES
 // (apps/api/src/providers/queue/queue-provider.interface.ts) — the exact
 // four topics Decision D4's Node<->Python contract already defines.
-resource serviceBus 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
-  name: 'edubell-sb${resourceSuffix}'
-  location: location
-  sku: {
-    name: 'Standard' // Standard tier required for topic/queue-count and KEDA scaling support
-  }
-}
-
-var queueNames = [
-  'document.scan.requested'
-  'document.scan.completed'
-  'document.process.requested'
-  'document.process.completed'
-]
-
-resource serviceBusQueues 'Microsoft.ServiceBus/namespaces/queues@2022-10-01-preview' = [
-  for queueName in queueNames: {
-    parent: serviceBus
-    name: queueName
-    properties: {
-      lockDuration: 'PT1M'
-      maxDeliveryCount: 5
-    }
-  }
-]
-
-resource serviceBusAuthRule 'Microsoft.ServiceBus/namespaces/AuthorizationRules@2022-10-01-preview' = {
-  parent: serviceBus
-  name: 'edubell-app'
-  properties: {
-    rights: ['Listen', 'Send']
-  }
-}
-
 // Phase 4 — Azure Blob Storage, one account per environment (unlike the
 // shared Foundry account, Storage Accounts have generous per-subscription
 // quota, so no reason to share). Name must be globally unique, lowercase
@@ -297,18 +275,16 @@ resource kvSecretJwt 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   properties: { value: jwtSigningSecret }
 }
 
-resource kvSecretServiceBus 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+// Cost-reduction cutover off Azure Container Registry (Basic tier had a
+// fixed daily cost) to GitHub Container Registry (free for private images).
+// Unlike ACR's password (fetched live via listCredentials()), a GHCR PAT is
+// an external credential the user creates on GitHub (Settings → Developer
+// settings → Personal access tokens, read:packages scope) — Azure has no
+// API to mint one, so it arrives as a plain secure param.
+resource kvSecretGhcrPat 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   parent: keyVault
-  name: 'service-bus-connection'
-  properties: { value: serviceBusAuthRule.listKeys().primaryConnectionString }
-}
-
-resource kvSecretAcrPassword 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
-  parent: keyVault
-  name: 'acr-password'
-  properties: {
-    value: listCredentials(resourceId('Microsoft.ContainerRegistry/registries', split(acrLoginServer, '.')[0]), '2023-07-01').passwords[0].value
-  }
+  name: 'ghcr-pat'
+  properties: { value: ghcrPat }
 }
 
 resource kvSecretFoundryKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
@@ -375,6 +351,19 @@ resource kvSecretR2SecretAccessKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01
   parent: keyVault
   name: 'r2-secret-access-key'
   properties: { value: r2SecretAccessKey }
+}
+
+// Same conditional-presence pattern as kvSecretSmtpPassword (Key Vault
+// rejects an empty-string secret VALUE outright) — but unlike every other
+// conditional secret in this file, an unset internalWorkerSecret is NOT a
+// safe "stays inert" state once QUEUE_PROVIDER=postgres is active: the
+// worker crashes on boot without it. Kept conditional anyway purely to
+// satisfy Key Vault's own constraint; in practice this secret is set before
+// the queue cutover ever ships.
+resource kvSecretInternalWorkerSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(internalWorkerSecret)) {
+  parent: keyVault
+  name: 'internal-worker-secret'
+  properties: { value: internalWorkerSecret }
 }
 
 // Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
@@ -456,12 +445,15 @@ var r2Secret = !empty(r2AccessKeyId) ? [
   { name: 'r2-access-key-id', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/r2-access-key-id', identity: appIdentity.id }
   { name: 'r2-secret-access-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/r2-secret-access-key', identity: appIdentity.id }
 ] : []
+// Needed by both apps — the API verifies it, the worker sends it.
+var internalWorkerSecretSecret = !empty(internalWorkerSecret) ? [
+  { name: 'internal-worker-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/internal-worker-secret', identity: appIdentity.id }
+] : []
 var sharedSecrets = concat([
-  { name: 'service-bus-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/service-bus-connection', identity: appIdentity.id }
-  { name: 'acr-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/acr-password', identity: appIdentity.id }
+  { name: 'ghcr-pat', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/ghcr-pat', identity: appIdentity.id }
   { name: 'foundry-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/foundry-api-key', identity: appIdentity.id }
   { name: 'storage-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/storage-connection', identity: appIdentity.id }
-], r2Secret)
+], r2Secret, internalWorkerSecretSecret)
 var smtpSecret = !empty(smtpPassword) ? [
   { name: 'smtp-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/smtp-password', identity: appIdentity.id }
 ] : []
@@ -476,7 +468,16 @@ var apiSecrets = concat(sharedSecrets, [
   { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
   { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: appIdentity.id }
 ], smtpSecret, fcmSecret, apnsSecret)
-var workerSecrets = sharedSecrets
+// database-url is declared here (Container App secret) purely for the KEDA
+// postgresql scale rule's `auth` reference below — Azure's own KEDA
+// control-plane polls the queue depth using this connection string, which
+// is entirely separate from the worker container's own env vars. Decision
+// D4 (the worker's application code has no Postgres access at all) still
+// holds: this secret is deliberately never also added to the container's
+// `env:` array below, so the worker process itself never sees it.
+var workerSecrets = concat(sharedSecrets, [
+  { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
+])
 
 var emailEnv = concat([
   { name: 'EMAIL_PROVIDER', value: emailProvider }
@@ -520,6 +521,18 @@ var storageEnv = concat([
   { name: 'R2_ENDPOINT', value: r2Endpoint }
 ] : [])
 
+// Queue (cost-reduction cutover off Azure Service Bus) — shared by both
+// apps, same reasoning as storageEnv above. QUEUE_PROVIDER itself is a
+// plain unconditional 'postgres' (not gated behind a credential-presence
+// var like storageProvider/pushProvider) since Postgres is always
+// available here — only the worker's half of this actually depends on
+// internalWorkerSecret being set; see that param's own @description for
+// why an unset value here isn't a safe "stays inert" fallback the way it
+// is for R2/push.
+var queueEnv = !empty(internalWorkerSecret) ? [
+  { name: 'INTERNAL_WORKER_SECRET', secretRef: 'internal-worker-secret' }
+] : []
+
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-api${resourceSuffix}'
   location: location
@@ -544,9 +557,9 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       secrets: apiSecrets
       registries: [
         {
-          server: acrLoginServer
-          username: split(acrLoginServer, '.')[0]
-          passwordSecretRef: 'acr-password'
+          server: 'ghcr.io'
+          username: ghcrUsername
+          passwordSecretRef: 'ghcr-pat'
         }
       ]
     }
@@ -554,7 +567,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
       containers: [
         {
           name: 'api'
-          image: '${acrLoginServer}/edubell-api:${apiImageTag}'
+          image: '${containerRegistry}/edubell-api:${apiImageTag}'
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: concat([
             { name: 'NODE_ENV', value: nodeEnv }
@@ -562,8 +575,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AUTH_MODE', value: environmentName == 'production' ? 'auth0' : 'local' }
             { name: 'JWT_DEV_SECRET', secretRef: 'jwt-dev-secret' }
             { name: 'OTP_PROVIDER', value: environmentName == 'production' ? 'http' : 'mock' }
-            { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
-            { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
+            { name: 'QUEUE_PROVIDER', value: 'postgres' }
             { name: 'ADMIN_ALLOWED_EMAILS', value: adminAllowedEmails }
             { name: 'CORS_ALLOWED_ORIGINS', value: corsAllowedOrigins }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
@@ -571,7 +583,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
             { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
             { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: 'gpt-4.1-mini' }
-          ], emailEnv, pushEnv, storageEnv)
+          ], emailEnv, pushEnv, storageEnv, queueEnv)
         }
       ]
       scale: {
@@ -606,9 +618,9 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
       secrets: workerSecrets
       registries: [
         {
-          server: acrLoginServer
-          username: split(acrLoginServer, '.')[0]
-          passwordSecretRef: 'acr-password'
+          server: 'ghcr.io'
+          username: ghcrUsername
+          passwordSecretRef: 'ghcr-pat'
         }
       ]
     }
@@ -616,7 +628,7 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
       containers: [
         {
           name: 'document-worker'
-          image: '${acrLoginServer}/edubell-document-worker:${workerImageTag}'
+          image: '${containerRegistry}/edubell-document-worker:${workerImageTag}'
           // Bumped from 1.0/2Gi after a live OOMKilled crash loop (exit 137):
           // the PII-redaction path rasterizes every page, runs PaddleOCR,
           // draws redactions, then base64-encodes images for the vision
@@ -636,8 +648,11 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
           // costlier change than this incident fix warrants.
           resources: { cpu: json('1.25'), memory: '2.5Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
           env: concat([
-            { name: 'QUEUE_PROVIDER', value: 'azure-service-bus' }
-            { name: 'AZURE_SERVICE_BUS_CONNECTION_STRING', secretRef: 'service-bus-connection' }
+            { name: 'QUEUE_PROVIDER', value: 'postgres' }
+            // Where this container reaches apps/api's internal queue
+            // endpoints — apiApp's own resource, so this creates an
+            // implicit dependsOn (the worker deploys after the API).
+            { name: 'API_BASE_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
             { name: 'AI_PROVIDER', value: 'azure-foundry' }
             { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
             { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
@@ -646,7 +661,7 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
             { name: 'PII_REDACTION_PROVIDER', value: piiRedactionProvider }
             { name: 'AZURE_LANGUAGE_ENDPOINT', value: azureLanguageEndpoint }
-          ], storageEnv)
+          ], storageEnv, queueEnv)
         }
         {
           // Real clamd (spec §20, Decision D3) — was never wired here
@@ -681,15 +696,27 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
         maxReplicas: 3
         rules: [
           {
-            name: 'servicebus-scale'
+            // Cost-reduction cutover off Azure Service Bus's azure-servicebus
+            // scaler — this is what wakes the worker back up from
+            // workerMinReplicas=0 when a document is uploaded, exactly like
+            // the servicebus-scale rule it replaces. KEDA's postgresql
+            // scaler (stable/documented upstream, not Azure-specific) counts
+            // pending scan-requests instead of Service Bus's own queue
+            // depth; `connection` mirrors azure-servicebus's identical
+            // `auth`/`triggerParameter` shape above, just pointed at
+            // database-url instead. NOT yet verified against a real scale-
+            // from-zero event on staging — worth confirming (upload a
+            // document while the worker is scaled to zero, watch it wake
+            // up) before relying on this in production.
+            name: 'postgres-queue-scale'
             custom: {
-              type: 'azure-servicebus'
+              type: 'postgresql'
               metadata: {
-                queueName: 'document.scan.requested'
-                messageCount: '5'
+                query: 'SELECT COUNT(*) FROM queue_messages WHERE queue_name = \'document.scan.requested\' AND status = \'PENDING\''
+                targetQueryValue: '5'
               }
               auth: [
-                { secretRef: 'service-bus-connection', triggerParameter: 'connection' }
+                { secretRef: 'database-url', triggerParameter: 'connection' }
               ]
             }
           }
@@ -700,5 +727,4 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
 }
 
 output apiUrl string = 'https://${apiApp.properties.configuration.ingress.fqdn}'
-output serviceBusNamespace string = serviceBus.name
 output keyVaultName string = keyVault.name
