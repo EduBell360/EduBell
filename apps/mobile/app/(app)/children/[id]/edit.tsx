@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { colors, spacing } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
@@ -63,7 +63,7 @@ export default function EditChildScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Edit Child" mode="back" />
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
         <ChildForm
           initialValues={
             child
@@ -80,7 +80,7 @@ export default function EditChildScreen() {
           error={error}
           onSubmit={handleSubmit}
         />
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   container: {
-    flex: 1,
     padding: spacing.lg,
+    paddingBottom: spacing.xxl,
   },
 });

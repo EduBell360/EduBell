@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { BackHandler, StyleSheet, Text, View } from "react-native";
+import { BackHandler, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, colors, spacing, typography } from "@edubell/ui";
@@ -77,7 +77,7 @@ export default function SetupChildScreen() {
   return (
     <View style={styles.screen}>
       <SetupStepHeader title="Add Your Child" step={2} totalSteps={2} />
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
         {lastAddedName ? (
           <View style={styles.success}>
             <View style={styles.successMessage}>
@@ -95,7 +95,7 @@ export default function SetupChildScreen() {
             <ChildForm submitLabel="Add Child" submitting={submitting} error={error} onSubmit={handleSubmit} />
           </>
         )}
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -106,8 +106,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   container: {
-    flex: 1,
+    flexGrow: 1,
     padding: spacing.lg,
+    paddingBottom: spacing.xxl,
   },
   intro: {
     ...typography.body,

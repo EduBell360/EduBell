@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { colors, spacing } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
@@ -38,9 +38,9 @@ export default function AddChildScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Add Child" mode="back" />
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
         <ChildForm submitLabel="Save" submitting={submitting} error={error} onSubmit={handleSubmit} />
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   container: {
-    flex: 1,
     padding: spacing.lg,
+    paddingBottom: spacing.xxl,
   },
 });
