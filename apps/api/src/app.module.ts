@@ -35,6 +35,7 @@ import { AdminAnalyticsModule } from "./admin/analytics/admin-analytics.module";
 import { AnalyticsModule } from "./analytics/analytics.module";
 import { AdminTrustSafetyModule } from "./admin/trust-safety/admin-trust-safety.module";
 import { AdminConfigModule } from "./admin/config/admin-config.module";
+import { SupportModule } from "./support/support.module";
 
 @Module({
   imports: [
@@ -80,6 +81,7 @@ import { AdminConfigModule } from "./admin/config/admin-config.module";
     AnalyticsModule,
     AdminTrustSafetyModule,
     AdminConfigModule,
+    SupportModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },

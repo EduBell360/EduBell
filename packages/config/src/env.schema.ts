@@ -158,6 +158,13 @@ const baseEnvSchema = z.object({
     .string()
     .default("application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp"),
 
+  // Contact Us / support form (apps/api/src/support) — a much narrower
+  // upload than general document upload (image/screenshot only, no PDF/page
+  // checks), so it gets its own smaller size cap rather than reusing
+  // UPLOAD_MAX_FILE_SIZE_BYTES.
+  SUPPORT_EMAIL: z.string().default("support@edubell360.com"),
+  SUPPORT_MAX_ATTACHMENT_SIZE_BYTES: z.coerce.number().default(5 * 1024 * 1024),
+
   // Admin access is authorized separately from parent sessions (spec §48,
   // Decision D9) but rides the same phone+email OTP/Google login every
   // parent uses (no second login system) — AdminGuard just checks the
