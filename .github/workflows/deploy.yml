@@ -166,6 +166,23 @@ jobs:
       # "never mix credentials between environments" (staging's and
       # production's `secrets.*` here resolve to entirely separate values,
       # scoped by each job's own `environment:`).
+      #
+      # workerMinReplicas=1, not 0 (2026-09-23): the worker's KEDA postgresql
+      # scale-from-zero rule (replacing Service Bus's azure-servicebus scaler
+      # in the same cutover) failed to scale it back up after a real
+      # paste-text upload sat pending with zero KEDA scale-up activity
+      # logged — confirmed live via ContainerAppSystemLogs_CL (a scale-down
+      # event, then nothing, no error either). Keeping the worker always-on
+      # sidesteps that reliability risk entirely while the scaler itself
+      # gets debugged separately; small, predictable cost versus a silently-
+      # stuck pipeline.
+      #
+      # NOTE: `parameters: >` below is a YAML folded block SCALAR, not a
+      # sequence of commented lines — a `#` inside it is literal string
+      # content, not a YAML comment (hit live: "ERROR: Unable to parse
+      # parameter: #" once a comment was mistakenly placed inside it).
+      # Any explanation of these parameters belongs up here, never inside
+      # the block itself.
       - name: Deploy Bicep (staging)
         uses: azure/arm-deploy@v2
         with:
@@ -197,15 +214,6 @@ jobs:
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
             internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=0
-            # Bumped from 0 (2026-09-23): the worker's KEDA postgresql
-            # scale-from-zero rule (replacing Service Bus's azure-servicebus
-            # scaler in the same cutover) failed to scale it back up after a
-            # real paste-text upload sat pending with zero KEDA scale-up
-            # activity logged — confirmed live via ContainerAppSystemLogs_CL
-            # (a scale-down event, then nothing, no error either). Keeping
-            # the worker always-on sidesteps that reliability risk entirely
-            # while the scaler itself gets debugged separately; small,
-            # predictable cost versus a silently-stuck pipeline.
             workerMinReplicas=1
 
   deploy-production:
