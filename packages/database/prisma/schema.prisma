@@ -230,6 +230,11 @@ model Child {
   dateOfBirth DateTime?   @map("date_of_birth") @db.Date
   grade       String?
   schoolId    String?     @map("school_id") @db.Uuid
+  // Free-text school name (spec: "plain text for now") — deliberately
+  // distinct from schoolId's FK into the School reference table, since a
+  // real school search/picker UI is still out of scope (see ChildForm's
+  // doc comment). Not cross-checked against School in any way.
+  schoolName  String?     @map("school_name")
   status      ChildStatus @default(ACTIVE)
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")

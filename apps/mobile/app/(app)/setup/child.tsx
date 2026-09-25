@@ -42,6 +42,7 @@ export default function SetupChildScreen() {
         lastName: values.lastName,
         grade: values.grade,
         dateOfBirth: toIsoDate(values.dateOfBirth),
+        schoolName: values.schoolName || undefined,
       });
     } catch (err) {
       setError(describeApiError(err, "Couldn't save this child. Check the details and try again."));
@@ -91,7 +92,7 @@ export default function SetupChildScreen() {
           </View>
         ) : (
           <>
-            <Text style={styles.intro}>Add at least one child so EduBell knows whose events to track.</Text>
+            <Text style={styles.intro}>Add your child to start organizing their academic events.</Text>
             <ChildForm submitLabel="Add Child" submitting={submitting} error={error} onSubmit={handleSubmit} />
           </>
         )}

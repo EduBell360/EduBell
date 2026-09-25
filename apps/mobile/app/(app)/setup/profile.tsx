@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, BackHandler, Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import type { Account } from "@edubell/shared-types";
@@ -20,6 +20,7 @@ export default function SetupProfileScreen() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
+  const emailRef = useRef<TextInput>(null);
 
   useEffect(() => {
     apiClient
@@ -85,14 +86,25 @@ export default function SetupProfileScreen() {
       <SetupStepHeader title="Set Up Your Profile" />
       <View style={styles.container}>
         <Text style={styles.intro}>Tell us your name so EduBell knows who's using it.</Text>
-        <TextField label="Your name" value={displayName} onChangeText={setDisplayName} placeholder="Priya Sharma" />
         <TextField
+          label="Your name"
+          value={displayName}
+          onChangeText={setDisplayName}
+          placeholder="Priya Sharma"
+          returnKeyType="next"
+          onSubmitEditing={() => emailRef.current?.focus()}
+          blurOnSubmit={false}
+        />
+        <TextField
+          ref={emailRef}
           label="Email (optional)"
           value={email}
           onChangeText={setEmail}
           placeholder="priya@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
+          returnKeyType="done"
+          onSubmitEditing={() => Keyboard.dismiss()}
         />
 
         {error ? <Text style={styles.error}>{error}</Text> : null}

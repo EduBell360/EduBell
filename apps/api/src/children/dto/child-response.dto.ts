@@ -24,6 +24,9 @@ export class ChildResponseDto {
   @ApiPropertyOptional({ format: "uuid", nullable: true })
   schoolId!: string | null;
 
+  @ApiPropertyOptional({ example: "Delhi Public School", nullable: true })
+  schoolName!: string | null;
+
   @ApiProperty({ enum: ChildStatus })
   status!: ChildStatus;
 

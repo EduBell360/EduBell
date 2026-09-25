@@ -26,6 +26,7 @@ export default function AddChildScreen() {
         lastName: values.lastName,
         grade: values.grade,
         dateOfBirth: toIsoDate(values.dateOfBirth),
+        schoolName: values.schoolName || undefined,
       });
       router.back();
     } catch (err) {

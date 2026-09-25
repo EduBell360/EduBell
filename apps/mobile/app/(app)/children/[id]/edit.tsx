@@ -38,6 +38,7 @@ export default function EditChildScreen() {
         lastName: values.lastName,
         grade: values.grade,
         dateOfBirth: toIsoDate(values.dateOfBirth),
+        schoolName: values.schoolName || undefined,
       });
       router.back();
     } catch (err) {
@@ -72,6 +73,7 @@ export default function EditChildScreen() {
                   lastName: child.lastName ?? "",
                   grade: child.grade ?? "",
                   dateOfBirth: child.dateOfBirth ? new Date(`${child.dateOfBirth}T00:00:00`) : null,
+                  schoolName: child.schoolName ?? "",
                 }
               : undefined
           }

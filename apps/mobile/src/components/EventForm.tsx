@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button, ChipSelect, TextField, colors, spacing, typography, type ChipOption } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
 import { EventDateTimeField } from "./EventDateTimeField";
@@ -70,6 +70,13 @@ export function EventForm({
   // Only one of the two date pickers is open at a time.
   const [openDateField, setOpenDateField] = useState<"start" | "deadline" | null>(null);
 
+  // Title's "next" jumps straight to Description, skipping the ChipSelect/
+  // date-picker controls in between (neither is a TextInput the keyboard's
+  // "next" chain can reach). Description is multiline, so its own return
+  // key stays default (inserts a newline rather than chaining onward) —
+  // Location, the last text field, is reached by tapping it manually.
+  const descriptionRef = useRef<TextInput>(null);
+
   function handleSubmit() {
     if (!childId) {
       setValidationError("Add a child before creating an event.");
@@ -108,7 +115,15 @@ export function EventForm({
         value={childId || null}
         onChange={setChildId}
       />
-      <TextField label="Title" value={title} onChangeText={setTitle} placeholder="Mathematics Examination" />
+      <TextField
+        label="Title"
+        value={title}
+        onChangeText={setTitle}
+        placeholder="Mathematics Examination"
+        returnKeyType="next"
+        onSubmitEditing={() => descriptionRef.current?.focus()}
+        blurOnSubmit={false}
+      />
       <ChipSelect label="Category" options={categoryOptions} value={eventType || null} onChange={setEventType} />
       <EventDateTimeField
         label="Start date/time (optional)"
@@ -127,13 +142,21 @@ export function EventForm({
         onRequestClose={() => setOpenDateField(null)}
       />
       <TextField
+        ref={descriptionRef}
         label="Description (optional)"
         value={description}
         onChangeText={setDescription}
         placeholder="Chapters: Fractions, Decimals and Geometry"
         multiline
       />
-      <TextField label="Location (optional)" value={location} onChangeText={setLocation} placeholder="Room 4" />
+      <TextField
+        label="Location (optional)"
+        value={location}
+        onChangeText={setLocation}
+        placeholder="Room 4"
+        returnKeyType="done"
+        onSubmitEditing={() => Keyboard.dismiss()}
+      />
 
       {(validationError ?? error) ? <Text style={styles.error}>{validationError ?? error}</Text> : null}
       <Button label={submitLabel} onPress={handleSubmit} loading={submitting} />

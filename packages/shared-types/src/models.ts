@@ -36,6 +36,7 @@ export interface Child {
   dateOfBirth: string | null;
   grade: string | null;
   schoolId: string | null;
+  schoolName: string | null;
   status: ChildStatus;
   createdAt: string;
   updatedAt: string;

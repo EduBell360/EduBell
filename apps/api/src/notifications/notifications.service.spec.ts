@@ -63,7 +63,7 @@ async function seedAccount(prisma: FakePrismaService, overrides: Partial<Record<
 
 async function seedChild(prisma: FakePrismaService, accountId: string) {
   return prisma.child.create({
-    data: { accountId, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null },
+    data: { accountId, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, schoolName: null, status: "ACTIVE", deletedAt: null },
   });
 }
 

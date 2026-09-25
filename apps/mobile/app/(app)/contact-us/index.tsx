@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, TextField, colors, radius, spacing, typography } from "@edubell/ui";
@@ -33,6 +33,7 @@ export default function ContactUsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [submitted, setSubmitted] = useState(false);
+  const descriptionRef = useRef<TextInput>(null);
 
   async function handlePickFromGallery() {
     setError(undefined);
@@ -107,9 +108,13 @@ export default function ContactUsScreen() {
           value={email}
           onChangeText={setEmail}
           editable={!submitting}
+          returnKeyType="next"
+          onSubmitEditing={() => descriptionRef.current?.focus()}
+          blurOnSubmit={false}
         />
 
         <TextField
+          ref={descriptionRef}
           label="Problem description"
           placeholder="Describe the issue you're facing…"
           multiline
