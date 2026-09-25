@@ -4,21 +4,24 @@ import { colors, spacing, typography } from "@edubell/ui";
 
 export interface SetupStepHeaderProps {
   title: string;
-  step: number;
-  totalSteps: number;
 }
 
 /// Header for the mandatory setup screens — deliberately has neither a back
 /// button nor a menu (hamburger) icon, unlike every other screen's
 /// ScreenHeader: there is no way out of setup until it's complete, so
 /// there's nothing for either icon to do.
-export function SetupStepHeader({ title, step, totalSteps }: SetupStepHeaderProps) {
+///
+/// Used to also show a "STEP n OF 2" line above the title, but the gate
+/// (see (app)/_layout.tsx) smart-skips step 1 whenever a profile name is
+/// already set (e.g. a returning test account) — which made the count look
+/// wrong/random to a parent who lands straight on "step 2" without ever
+/// having seen a "step 1". Removed per explicit instruction rather than
+/// trying to renumber dynamically; add back only once there's a real fixed
+/// step count that's always accurate.
+export function SetupStepHeader({ title }: SetupStepHeaderProps) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.container, { paddingTop: insets.top + spacing.lg }]}>
-      <Text style={styles.step}>
-        STEP {step} OF {totalSteps}
-      </Text>
       <Text style={styles.title}>{title}</Text>
     </View>
   );
@@ -32,11 +35,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryLight,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
-  },
-  step: {
-    ...typography.overline,
-    color: colors.primary,
-    marginBottom: spacing.xxs,
   },
   title: {
     ...typography.title,

@@ -72,7 +72,7 @@ export default function SetupProfileScreen() {
   if (loading) {
     return (
       <View style={styles.screen}>
-        <SetupStepHeader title="Set Up Your Profile" step={1} totalSteps={2} />
+        <SetupStepHeader title="Set Up Your Profile" />
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -82,7 +82,7 @@ export default function SetupProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      <SetupStepHeader title="Set Up Your Profile" step={1} totalSteps={2} />
+      <SetupStepHeader title="Set Up Your Profile" />
       <View style={styles.container}>
         <Text style={styles.intro}>Tell us your name so EduBell knows who's using it.</Text>
         <TextField label="Your name" value={displayName} onChangeText={setDisplayName} placeholder="Priya Sharma" />

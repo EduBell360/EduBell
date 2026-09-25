@@ -76,7 +76,7 @@ export default function SetupChildScreen() {
 
   return (
     <View style={styles.screen}>
-      <SetupStepHeader title="Add Your Child" step={2} totalSteps={2} />
+      <SetupStepHeader title="Add Your Child" />
       <ScrollView contentContainerStyle={styles.container}>
         {lastAddedName ? (
           <View style={styles.success}>
