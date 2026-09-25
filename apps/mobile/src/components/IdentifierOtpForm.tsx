@@ -118,7 +118,7 @@ export function IdentifierOtpForm({ extraVerifyParams }: IdentifierOtpFormProps)
       ) : null}
 
       <Button
-        label="Send code"
+        label="Get OTP"
         onPress={missing ? handleSecondSubmit : handleFirstSubmit}
         loading={loading}
         disabled={missing ? secondIdentifier.length === 0 : identifier.length === 0}
