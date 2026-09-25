@@ -25,13 +25,25 @@ export interface ScreenHeaderProps {
   /// reliable there (see events/[id]/index.tsx's doc comment), so those
   /// callers pass an explicit destination instead of relying on pop-history.
   onBack?: () => void;
+  /// Default "center" (every existing screen). Home passes "left" per
+  /// explicit instruction — the title sits flush against the menu icon
+  /// instead of centered in the bar.
+  titleAlign?: "center" | "left";
 }
 
 /// Every (app)-group screen renders its own header via this component
 /// rather than the native Stack header (app/(app)/_layout.tsx sets
 /// headerShown: false) — gives full control over the hamburger-vs-back
 /// affordance without restructuring routes into per-section Stack groups.
-export function ScreenHeader({ title, mode = "back", trailing, onBack, titleColor, backgroundColor }: ScreenHeaderProps) {
+export function ScreenHeader({
+  title,
+  mode = "back",
+  trailing,
+  onBack,
+  titleColor,
+  backgroundColor,
+  titleAlign = "center",
+}: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   const { open } = useDrawer();
 
@@ -54,7 +66,10 @@ export function ScreenHeader({ title, mode = "back", trailing, onBack, titleColo
       >
         <Ionicons name={mode === "menu" ? "menu" : "chevron-back"} size={24} color={colors.text} />
       </Pressable>
-      <Text style={[styles.title, titleColor ? { color: titleColor } : undefined]} numberOfLines={1}>
+      <Text
+        style={[styles.title, titleAlign === "left" && styles.titleLeft, titleColor ? { color: titleColor } : undefined]}
+        numberOfLines={1}
+      >
         {title}
       </Text>
       <View style={styles.trailingSlot}>{trailing}</View>
@@ -83,6 +98,10 @@ const styles = StyleSheet.create({
     color: colors.text,
     flex: 1,
     textAlign: "center",
+  },
+  titleLeft: {
+    textAlign: "left",
+    marginLeft: spacing.xs,
   },
   trailingSlot: {
     minWidth: 40,

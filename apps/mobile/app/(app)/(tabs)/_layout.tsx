@@ -26,14 +26,20 @@ export default function TabsLayout() {
         name="list"
         options={{
           title: "Home",
-          tabBarIcon: ({ color, size }) => <Ionicons name="home-outline" size={size} color={color} />,
+          // Filled glyph while focused (same active/inactive icon-swap
+          // convention as ViewModeToggle elsewhere in this app) — the tint
+          // color alone was too subtle a cue that Home stayed the active
+          // tab, per explicit feedback.
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? "home" : "home-outline"} size={size} color={color} />,
         }}
       />
       <Tabs.Screen
         name="inbox"
         options={{
           title: "Inbox",
-          tabBarIcon: ({ color, size }) => <Ionicons name="file-tray-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? "file-tray" : "file-tray-outline"} size={size} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
@@ -43,14 +49,16 @@ export default function TabsLayout() {
           // Pie, Calendar grid, and Timeline all merged onto one page
           // (in-page ViewModeToggle) — this generic calendar glyph
           // represents all three, not just the grid.
-          tabBarIcon: ({ color, size }) => <Ionicons name="calendar-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? "calendar" : "calendar-outline"} size={size} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
         name="history"
         options={{
           title: "History",
-          tabBarIcon: ({ color, size }) => <Ionicons name="time-outline" size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? "time" : "time-outline"} size={size} color={color} />,
         }}
       />
     </Tabs>

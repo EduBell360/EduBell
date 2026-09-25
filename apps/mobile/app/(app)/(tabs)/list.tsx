@@ -48,10 +48,14 @@ export default function HomeScreen() {
     }),
   );
   const firstName = profile?.displayName?.trim().split(" ")[0] || "Parent";
+  const subheading =
+    thisWeek.length > 0
+      ? "Here’s what you need to know this week."
+      : "You do not have any events for this week. Start adding/uploading events!";
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="Home" mode="menu" trailing={<AddEventHeaderButton />} />
+      <ScreenHeader title="Home" mode="menu" titleAlign="left" trailing={<AddEventHeaderButton size="large" />} />
       {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
@@ -64,7 +68,7 @@ export default function HomeScreen() {
           ListHeaderComponent={
             <View style={styles.heading}>
               <Text style={styles.welcome}>Welcome {firstName}!</Text>
-              <Text style={styles.subheading}>This is how your week looks like...</Text>
+              <Text style={styles.subheading}>{subheading}</Text>
             </View>
           }
           renderItem={({ item }) => (
@@ -77,7 +81,6 @@ export default function HomeScreen() {
           ListEmptyComponent={
             <View style={styles.empty}>
               <Ionicons name="happy-outline" size={32} color={colors.textMuted} />
-              <Text style={styles.emptyText}>You do not have any events this week</Text>
             </View>
           }
         />
@@ -115,10 +118,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: spacing.xl,
     gap: spacing.sm,
-  },
-  emptyText: {
-    ...typography.body,
-    color: colors.textMuted,
-    textAlign: "center",
   },
 });
