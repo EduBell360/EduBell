@@ -17,6 +17,21 @@ Notifications.setNotificationHandler({
   }),
 });
 
+/// Whether the custom "why we want notifications" soft-ask (see
+/// NotificationPermissionModal) is worth showing right now — only when
+/// there's real push capability (a simulator/emulator never has one) and
+/// the OS permission has genuinely never been decided yet. Once a parent
+/// has granted or denied it (via our modal's "Allow", or previously through
+/// some other path), the real OS status stops being "undetermined" and this
+/// returns false forever after — there's nothing our own modal can add once
+/// the decision is already made (a denial can only be reversed from
+/// Settings, which the modal's own copy already points to).
+export async function shouldPromptForNotificationPermission(): Promise<boolean> {
+  if (!Device.isDevice) return false;
+  const { status } = await Notifications.getPermissionsAsync();
+  return status === "undetermined";
+}
+
 /// Requests permission and registers this device's *native* push token
 /// (FCM registration token on Android, raw APNs hex token on iOS) with the
 /// backend — deliberately NOT `getExpoPushTokenAsync()`'s Expo-relay token,

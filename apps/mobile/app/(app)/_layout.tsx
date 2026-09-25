@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Stack, router, usePathname } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import * as Notifications from "expo-notifications";
@@ -6,7 +6,8 @@ import { useAuth } from "../../src/store/auth-context";
 import { DrawerProvider } from "../../src/store/drawer-context";
 import { SetupStatusProvider, useSetupStatus } from "../../src/store/setup-status";
 import { AppDrawer } from "../../src/components/AppDrawer";
-import { registerForPushNotificationsAsync } from "../../src/api/push-notifications";
+import { NotificationPermissionModal } from "../../src/components/NotificationPermissionModal";
+import { registerForPushNotificationsAsync, shouldPromptForNotificationPermission } from "../../src/api/push-notifications";
 
 /// Guards the entire authenticated area — a signed-out parent hitting any
 /// (app) route directly (deep link, stale bookmark, cold start after
@@ -37,6 +38,7 @@ function AppLayoutGate() {
   const { status } = useAuth();
   const setup = useSetupStatus();
   const pathname = usePathname();
+  const [showNotificationModal, setShowNotificationModal] = useState(false);
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -56,11 +58,28 @@ function AppLayoutGate() {
   // fully-onboarded state (mirrors the setup-redirect effect's own gating
   // above). Registration is best-effort: a denied permission or a
   // simulator with no push capability just means no token gets registered,
-  // never a blocking error.
+  // never a blocking error. The OS permission decision is genuinely
+  // undetermined only once ever (per install) — that's the one case worth
+  // showing our own explainer (NotificationPermissionModal) first, since the
+  // real OS prompt's title/body text can't be customized at all. Already
+  // granted/denied skips straight to the direct call, same as before.
   useEffect(() => {
     if (status !== "authenticated" || setup.state !== "complete") return;
-    registerForPushNotificationsAsync().catch(() => {});
+    shouldPromptForNotificationPermission()
+      .then((shouldPrompt) => {
+        if (shouldPrompt) {
+          setShowNotificationModal(true);
+        } else {
+          registerForPushNotificationsAsync().catch(() => {});
+        }
+      })
+      .catch(() => {});
   }, [status, setup.state]);
+
+  function handleAllowNotifications() {
+    setShowNotificationModal(false);
+    registerForPushNotificationsAsync().catch(() => {});
+  }
 
   // Tapping a "ready for review" notification deep-links straight into
   // that document's Review screen rather than just opening the app.
@@ -104,6 +123,11 @@ function AppLayoutGate() {
         </Stack>
         <AppDrawer />
       </View>
+      <NotificationPermissionModal
+        visible={showNotificationModal}
+        onAllow={handleAllowNotifications}
+        onDismiss={() => setShowNotificationModal(false)}
+      />
     </DrawerProvider>
   );
 }
