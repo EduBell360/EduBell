@@ -86,15 +86,21 @@ export function MonthGridCalendar({ monthAnchor, events, children: _children, fr
                   take over the fill too, which hid a has-events day's own
                   color the moment it was also today (reported: "today's
                   events not visible from color coding"). Today is now a
-                  separate yellow ring drawn around the badge (its own outer
-                  View, so it layers independently of both the fill and the
-                  selected-day border ring, which stay as they were). */}
+                  separate yellow ring drawn around the badge. The
+                  selected-day border is suppressed on today specifically —
+                  today defaults to selected on load, so the dark-green
+                  selected ring stacked with the yellow today ring produced
+                  two concentric borders squeezing out any visible fill at
+                  this badge size (reported: "doesn't show green filled, just
+                  a green border and a yellow border"). The yellow ring alone
+                  already marks today as the active day, so no separate
+                  selected indicator is needed on top of it. */}
               <View style={[styles.todayRing, isToday && styles.todayRingVisible]}>
                 <View
                   style={[
                     styles.dayBadge,
                     hasHoliday ? styles.dayBadgeHoliday : hasEvents ? styles.dayBadgeActive : null,
-                    isSelected && styles.dayBadgeSelected,
+                    isSelected && !isToday && styles.dayBadgeSelected,
                   ]}
                 >
                   <Text
