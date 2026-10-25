@@ -18,6 +18,16 @@ export interface DateOfBirthFieldProps {
   onRequestClose: () => void;
 }
 
+/// Guards every `value ? ... : ...` branch below against a truthy-but-
+/// invalid Date (e.g. `new Date("")`/`new Date(NaN)`) — plain `!value`
+/// only catches `null`, so an invalid-but-non-null Date previously fell
+/// through to formatDDMMYYYY and rendered a garbled "NaN"-based string
+/// (reported: a child with no birth date on file showing garbage instead
+/// of the DD/MM/YYYY placeholder).
+function isValidDate(date: Date | null): date is Date {
+  return date !== null && !Number.isNaN(date.getTime());
+}
+
 function formatDDMMYYYY(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
@@ -51,12 +61,12 @@ function parseDigits(digits: string): Date | null {
 /// calendar icon that still opens the native date picker for tap-to-pick.
 /// Both paths write to the same `value`/`onChange` so they stay in sync.
 export function DateOfBirthField({ label, value, onChange, error, visible, onRequestOpen, onRequestClose }: DateOfBirthFieldProps) {
-  const [digits, setDigits] = useState(value ? formatDDMMYYYY(value).replace(/\//g, "") : "");
+  const [digits, setDigits] = useState(isValidDate(value) ? formatDDMMYYYY(value).replace(/\//g, "") : "");
   const [typedError, setTypedError] = useState<string | undefined>();
 
   // Keep the typed buffer in sync when the picker (not typing) changes value.
   useEffect(() => {
-    setDigits(value ? formatDDMMYYYY(value).replace(/\//g, "") : "");
+    setDigits(isValidDate(value) ? formatDDMMYYYY(value).replace(/\//g, "") : "");
     setTypedError(undefined);
   }, [value]);
 
@@ -121,7 +131,7 @@ export function DateOfBirthField({ label, value, onChange, error, visible, onReq
       {visible ? (
         <>
           <DateTimePicker
-            value={value ?? new Date()}
+            value={isValidDate(value) ? value : new Date()}
             mode="date"
             display={Platform.OS === "ios" ? "inline" : "default"}
             maximumDate={new Date()}

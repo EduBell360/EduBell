@@ -9,6 +9,16 @@ import { ChildForm, type ChildFormValues } from "../../../../src/components/Chil
 import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 import { toIsoDate } from "../../../../src/utils/month";
 
+/// Parses the API's "YYYY-MM-DD" string into a real Date, or null — never
+/// an invalid-but-truthy Date object, which DateOfBirthField/ChildForm
+/// would otherwise treat as "complete" and redisplay as "NaN"-based
+/// garbage (reported: a child with no birth date on file).
+function parseDateOfBirth(dateString: string | null): Date | null {
+  if (!dateString) return null;
+  const parsed = new Date(`${dateString}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 /// Edit Child — previously there was no way to reach this at all (tapping a
 /// child row in Profile & Child Management did nothing), so children could
 /// only ever be created, never corrected. There's no GET /children/:id
@@ -72,7 +82,7 @@ export default function EditChildScreen() {
                   firstName: child.firstName,
                   lastName: child.lastName ?? "",
                   grade: child.grade ?? "",
-                  dateOfBirth: child.dateOfBirth ? new Date(`${child.dateOfBirth}T00:00:00`) : null,
+                  dateOfBirth: parseDateOfBirth(child.dateOfBirth),
                   schoolName: child.schoolName ?? "",
                 }
               : undefined

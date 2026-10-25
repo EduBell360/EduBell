@@ -50,7 +50,12 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
   const lastNameRef = useRef<TextInputInstance>(null);
   const schoolNameRef = useRef<TextInputInstance>(null);
 
-  const isComplete = Boolean(firstName.trim() && lastName.trim() && grade.trim() && dateOfBirth);
+  // !dateOfBirth alone only catches null — a truthy-but-invalid Date (e.g.
+  // from a malformed stored value) would otherwise slip through as
+  // "complete" and get submitted, corrupting the record with a "NaN"-based
+  // ISO string on save.
+  const dateOfBirthValid = dateOfBirth !== null && !Number.isNaN(dateOfBirth.getTime());
+  const isComplete = Boolean(firstName.trim() && lastName.trim() && grade.trim() && dateOfBirthValid);
 
   function openDatePicker() {
     Keyboard.dismiss();
@@ -70,7 +75,7 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
       setValidationError("Grade is required.");
       return;
     }
-    if (!dateOfBirth) {
+    if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime())) {
       setValidationError("Date of birth is required.");
       return;
     }
