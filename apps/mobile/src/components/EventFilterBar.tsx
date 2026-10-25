@@ -49,6 +49,7 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
         <FilterDropdown
           label="Date"
           placeholder="All dates"
+          flexGrow={1.3}
           options={DATE_PRESET_OPTIONS}
           selected={filters.datePreset ? [filters.datePreset] : []}
           onChange={(values) => onChange({ ...filters, datePreset: (values[0] as DatePreset | undefined) ?? null })}
@@ -56,6 +57,7 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
         <FilterDropdown
           label="Type"
           placeholder="All types"
+          flexGrow={1.3}
           multiSelect
           options={ALL_EVENT_CATEGORY_OPTIONS}
           selected={filters.eventTypes}

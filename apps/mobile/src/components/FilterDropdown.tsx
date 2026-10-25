@@ -16,6 +16,12 @@ export interface FilterDropdownProps {
   selected: string[];
   multiSelect?: boolean;
   onChange: (selected: string[]) => void;
+  /// Share of the filter row's width relative to its siblings (default 1,
+  /// i.e. an even split). EventFilterBar gives Date/Type a larger share
+  /// than Child — "Date: All dates"/"Type: All types" were clipping
+  /// mid-word at an even 1/3 (or 1/4, with Child and Clear both present)
+  /// split (reported: "all filters have text that is half cut").
+  flexGrow?: number;
 }
 
 /// A tappable filter chip that opens a bottom-sheet list of options — single
@@ -25,7 +31,7 @@ export interface FilterDropdownProps {
 /// any filter, so picking them all one-by-one was tedious). No native
 /// picker/dropdown dependency, matching this repo's plain-RN-controls
 /// convention for form inputs.
-export function FilterDropdown({ label, placeholder, options, selected, multiSelect = false, onChange }: FilterDropdownProps) {
+export function FilterDropdown({ label, placeholder, options, selected, multiSelect = false, onChange, flexGrow = 1 }: FilterDropdownProps) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>(selected);
@@ -67,7 +73,7 @@ export function FilterDropdown({ label, placeholder, options, selected, multiSel
 
   return (
     <>
-      <Pressable accessibilityRole="button" onPress={openSheet} style={[styles.button, selected.length > 0 && styles.buttonActive]}>
+      <Pressable accessibilityRole="button" onPress={openSheet} style={[styles.button, { flexGrow }, selected.length > 0 && styles.buttonActive]}>
         <Text style={[styles.buttonLabel, selected.length > 0 && styles.buttonLabelActive]} numberOfLines={1}>
           {label}: {buttonLabel}
         </Text>
@@ -137,9 +143,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.xxs,
-    // flex:1 (not a fixed maxWidth) so EventFilterBar's 3 dropdowns share
-    // the row evenly and fit on one line instead of wrapping.
-    flex: 1,
+    // flexBasis:0 + flexShrink:1 (flexGrow set inline per-instance) so
+    // EventFilterBar's dropdowns share the row by their relative flexGrow
+    // weight rather than their content width, and still fit on one line
+    // instead of wrapping.
+    flexBasis: 0,
+    flexShrink: 1,
     borderWidth: 1.5,
     borderColor: colors.border,
     borderRadius: radius.pill,
