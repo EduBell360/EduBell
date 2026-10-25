@@ -106,7 +106,6 @@ export default function MonthlyViewScreen() {
         <ScreenHeader
           title={titles[viewMode]}
           mode="menu"
-          titleColor={colors.primary}
           backgroundColor={colors.primaryLight}
           trailing={<AddEventHeaderButton />}
         />
