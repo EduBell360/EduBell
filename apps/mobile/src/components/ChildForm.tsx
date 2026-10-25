@@ -118,7 +118,7 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
         label="School name"
         value={schoolName}
         onChangeText={setSchoolName}
-        placeholder="Delhi Public School"
+        placeholder="Exact school name as per circulars"
         returnKeyType="done"
         onSubmitEditing={() => Keyboard.dismiss()}
       />
