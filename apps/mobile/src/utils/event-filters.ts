@@ -1,6 +1,6 @@
 import type { AcademicEvent } from "@edubell/shared-types";
 import { relevantDate } from "./event-sort";
-import { addMonths, endOfWeek, isSameDay, isSameMonth, startOfMonth, startOfWeek } from "./month";
+import { addMonths, endOfWeek, isSameDay, isSameMonth, startOfMonth, startOfWeek, toIsoDate } from "./month";
 
 export type DatePreset = "TODAY" | "THIS_WEEK" | "THIS_MONTH" | "NEXT_MONTH";
 
@@ -36,7 +36,13 @@ export function applyListFilters(events: AcademicEvent[], filters: ListFilters):
 
     const date = relevantDate(event);
     if (filters.date) {
-      return date !== null && date.toISOString().slice(0, 10) === filters.date;
+      // toIsoDate (local), not toISOString (UTC) — filters.date itself is
+      // built locally (isoDateForDay, from Calendar/Monthly's "Show
+      // details" hand-off), so comparing it against a UTC-sliced date could
+      // miss an evening IST event that UTC has already rolled to the next
+      // day (same bug class as event-grouping.ts's groupEventsByDate/
+      // eventsForDay).
+      return date !== null && toIsoDate(date) === filters.date;
     }
     if (filters.datePreset === "TODAY") {
       return date !== null && isSameDay(date, now);

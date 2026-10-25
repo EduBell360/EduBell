@@ -1,6 +1,6 @@
 import { EventType, type AcademicEvent } from "@edubell/shared-types";
 import { relevantDate } from "./event-sort";
-import { isSameMonth, isoDateForDay } from "./month";
+import { isSameMonth, isoDateForDay, toIsoDate } from "./month";
 
 export interface EventDateSection {
   title: string; // "YYYY-MM-DD"
@@ -16,7 +16,15 @@ export function groupEventsByDate(events: AcademicEvent[]): EventDateSection[] {
   for (const event of events) {
     const date = relevantDate(event);
     if (!date) continue;
-    const key = date.toISOString().slice(0, 10);
+    // toIsoDate (local time), not toISOString (UTC) — an evening IST event
+    // can land on the next UTC day, which previously grouped it under the
+    // wrong date heading here and, in computeMonthBreakdown/eventsForDay
+    // below, made the Calendar View grid highlight a day green while
+    // tapping it showed no events (reported: "28th has no events but still
+    // shows highlighted in green" — the grid used local getDate(), this and
+    // eventsForDay used UTC, so the two disagreed on which day the event
+    // was actually on).
+    const key = toIsoDate(date);
     const existing = groups.get(key) ?? [];
     existing.push(event);
     groups.set(key, existing);
@@ -64,6 +72,6 @@ export function eventsForDay(events: AcademicEvent[], monthAnchor: Date, day: nu
   const iso = isoDateForDay(monthAnchor, day);
   return events.filter((event) => {
     const date = relevantDate(event);
-    return date && date.toISOString().slice(0, 10) === iso;
+    return date && toIsoDate(date) === iso;
   });
 }
