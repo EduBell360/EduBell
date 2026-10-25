@@ -31,35 +31,51 @@ export interface EventDateTimeFieldProps {
 /// brings them to parity now that a real picker exists elsewhere in the app
 /// and is the expected interaction.
 ///
-/// Unlike DateOfBirthField this needs a time component too. iOS's "inline"
-/// display supports mode="datetime" directly (one combined calendar+time
-/// control). Android's native pickers don't combine the two in one dialog,
-/// so this steps date -> time internally: picking a date re-mounts the
-/// control (via `key`) in "time" mode, which is what makes the second
-/// native dialog appear — changing props alone doesn't reopen an
-/// already-shown Android dialog.
+/// Both platforms use "spinner" (classic day/month/year — and here, hour/
+/// minute too — wheels, picked together in one motion) rather than a
+/// calendar-grid display, per the same explicit feedback as
+/// DateOfBirthField: a grid makes jumping to a date many months away
+/// tedious, and tapping its month/year header to fast-forward only ever
+/// lands back on month/year, a day still has to be tapped separately.
+///
+/// Unlike DateOfBirthField this needs a time component too. iOS's spinner
+/// supports mode="datetime" directly (one combined set of wheels — date and
+/// time together). Android's native picker doesn't combine the two in one
+/// widget regardless of display mode, so this steps date -> time
+/// internally: picking a date re-mounts the control (via `key`) in "time"
+/// mode. "spinner" stays embedded and streams onChange continuously as any
+/// wheel turns (there's no dialog with its own OK button to confirm a step),
+/// so a "Next"/"Done" button below drives both advancing to the time step
+/// and finally closing the picker — mirroring iOS's "Done" button exactly.
 export function EventDateTimeField({ label, value, onChange, visible, onRequestOpen, onRequestClose }: EventDateTimeFieldProps) {
   const [androidStep, setAndroidStep] = useState<"date" | "time">("date");
   const [pendingDate, setPendingDate] = useState<Date | null>(null);
+  const [pendingTime, setPendingTime] = useState<Date | null>(null);
 
   function openPicker() {
     setAndroidStep("date");
     setPendingDate(null);
+    setPendingTime(null);
     onRequestOpen();
   }
 
-  function handleAndroidChange(event: DateTimePickerEvent, selected?: Date) {
-    if (event.type !== "set" || !selected) {
-      onRequestClose();
-      return;
-    }
+  function handleAndroidChange(_event: DateTimePickerEvent, selected?: Date) {
+    if (!selected) return;
     if (androidStep === "date") {
       setPendingDate(selected);
+    } else {
+      setPendingTime(selected);
+    }
+  }
+
+  function handleAndroidAdvance() {
+    if (androidStep === "date") {
       setAndroidStep("time");
       return;
     }
     const base = isValidDate(pendingDate) ? pendingDate : isValidDate(value) ? value : new Date();
-    const combined = new Date(base.getFullYear(), base.getMonth(), base.getDate(), selected.getHours(), selected.getMinutes());
+    const timeSource = isValidDate(pendingTime) ? pendingTime : base;
+    const combined = new Date(base.getFullYear(), base.getMonth(), base.getDate(), timeSource.getHours(), timeSource.getMinutes());
     onRequestClose();
     onChange(combined);
   }
@@ -68,7 +84,7 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
     if (selected) onChange(selected);
   }
 
-  const androidPickerCandidate = androidStep === "time" ? pendingDate : value;
+  const androidPickerCandidate = androidStep === "time" ? (isValidDate(pendingTime) ? pendingTime : value) : value;
   const androidPickerValue = isValidDate(androidPickerCandidate) ? androidPickerCandidate : new Date();
 
   return (
@@ -104,20 +120,19 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
           Platform.OS check can't narrow for TS at the JSX call site. */}
       {visible && Platform.OS === "ios" ? (
         <>
-          <DateTimePicker value={isValidDate(value) ? value : new Date()} mode="datetime" display="inline" onChange={handleIOSChange} />
+          <DateTimePicker value={isValidDate(value) ? value : new Date()} mode="datetime" display="spinner" onChange={handleIOSChange} />
           <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
             <Text style={styles.doneLabel}>Done</Text>
           </Pressable>
         </>
       ) : null}
       {visible && Platform.OS === "android" ? (
-        <DateTimePicker
-          key={androidStep}
-          value={androidPickerValue}
-          mode={androidStep}
-          display={androidStep === "date" ? "calendar" : "default"}
-          onChange={handleAndroidChange}
-        />
+        <>
+          <DateTimePicker key={androidStep} value={androidPickerValue} mode={androidStep} display="spinner" onChange={handleAndroidChange} />
+          <Pressable style={styles.doneButton} onPress={handleAndroidAdvance} accessibilityRole="button">
+            <Text style={styles.doneLabel}>{androidStep === "date" ? "Next" : "Done"}</Text>
+          </Pressable>
+        </>
       ) : null}
     </View>
   );

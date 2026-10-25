@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { colors, radius, spacing, typography } from "@edubell/ui";
@@ -86,20 +86,17 @@ export function DateOfBirthField({ label, value, onChange, error, visible, onReq
     onChange(parsed);
   }
 
-  function handlePickerChange(event: DateTimePickerEvent, selected?: Date) {
-    if (Platform.OS === "android") {
-      // Android's "default" display is a real modal dialog (OK/Cancel) that
-      // closes itself exactly once — "dismissed" means cancelled, "set"
-      // means confirmed. (The previous "calendar" display was an inline
-      // CalendarView, not a self-dismissing dialog — every tap while
-      // navigating year/month/day fired its own "set" event, closing the
-      // picker mid-navigation. "default" still renders as a calendar grid
-      // on modern Android, just wrapped in a proper dialog.)
-      onRequestClose();
-      if (event.type === "set" && selected) onChange(selected);
-      return;
-    }
-    // iOS's "inline" display stays open (embedded, not a popup) until "Done".
+  // "spinner" (day/month/year wheels, both platforms) stays embedded and
+  // streams onChange continuously as any wheel turns — same on iOS and
+  // Android — rather than firing once on a dialog's own OK/Cancel, so there
+  // is no platform branch here, just a single explicit "Done" button below
+  // to close it (see the per-explicit-feedback rationale on the render
+  // side: a calendar-grid display makes picking a year far in the past,
+  // like a birth year, a tedious month-by-month swipe, and tapping its
+  // month/year header to fast-forward only ever lands back on month/year —
+  // a day still has to be tapped separately. Spinner wheels pick day, month
+  // and year together in one motion).
+  function handlePickerChange(_event: DateTimePickerEvent, selected?: Date) {
     if (selected) onChange(selected);
   }
 
@@ -133,15 +130,13 @@ export function DateOfBirthField({ label, value, onChange, error, visible, onReq
           <DateTimePicker
             value={isValidDate(value) ? value : new Date()}
             mode="date"
-            display={Platform.OS === "ios" ? "inline" : "default"}
+            display="spinner"
             maximumDate={new Date()}
             onChange={handlePickerChange}
           />
-          {Platform.OS === "ios" ? (
-            <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
-              <Text style={styles.doneLabel}>Done</Text>
-            </Pressable>
-          ) : null}
+          <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
+            <Text style={styles.doneLabel}>Done</Text>
+          </Pressable>
         </>
       ) : null}
     </View>
