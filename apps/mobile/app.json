@@ -37,7 +37,8 @@
       "@react-native-community/datetimepicker",
       "expo-splash-screen",
       "expo-web-browser",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-status-bar"
     ],
     "extra": {
       "apiBaseUrl": "https://edubell-api-staging.wonderfulpebble-bcfe1179.centralindia.azurecontainerapps.io",

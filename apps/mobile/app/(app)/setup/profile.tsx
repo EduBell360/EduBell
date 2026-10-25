@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, BackHandler, Keyboard, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import type { Account } from "@edubell/shared-types";
@@ -20,7 +20,7 @@ export default function SetupProfileScreen() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
-  const emailRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     apiClient

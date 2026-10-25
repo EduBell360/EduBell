@@ -4,7 +4,17 @@
     "outDir": "dist",
     "rootDir": "src",
     "jsx": "react-native",
-    "lib": ["ES2022", "DOM"]
+    "lib": ["ES2022", "DOM"],
+    // react-native 0.88 only exposes its types through package.json's
+    // "exports" map (no top-level legacy "types" field at all), which
+    // tsconfig.base.json's classic "node" moduleResolution can't see at
+    // all — scoped to this package alone since it's the only one in the
+    // monorepo that imports from "react-native". Node16 (not "bundler",
+    // which forces ESM module emit) still honors this package's CJS
+    // default (no "type": "module" in package.json), so dist/ output is
+    // unchanged.
+    "module": "node16",
+    "moduleResolution": "node16"
   },
   "include": ["src"]
 }
