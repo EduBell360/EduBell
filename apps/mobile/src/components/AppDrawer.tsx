@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Dimensions, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -76,10 +76,8 @@ export function AppDrawer() {
         style={[styles.drawer, { width: DRAWER_WIDTH, paddingTop: insets.top + spacing.lg, transform: [{ translateX }] }]}
       >
         <View style={styles.brandRow}>
-          <View style={styles.brandMark}>
-            <Ionicons name="school" size={22} color={colors.primaryText} />
-          </View>
-          <Text style={styles.brandLabel}>EduBell</Text>
+          <Image source={require("../../assets/icon.png")} style={styles.brandMark} />
+          <Text style={styles.brandLabel}>EduBell 360</Text>
         </View>
 
         <ScrollView contentContainerStyle={styles.items}>
@@ -132,10 +130,6 @@ const styles = StyleSheet.create({
   brandMark: {
     width: 40,
     height: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
     marginRight: spacing.sm,
   },
   brandLabel: {
