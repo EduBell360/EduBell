@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { ChangeType, CreatedByType, DocumentStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { EventHistoryService } from "../event-history/event-history.service";
@@ -42,6 +42,18 @@ interface EventRow {
 /// update()/remove() — which is why updatedBy always flips to PARENT here
 /// regardless of who originally created the event.
 const DIFFABLE_FIELDS = ["title", "eventType", "startDateTime", "endDateTime", "deadline", "description", "location"] as const;
+
+/// IST calendar-day key ("2026-10-26"), not a straight `< new Date()`
+/// instant comparison — an event scheduled for earlier today is still
+/// editable for the rest of the day, matching the mobile app's own
+/// "upcoming" definition (monthly.tsx's startOfDay-based filter). IST
+/// specifically, not server-local time, since this app is India-only (same
+/// precedent as weekly-summary-builder.ts's Intl.DateTimeFormat).
+const IST_DAY_KEY_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
+
+function isPastCalendarDay(date: Date | null, now: Date): boolean {
+  return date !== null && IST_DAY_KEY_FORMAT.format(date) < IST_DAY_KEY_FORMAT.format(now);
+}
 
 @Injectable()
 export class EventsService {
@@ -122,6 +134,17 @@ export class EventsService {
 
   async update(accountId: string, eventId: string, dto: UpdateEventDto): Promise<EventResponseDto> {
     const existing = await this.findOwned(accountId, eventId);
+
+    // Business rule (explicit product decision): a past event can only be
+    // deleted, never edited — remove() has no equivalent guard. Exempts
+    // PENDING_REVIEW candidates (Part 23): those aren't real events yet, and
+    // review.tsx reuses this same update() to let a parent correct a
+    // wrong/garbled OCR-extracted date before confirming — blocking that
+    // would leave no way to fix a candidate whose extracted date happens to
+    // land in the past.
+    if (existing.status !== "PENDING_REVIEW" && isPastCalendarDay(existing.startDateTime ?? existing.deadline, new Date())) {
+      throw new BadRequestException("Past events can't be edited — delete it instead.");
+    }
 
     // Reassigning to a different child is a distinct, auditable change
     // (ChangeType.CHILD_REASSIGN) — the new child must belong to the same

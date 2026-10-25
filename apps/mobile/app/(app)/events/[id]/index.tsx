@@ -9,6 +9,8 @@ import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 import { eventTypeLabel } from "../../../../src/utils/event-type-labels";
 import { eventTypeMeta } from "../../../../src/utils/event-type-meta";
 import { formatForDisplay } from "../../../../src/utils/datetime";
+import { relevantDate } from "../../../../src/utils/event-sort";
+import { startOfDay } from "../../../../src/utils/month";
 
 /// Event Details (spec §39, screen 8 — read side; edit lives at
 /// events/[id]/edit.tsx). Deliberately does not surface the provenance
@@ -79,6 +81,11 @@ export default function EventDetailsScreen() {
   }
 
   const meta = eventTypeMeta(event.eventType);
+  // Matches monthly.tsx's own "upcoming" definition (and the API's matching
+  // IST-calendar-day guard on PATCH /events/:id) — an event earlier today is
+  // still editable all day, only a strictly past calendar day is blocked.
+  const eventDate = relevantDate(event);
+  const isPast = eventDate !== null && eventDate.getTime() < startOfDay(new Date()).getTime();
 
   return (
     <View style={styles.screen}>
@@ -102,8 +109,9 @@ export default function EventDetailsScreen() {
           ) : null}
         </Card>
 
-        <View style={styles.actions}>
-          <Button label="Edit" compact onPress={() => router.push(`/(app)/events/${event.id}/edit`)} />
+        {isPast ? <Text style={styles.pastNote}>This event is in the past — it can only be deleted.</Text> : null}
+        <View style={[styles.actions, isPast && styles.actionsAfterNote]}>
+          {isPast ? null : <Button label="Edit" compact onPress={() => router.push(`/(app)/events/${event.id}/edit`)} />}
           <Button label="Delete" variant="danger" compact loading={deleting} onPress={confirmDelete} />
         </View>
       </ScrollView>
@@ -180,10 +188,19 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textMuted,
   },
+  pastNote: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: "right",
+    marginTop: spacing.lg,
+  },
   actions: {
     flexDirection: "row",
     justifyContent: "flex-end",
     gap: spacing.sm,
     marginTop: spacing.lg,
+  },
+  actionsAfterNote: {
+    marginTop: spacing.sm,
   },
 });

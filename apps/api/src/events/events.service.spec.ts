@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { EventType } from "@edubell/shared-types";
 import { FakePrismaService } from "../database/test-prisma.helper";
 import { EventHistoryService } from "../event-history/event-history.service";
@@ -147,6 +147,61 @@ describe("EventsService", () => {
     const event = await service.create(ACCOUNT_B, { childId: childB.id, title: "Not Yours", eventType: EventType.EXAM });
 
     await expect(service.update(ACCOUNT_A, event.id, { title: "Hijacked" })).rejects.toThrow(NotFoundException);
+  });
+
+  it("update() rejects editing an event whose startDateTime is a past calendar day", async () => {
+    const { service, prisma } = buildService();
+    const child = await seedChild(prisma, ACCOUNT_A);
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const event = await service.create(ACCOUNT_A, {
+      childId: child.id,
+      title: "Maths Exam",
+      eventType: EventType.EXAM,
+      startDateTime: yesterday,
+    });
+
+    await expect(service.update(ACCOUNT_A, event.id, { title: "Physics Exam" })).rejects.toThrow(BadRequestException);
+  });
+
+  it("update() still allows editing an event scheduled for today or later", async () => {
+    const { service, prisma } = buildService();
+    const child = await seedChild(prisma, ACCOUNT_A);
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const event = await service.create(ACCOUNT_A, {
+      childId: child.id,
+      title: "Maths Exam",
+      eventType: EventType.EXAM,
+      startDateTime: tomorrow,
+    });
+
+    const updated = await service.update(ACCOUNT_A, event.id, { title: "Physics Exam" });
+    expect(updated.title).toBe("Physics Exam");
+  });
+
+  it("update() still allows editing a PENDING_REVIEW candidate with a past extracted date", async () => {
+    const { service, prisma } = buildService();
+    const document = await seedDocument(prisma, ACCOUNT_A);
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const candidate = await seedReviewCandidate(prisma, ACCOUNT_A, null, document.id, { startDateTime: yesterday });
+
+    const updated = await service.update(ACCOUNT_A, candidate.id, { title: "Corrected Date Exam" });
+    expect(updated.title).toBe("Corrected Date Exam");
+  });
+
+  it("remove() still deletes a past event — only update() is restricted", async () => {
+    const { service, prisma } = buildService();
+    const child = await seedChild(prisma, ACCOUNT_A);
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const event = await service.create(ACCOUNT_A, {
+      childId: child.id,
+      title: "Maths Exam",
+      eventType: EventType.EXAM,
+      startDateTime: yesterday,
+    });
+
+    await service.remove(ACCOUNT_A, event.id);
+
+    await expect(service.findOneForAccount(ACCOUNT_A, event.id)).rejects.toThrow(NotFoundException);
   });
 
   it("update() reassigning childId to another account's child is rejected", async () => {

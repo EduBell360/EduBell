@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { colors } from "@edubell/ui";
+import { colors, spacing, typography } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
-import type { AcademicEvent, Child } from "@edubell/shared-types";
+import { EventStatus, type AcademicEvent, type Child } from "@edubell/shared-types";
 import { apiClient } from "../../../../src/api/client";
 import { EventForm, type EventFormValues } from "../../../../src/components/EventForm";
 import { ScreenHeader } from "../../../../src/components/ScreenHeader";
 import { parseLocalDateTimeInput, formatForDisplay } from "../../../../src/utils/datetime";
+import { relevantDate } from "../../../../src/utils/event-sort";
 import { ALL_EVENT_CATEGORY_OPTIONS } from "../../../../src/utils/event-type-labels";
+import { startOfDay } from "../../../../src/utils/month";
 
 /// Edit Event (spec §39, screen 8; spec §33 "Parent can edit"). Every field
 /// change here lands as a Business-Rule-7 history row server-side
@@ -53,8 +55,20 @@ export default function EditEventScreen() {
       });
       router.back();
     } catch (err) {
-      if (err instanceof ApiError && Array.isArray((err.body as { message?: unknown })?.message)) {
-        setError(((err.body as { message: string[] }).message)[0]);
+      if (err instanceof ApiError) {
+        const message = (err.body as { message?: unknown } | undefined)?.message;
+        if (Array.isArray(message)) {
+          setError(message[0]);
+        } else if (typeof message === "string") {
+          // Covers the API's own past-event guard (a plain BadRequestException
+          // string, not the array class-validator produces) — surfaces it
+          // directly instead of falling back to the generic message below,
+          // for the rare race where the event was still editable when this
+          // screen loaded but crossed into "past" while the form was open.
+          setError(message);
+        } else {
+          setError("Couldn't save these changes. Please try again.");
+        }
       } else {
         setError("Couldn't save these changes. Please try again.");
       }
@@ -69,6 +83,27 @@ export default function EditEventScreen() {
         <ScreenHeader title="Edit Event" mode="back" />
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
+        </View>
+      </View>
+    );
+  }
+
+  // Defense-in-depth against a direct/stale navigation to this route (the
+  // Edit button itself is already hidden for a past event on Event
+  // Details) — matches the API's own PATCH guard, including its
+  // PENDING_REVIEW exemption (documents/[id]/review.tsx reuses this same
+  // screen to let a parent correct a wrong OCR-extracted date before
+  // confirming), so this never reaches the form only to have every save
+  // attempt rejected.
+  const eventDate = relevantDate(event);
+  const isPast =
+    event.status !== EventStatus.PENDING_REVIEW && eventDate !== null && eventDate.getTime() < startOfDay(new Date()).getTime();
+  if (isPast) {
+    return (
+      <View style={styles.screen}>
+        <ScreenHeader title="Edit Event" mode="back" />
+        <View style={styles.centered}>
+          <Text style={styles.blockedText}>This event is in the past and can no longer be edited. You can delete it from Event Details instead.</Text>
         </View>
       </View>
     );
@@ -107,5 +142,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: spacing.xl,
+  },
+  blockedText: {
+    ...typography.body,
+    color: colors.textMuted,
+    textAlign: "center",
   },
 });
