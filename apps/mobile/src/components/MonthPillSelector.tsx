@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, typography } from "@edubell/ui";
-import { addMonths, formatMonthYear, formatMonthYearCapsule } from "../utils/month";
+import { addMonths, formatMonthYear, formatMonthYearCapsule, startOfMonth } from "../utils/month";
 
 export interface MonthPillSelectorProps {
   monthAnchor: Date;
@@ -9,6 +9,11 @@ export interface MonthPillSelectorProps {
 }
 
 const WINDOW = [-1, 0, 1];
+
+/// How far back Pie/Grid can be browsed (explicit product decision — no
+/// matching restriction going forward; a parent should always be able to
+/// see upcoming months however far out).
+const MAX_MONTHS_BACK = 2;
 
 /// Replaces MonthNavigator's simple ‹ Month Year › stepper with a row of
 /// month pills, shared by both the Pie (hidden for now, code kept) and
@@ -24,29 +29,39 @@ const WINDOW = [-1, 0, 1];
 /// used. MonthGridCalendar additionally supports changing months via a
 /// left/right swipe gesture on the grid itself, independent of these pills.
 export function MonthPillSelector({ monthAnchor, onChange }: MonthPillSelectorProps) {
+  const earliestMonth = addMonths(startOfMonth(new Date()), -MAX_MONTHS_BACK);
+  const canGoBack = monthAnchor.getTime() > earliestMonth.getTime();
+
   return (
     <View style={styles.container}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Previous month"
+        accessibilityState={{ disabled: !canGoBack }}
         hitSlop={8}
+        disabled={!canGoBack}
         onPress={() => onChange(addMonths(monthAnchor, -1))}
       >
-        <Ionicons name="chevron-back" size={18} color={colors.textMuted} />
+        <Ionicons name="chevron-back" size={18} color={canGoBack ? colors.textMuted : colors.border} />
       </Pressable>
 
       <View style={styles.pills}>
         {WINDOW.map((delta) => {
           const month = addMonths(monthAnchor, delta);
           const isActive = delta === 0;
+          // Only ever disables a side pill — the active (delta 0) pill is
+          // never reachable below earliestMonth since onChange/the chevron
+          // above never hands this component an out-of-range monthAnchor.
+          const isDisabled = month.getTime() < earliestMonth.getTime();
           return (
             <Pressable
               key={delta}
               accessibilityRole="button"
               accessibilityLabel={formatMonthYear(month)}
-              accessibilityState={{ selected: isActive }}
+              accessibilityState={{ selected: isActive, disabled: isDisabled }}
+              disabled={isDisabled}
               onPress={() => onChange(month)}
-              style={[styles.pill, isActive ? styles.pillActive : styles.pillSide]}
+              style={[styles.pill, isActive ? styles.pillActive : styles.pillSide, isDisabled && styles.pillDisabled]}
             >
               <Text style={[styles.pillLabel, isActive && styles.pillLabelActive]} numberOfLines={1}>
                 {formatMonthYearCapsule(month)}
@@ -95,6 +110,9 @@ const styles = StyleSheet.create({
   },
   pillSide: {
     opacity: 0.5,
+  },
+  pillDisabled: {
+    opacity: 0.25,
   },
   pillLabel: {
     ...typography.caption,
