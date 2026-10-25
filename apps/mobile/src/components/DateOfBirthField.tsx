@@ -40,10 +40,15 @@ function digitsToDisplay(digits: string): string {
   return [day, month, year].filter(Boolean).join("/");
 }
 
-/// Parses an 8-digit DD/MM/YYYY buffer into a real, non-future Date, or
-/// null if it doesn't form one (bad calendar date, or in the future).
-function parseDigits(digits: string): Date | null {
-  if (digits.length !== 8) return null;
+type ParseDigitsResult = { ok: true; date: Date } | { ok: false; reason: "invalid" | "future" };
+
+/// Parses an 8-digit DD/MM/YYYY buffer into a real, non-future Date —
+/// distinguishes *why* it failed (a plain impossible date, like 55/55/2022,
+/// vs. a real but future date) so the caller can show the right message
+/// instead of a combined "invalid, not in the future" string that's wrong
+/// for either failure on its own (reported: 55/55/2022 — not a future date
+/// at all — showed "...not in the future").
+function parseDigits(digits: string): ParseDigitsResult {
   const day = Number(digits.slice(0, 2));
   const month = Number(digits.slice(2, 4));
   const year = Number(digits.slice(4, 8));
@@ -51,9 +56,9 @@ function parseDigits(digits: string): Date | null {
   // Reject overflowed values (e.g. 31/02/2020 rolling into March) — a valid
   // calendar date round-trips back to the same day/month/year.
   const roundTrips = date.getDate() === day && date.getMonth() === month - 1 && date.getFullYear() === year;
-  if (!roundTrips) return null;
-  if (date.getTime() > Date.now()) return null;
-  return date;
+  if (!roundTrips) return { ok: false, reason: "invalid" };
+  if (date.getTime() > Date.now()) return { ok: false, reason: "future" };
+  return { ok: true, date };
 }
 
 /// Date-of-birth field for Add Child — a directly-typeable DD/MM/YYYY text
@@ -77,13 +82,13 @@ export function DateOfBirthField({ label, value, onChange, error, visible, onReq
       setTypedError(undefined);
       return;
     }
-    const parsed = parseDigits(nextDigits);
-    if (!parsed) {
-      setTypedError("Enter a valid date, not in the future.");
+    const result = parseDigits(nextDigits);
+    if (!result.ok) {
+      setTypedError(result.reason === "future" ? "Date of birth cannot be in the future." : "Enter a valid date.");
       return;
     }
     setTypedError(undefined);
-    onChange(parsed);
+    onChange(result.date);
   }
 
   // "spinner" (day/month/year wheels, both platforms) stays embedded and
