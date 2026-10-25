@@ -10,9 +10,9 @@ export interface ScreenHeaderProps {
   title: string;
   mode?: "menu" | "back";
   trailing?: React.ReactNode;
-  /// Overrides the title's text color (default colors.primary — every
-  /// screen's title is the same brand green). Kept as an opt-in override
-  /// for a screen with a deliberate reason to differ.
+  /// Overrides the title's text color (default colors.text) — used by the
+  /// Monthly View page to match its mint-header reference design without
+  /// affecting any other screen's header.
   titleColor?: string;
   /// Overrides the header bar's own background (default colors.background)
   /// — needed because the container paints an opaque fill, so a screen
@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...typography.heading,
-    color: colors.primary,
+    color: colors.text,
     flex: 1,
     textAlign: "center",
   },
