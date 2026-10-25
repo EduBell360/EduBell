@@ -63,7 +63,7 @@ export default function EditChildScreen() {
   if (loading) {
     return (
       <View style={styles.screen}>
-        <ScreenHeader title="Edit Child" mode="back" />
+        <ScreenHeader title="Edit Child Profile" mode="back" />
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -73,7 +73,7 @@ export default function EditChildScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="Edit Child" mode="back" />
+      <ScreenHeader title="Edit Child Profile" mode="back" />
       <ScrollView contentContainerStyle={styles.container}>
         <ChildForm
           initialValues={
