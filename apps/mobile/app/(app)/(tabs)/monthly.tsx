@@ -100,13 +100,7 @@ export default function MonthlyViewScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.headerBand}>
-        <ScreenHeader
-          title={titles[viewMode]}
-          mode="menu"
-          titleColor={colors.primary}
-          backgroundColor={colors.primaryLight}
-          trailing={<AddEventHeaderButton />}
-        />
+        <ScreenHeader title={titles[viewMode]} mode="menu" backgroundColor={colors.primaryLight} trailing={<AddEventHeaderButton />} />
         <ViewModeToggle
           value={viewMode}
           onChange={setViewMode}
