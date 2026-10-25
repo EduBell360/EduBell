@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, ScrollView, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { Button, ChipSelect, TextField, colors, spacing, typography, type ChipOption } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
 import { EventDateTimeField } from "./EventDateTimeField";
@@ -75,7 +75,7 @@ export function EventForm({
   // "next" chain can reach). Description is multiline, so its own return
   // key stays default (inserts a newline rather than chaining onward) —
   // Location, the last text field, is reached by tapping it manually.
-  const descriptionRef = useRef<TextInput>(null);
+  const descriptionRef = useRef<TextInputInstance>(null);
 
   function handleSubmit() {
     if (!childId) {

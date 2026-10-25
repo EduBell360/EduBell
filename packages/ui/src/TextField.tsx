@@ -1,5 +1,5 @@
 import React, { forwardRef, useState } from "react";
-import { StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { StyleSheet, Text, TextInput, type TextInputInstance, type TextInputProps, View } from "react-native";
 import { colors, radius, spacing, typography } from "./theme";
 
 export interface TextFieldProps extends TextInputProps {
@@ -11,8 +11,17 @@ export interface TextFieldProps extends TextInputProps {
 /// Forwards its ref to the underlying TextInput so a form can chain
 /// keyboard "next" focus across fields (see apps/mobile's Add Child screen,
 /// which also uses this to hand off from the keyboard to a following
-/// non-TextInput control).
-export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
+/// non-TextInput control). Ref type is TextInputInstance, not TextInput —
+/// RN 0.88's generated types split the component type (TextInput, used for
+/// JSX) from the imperative ref-instance type (TextInputInstance, which
+/// actually has .focus()/.blur(), inherited from ReactNativeElement). The
+/// explicit return-type annotation below is required under RN 0.88's types
+/// (tsc otherwise refuses to emit a declaration file: the inferred type
+/// references an internal, non-portable react-native type path).
+export const TextField: React.ForwardRefExoticComponent<TextFieldProps & React.RefAttributes<TextInputInstance>> = forwardRef<
+  TextInputInstance,
+  TextFieldProps
+>(function TextField(
   { label, error, style, onFocus, onBlur, ...inputProps },
   ref,
 ) {

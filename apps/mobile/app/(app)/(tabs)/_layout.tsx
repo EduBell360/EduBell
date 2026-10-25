@@ -12,6 +12,11 @@ import { colors } from "@edubell/ui";
 /// the files would mean updating the ~10 places that hardcode
 /// "/(app)/(tabs)/list" as the post-login landing route for zero
 /// user-visible benefit, since the route segment itself is never shown.
+// RN 0.88 widened the tab bar's tabBarIcon `color` type to
+// ColorValue | number | undefined (ColorValue itself allows null), none of
+// which Ionicons' `color` prop (string | NativeColorValue | undefined)
+// accepts directly — React Navigation always actually passes a plain hex
+// string here at runtime, so the typeof-narrowing below is type-only.
 export default function TabsLayout() {
   return (
     <Tabs
@@ -30,7 +35,7 @@ export default function TabsLayout() {
           // convention as ViewModeToggle elsewhere in this app) — the tint
           // color alone was too subtle a cue that Home stayed the active
           // tab, per explicit feedback.
-          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? "home" : "home-outline"} size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? "home" : "home-outline"} size={size} color={typeof color === "string" ? color : undefined} />,
         }}
       />
       <Tabs.Screen
@@ -38,7 +43,7 @@ export default function TabsLayout() {
         options={{
           title: "Inbox",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? "file-tray" : "file-tray-outline"} size={size} color={color} />
+            <Ionicons name={focused ? "file-tray" : "file-tray-outline"} size={size} color={typeof color === "string" ? color : undefined} />
           ),
         }}
       />
@@ -50,7 +55,7 @@ export default function TabsLayout() {
           // (in-page ViewModeToggle) — this generic calendar glyph
           // represents all three, not just the grid.
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? "calendar" : "calendar-outline"} size={size} color={color} />
+            <Ionicons name={focused ? "calendar" : "calendar-outline"} size={size} color={typeof color === "string" ? color : undefined} />
           ),
         }}
       />
@@ -58,7 +63,7 @@ export default function TabsLayout() {
         name="history"
         options={{
           title: "History",
-          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? "time" : "time-outline"} size={size} color={color} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? "time" : "time-outline"} size={size} color={typeof color === "string" ? color : undefined} />,
         }}
       />
     </Tabs>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Keyboard, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { router } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
@@ -20,7 +20,7 @@ export default function EditProfileScreen() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
-  const emailRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     apiClient

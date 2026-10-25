@@ -95,7 +95,7 @@ export function DateGroupedEventList({
       contentContainerStyle={styles.list}
       data={rows}
       keyExtractor={(row) => row.event.id}
-      ListHeaderComponent={ListHeaderComponent}
+      ListHeaderComponent={ListHeaderComponent ?? undefined}
       onScrollToIndexFailed={() => {
         /* estimate was off for a variable-height row — safe to ignore, the
            list is still fully scrollable by hand */

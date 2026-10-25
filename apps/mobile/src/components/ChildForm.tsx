@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import { DateOfBirthField } from "./DateOfBirthField";
 import { GradeField } from "./GradeField";
@@ -47,8 +47,8 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [validationError, setValidationError] = useState<string | undefined>();
 
-  const lastNameRef = useRef<TextInput>(null);
-  const schoolNameRef = useRef<TextInput>(null);
+  const lastNameRef = useRef<TextInputInstance>(null);
+  const schoolNameRef = useRef<TextInputInstance>(null);
 
   const isComplete = Boolean(firstName.trim() && lastName.trim() && grade.trim() && dateOfBirth);
 
