@@ -55,7 +55,7 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="EduBell 360" mode="menu" trailing={<AddEventHeaderButton size="large" />} />
+      <ScreenHeader title="EduBell 360" mode="menu" trailing={<AddEventHeaderButton />} />
       {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />
