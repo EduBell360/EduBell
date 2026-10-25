@@ -25,9 +25,9 @@ export interface ScreenHeaderProps {
   /// reliable there (see events/[id]/index.tsx's doc comment), so those
   /// callers pass an explicit destination instead of relying on pop-history.
   onBack?: () => void;
-  /// Default "center" (every existing screen). Home passes "left" per
-  /// explicit instruction — the title sits flush against the menu icon
-  /// instead of centered in the bar.
+  /// Default "left" (every screen) — the title sits flush against the menu
+  /// icon instead of centered in the bar. "center" is kept as an opt-in for
+  /// a screen with a deliberate reason to differ.
   titleAlign?: "center" | "left";
 }
 
@@ -42,7 +42,7 @@ export function ScreenHeader({
   onBack,
   titleColor,
   backgroundColor,
-  titleAlign = "center",
+  titleAlign = "left",
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
   const { open } = useDrawer();
