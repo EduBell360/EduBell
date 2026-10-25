@@ -85,7 +85,11 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.lg,
+    // Tighter than the lg used elsewhere in this header band — the filter
+    // row needs every bit of width it can get for "Date: All dates"/
+    // "Type: All types" to fit without clipping (reported: "a lot of
+    // unused space on both sides of filters, use it").
+    paddingHorizontal: spacing.sm,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xs,
   },
