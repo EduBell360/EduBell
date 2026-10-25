@@ -16,12 +16,18 @@ export class ApiError extends Error {
 export interface ApiClientOptions {
   baseUrl: string;
   getAccessToken?: () => Promise<string | null>;
+  /// Called once when a request comes back 401 — e.g. to refresh the access
+  /// token from a stored refresh token. Returning a new token retries the
+  /// original request once with it; returning null/undefined lets the 401
+  /// surface as a normal ApiError (e.g. the refresh attempt itself failed).
+  /// Without this option every 401 just throws, same as before.
+  onUnauthorized?: () => Promise<string | null | undefined>;
 }
 
 export class ApiClient {
   constructor(private readonly options: ApiClientOptions) {}
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}, isRetry = false): Promise<T> {
     const token = await this.options.getAccessToken?.();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -40,6 +46,12 @@ export class ApiClient {
     const body = isJson ? await response.json().catch(() => undefined) : undefined;
 
     if (!response.ok) {
+      if (response.status === 401 && !isRetry && this.options.onUnauthorized) {
+        const refreshedToken = await this.options.onUnauthorized();
+        if (refreshedToken) {
+          return this.request<T>(path, init, true);
+        }
+      }
       throw new ApiError(response.status, body);
     }
 

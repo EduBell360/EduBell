@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { apiClient, tokenStorage } from "../api/client";
+import { setUnauthorizedHandler } from "./session-events";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
@@ -66,6 +67,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Fired by api/client.ts's onUnauthorized hook once a 401's refresh
+  // attempt also fails (refresh token expired/revoked) — tokens are already
+  // cleared by then, this just flips status so (app)/_layout.tsx's guard
+  // bounces to login instead of leaving whatever screen was mid-request
+  // stuck on a thrown 401.
+  useEffect(() => {
+    setUnauthorizedHandler(() => setStatus("unauthenticated"));
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   const requestOtp = useCallback(async (identifiers: OtpIdentifiers) => {
