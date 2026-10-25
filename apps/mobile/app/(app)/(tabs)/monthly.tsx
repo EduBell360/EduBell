@@ -20,14 +20,13 @@ import { startOfDay, startOfMonth, toIsoDate } from "../../../src/utils/month";
 type ViewMode = "pie" | "grid" | "timeline";
 
 /// Calendar tab (spec wireframe, footer item ii) — three lenses on the same
-/// fetched events, all scoped to current+future only (History owns
-/// historic events exclusively — see history.tsx's startOfDay-based split):
-/// Pie chart and Calendar grid (both month-scoped, sharing
-/// monthAnchor/MonthPillSelector) and Timeline (relocated here from the old
-/// List View landing tab — see (tabs)/list.tsx, now the Home digest
-/// instead). Timeline deliberately does NOT share the month-pill scoping —
-/// per explicit product decision it keeps its own all-time event list and
-/// full Date/Type/Child filter bar exactly as List View's did, so it swaps
+/// fetched events: Pie chart and Calendar grid (both month-scoped, sharing
+/// monthAnchor/MonthPillSelector — see upcomingEvents below for why only
+/// Timeline is filtered) and Timeline (relocated here from the old List
+/// View landing tab — see (tabs)/list.tsx, now the Home digest instead).
+/// Timeline deliberately does NOT share the month-pill scoping — per
+/// explicit product decision it keeps its own all-time event list and full
+/// Date/Type/Child filter bar exactly as List View's did, so it swaps
 /// MonthPillSelector for EventFilterBar in the header band and renders
 /// DateGroupedEventList directly. Restyled to match the reference
 /// screenshots: a pale-mint header band for Pie/Grid, a green header title,
@@ -77,14 +76,18 @@ export default function MonthlyViewScreen() {
     }, []),
   );
 
-  // All three Calendar views are current/future only — History is the sole
-  // place historic events live (explicit split: "history should show only
-  // historic events, while timeline [and all other calendar views] should
-  // show current and future events only"). A null relevant-date passes
-  // through here since it's neither past nor future and every downstream
-  // view already ignores dateless events on its own (grouping/breakdown
-  // logic keys off relevantDate), so this filter only ever removes events
-  // that are unambiguously historic.
+  // Only Timeline (the all-time, non-month-scoped feed) is restricted to
+  // current/future — History is the sole place to browse historic events in
+  // an unbounded list. Pie/Grid are different: they're always bounded to
+  // one specific month via MonthPillSelector, so navigating back to a past
+  // month is itself the parent asking to see that month's events — filtering
+  // those out left every past month's grid blank with no way to see what
+  // was actually on it (reported: "September doesn't show any events
+  // highlighted but History shows events for these earlier months"), even
+  // though History could already show the exact same data. A null
+  // relevant-date passes through upcomingEvents since it's neither past nor
+  // future and every downstream view already ignores dateless events on its
+  // own (grouping/breakdown logic keys off relevantDate).
   const todayStart = startOfDay(new Date()).getTime();
   const upcomingEvents = events.filter((event) => {
     const date = relevantDate(event);
@@ -146,11 +149,11 @@ export default function MonthlyViewScreen() {
         ) : (
           <ScrollView contentContainerStyle={styles.scroll}>
             {viewMode === "pie" ? (
-              <MonthlyPieView monthAnchor={monthAnchor} events={upcomingEvents} children={children} />
+              <MonthlyPieView monthAnchor={monthAnchor} events={events} children={children} />
             ) : (
               <MonthGridCalendar
                 monthAnchor={monthAnchor}
-                events={selectedChildId ? upcomingEvents.filter((event) => event.childId === selectedChildId) : upcomingEvents}
+                events={selectedChildId ? events.filter((event) => event.childId === selectedChildId) : events}
                 children={children}
                 fromPath={`/(app)/(tabs)/monthly?view=grid&month=${toIsoDate(monthAnchor)}`}
               />
