@@ -5,6 +5,18 @@ import type { Child } from "@edubell/shared-types";
 import { EventDateTimeField } from "./EventDateTimeField";
 import { MANUAL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
 
+/// Parses an initial ISO date/time string into a real Date, or null — never
+/// a truthy-but-invalid Date (same reference pattern as Edit Child's
+/// parseDateOfBirth). The sole caller (events [id]/edit.tsx) already
+/// pre-sanitizes via formatForDisplay before this ever sees it, but this
+/// guards the component itself rather than relying on every future caller
+/// doing the same.
+function parseInitialDateTime(value: string | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export interface EventFormValues {
   childId: string;
   title: string;
@@ -58,12 +70,8 @@ export function EventForm({
   const [childId, setChildId] = useState(initialValues?.childId ?? children[0]?.id ?? "");
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [eventType, setEventType] = useState(initialValues?.eventType ?? "");
-  const [startDate, setStartDate] = useState<Date | null>(
-    initialValues?.startDateTime ? new Date(initialValues.startDateTime) : null,
-  );
-  const [deadlineDate, setDeadlineDate] = useState<Date | null>(
-    initialValues?.deadline ? new Date(initialValues.deadline) : null,
-  );
+  const [startDate, setStartDate] = useState<Date | null>(parseInitialDateTime(initialValues?.startDateTime));
+  const [deadlineDate, setDeadlineDate] = useState<Date | null>(parseInitialDateTime(initialValues?.deadline));
   const [description, setDescription] = useState(initialValues?.description ?? "");
   const [location, setLocation] = useState(initialValues?.location ?? "");
   const [validationError, setValidationError] = useState<string | undefined>();

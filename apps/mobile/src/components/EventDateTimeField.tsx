@@ -5,6 +5,15 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, spacing, typography } from "@edubell/ui";
 import { formatForDisplay } from "../utils/datetime";
 
+/// Guards every `value ? ... : ...` / `?? new Date()` branch below against a
+/// truthy-but-invalid Date (e.g. new Date(NaN)) — same pattern as
+/// DateOfBirthField's isValidDate. Without it, value.toISOString() on an
+/// invalid Date throws (RangeError: Invalid time value), crashing this
+/// field's render outright rather than just showing garbled text.
+function isValidDate(date: Date | null): date is Date {
+  return date !== null && !Number.isNaN(date.getTime());
+}
+
 export interface EventDateTimeFieldProps {
   label: string;
   value: Date | null;
@@ -49,7 +58,7 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
       setAndroidStep("time");
       return;
     }
-    const base = pendingDate ?? value ?? new Date();
+    const base = isValidDate(pendingDate) ? pendingDate : isValidDate(value) ? value : new Date();
     const combined = new Date(base.getFullYear(), base.getMonth(), base.getDate(), selected.getHours(), selected.getMinutes());
     onRequestClose();
     onChange(combined);
@@ -59,11 +68,14 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
     if (selected) onChange(selected);
   }
 
+  const androidPickerCandidate = androidStep === "time" ? pendingDate : value;
+  const androidPickerValue = isValidDate(androidPickerCandidate) ? androidPickerCandidate : new Date();
+
   return (
     <View style={styles.container}>
       <View style={styles.labelRow}>
         <Text style={styles.label}>{label}</Text>
-        {value ? (
+        {isValidDate(value) ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Clear ${label}`}
@@ -76,13 +88,13 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${value ? formatForDisplay(value.toISOString()) : "not set"}`}
+        accessibilityLabel={`${label}, ${isValidDate(value) ? formatForDisplay(value.toISOString()) : "not set"}`}
         onPress={openPicker}
         style={styles.field}
       >
         <Ionicons name="calendar-outline" size={18} color={colors.textMuted} style={styles.icon} />
-        <Text style={value ? styles.value : styles.placeholder}>
-          {value ? formatForDisplay(value.toISOString()) : "Tap to select date & time"}
+        <Text style={isValidDate(value) ? styles.value : styles.placeholder}>
+          {isValidDate(value) ? formatForDisplay(value.toISOString()) : "Tap to select date & time"}
         </Text>
       </Pressable>
 
@@ -92,7 +104,7 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
           Platform.OS check can't narrow for TS at the JSX call site. */}
       {visible && Platform.OS === "ios" ? (
         <>
-          <DateTimePicker value={value ?? new Date()} mode="datetime" display="inline" onChange={handleIOSChange} />
+          <DateTimePicker value={isValidDate(value) ? value : new Date()} mode="datetime" display="inline" onChange={handleIOSChange} />
           <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
             <Text style={styles.doneLabel}>Done</Text>
           </Pressable>
@@ -101,7 +113,7 @@ export function EventDateTimeField({ label, value, onChange, visible, onRequestO
       {visible && Platform.OS === "android" ? (
         <DateTimePicker
           key={androidStep}
-          value={(androidStep === "time" ? pendingDate : value) ?? new Date()}
+          value={androidPickerValue}
           mode={androidStep}
           display={androidStep === "date" ? "calendar" : "default"}
           onChange={handleAndroidChange}
