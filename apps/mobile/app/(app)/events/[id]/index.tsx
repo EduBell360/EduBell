@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Badge, Card, colors, radius, spacing, typography } from "@edubell/ui";
+import { Badge, Button, Card, colors, radius, spacing, typography } from "@edubell/ui";
 import type { AcademicEvent } from "@edubell/shared-types";
 import { apiClient } from "../../../../src/api/client";
 import { ScreenHeader } from "../../../../src/components/ScreenHeader";
@@ -103,25 +103,8 @@ export default function EventDetailsScreen() {
         </Card>
 
         <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit event"
-            hitSlop={8}
-            style={styles.editButton}
-            onPress={() => router.push(`/(app)/events/${event.id}/edit`)}
-          >
-            <Ionicons name="pencil-outline" size={20} color={colors.text} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Delete event"
-            hitSlop={8}
-            disabled={deleting}
-            style={styles.deleteButton}
-            onPress={confirmDelete}
-          >
-            {deleting ? <ActivityIndicator size="small" color={colors.danger} /> : <Ionicons name="trash-outline" size={20} color={colors.danger} />}
-          </Pressable>
+          <Button label="Edit" compact onPress={() => router.push(`/(app)/events/${event.id}/edit`)} />
+          <Button label="Delete" variant="danger" compact loading={deleting} onPress={confirmDelete} />
         </View>
       </ScrollView>
     </View>
@@ -202,23 +185,5 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     gap: spacing.sm,
     marginTop: spacing.lg,
-  },
-  editButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-  },
-  deleteButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.dangerLight,
   },
 });
