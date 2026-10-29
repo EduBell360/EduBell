@@ -130,7 +130,7 @@ describe("DocumentsService", () => {
     const docA = await service.upload(ACCOUNT_A, { buffer: await buildPdf(1), originalname: "a.pdf" });
     const docB = await service.upload(ACCOUNT_A, { buffer: await buildPdf(2), originalname: "b.pdf" });
     const child = await prisma.child.create({
-      data: { accountId: ACCOUNT_A, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null },
+      data: { accountId: ACCOUNT_A, firstName: "Amit", lastName: null, dateOfBirth: null, grade: null, schoolId: null, schoolName: null, status: "ACTIVE", deletedAt: null },
     });
     async function seedEvent(sourceDocumentId: string, status: string) {
       await prisma.event.create({

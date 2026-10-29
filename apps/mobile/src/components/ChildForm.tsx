@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Keyboard, StyleSheet, Text, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import { DateOfBirthField } from "./DateOfBirthField";
 import { GradeField } from "./GradeField";
@@ -9,6 +9,7 @@ export interface ChildFormValues {
   lastName: string;
   grade: string;
   dateOfBirth: Date;
+  schoolName: string;
 }
 
 export interface ChildFormInitialValues {
@@ -16,6 +17,7 @@ export interface ChildFormInitialValues {
   lastName?: string;
   grade?: string;
   dateOfBirth?: Date | null;
+  schoolName?: string;
 }
 
 interface ChildFormProps {
@@ -26,24 +28,34 @@ interface ChildFormProps {
   onSubmit: (values: ChildFormValues) => void;
 }
 
-/// Shared by Add Child and Edit Child — all four fields are mandatory (per
-/// explicit feedback; first name used to be the only required one). Grade
-/// is a bottom-sheet single-select (GradeField, Nursery/LKG/UKG/Grade 1-12)
+/// Shared by Add Child and Edit Child — the first four fields are mandatory
+/// (per explicit feedback; first name used to be the only required one).
+/// School name (fifth field) is plain text and optional, deliberately
+/// independent of the unbuilt school search/picker (schoolId). Grade is a
+/// bottom-sheet single-select (GradeField, Nursery/LKG/UKG/Grade 1-12)
 /// rather than free text, and date of birth is directly typeable
 /// (DateOfBirthField) with a calendar icon as an alternative — neither has
-/// a TextInput the keyboard's "next" chain can reach the normal way, so
-/// last name's submit just dismisses the keyboard.
+/// a TextInput the keyboard's "next" chain can reach the normal way, so the
+/// chain jumps straight from last name to school name (the next real text
+/// field), and school name's submit dismisses the keyboard.
 export function ChildForm({ initialValues, submitLabel, submitting, error, onSubmit }: ChildFormProps) {
   const [firstName, setFirstName] = useState(initialValues?.firstName ?? "");
   const [lastName, setLastName] = useState(initialValues?.lastName ?? "");
   const [grade, setGrade] = useState(initialValues?.grade ?? "");
   const [dateOfBirth, setDateOfBirth] = useState<Date | null>(initialValues?.dateOfBirth ?? null);
+  const [schoolName, setSchoolName] = useState(initialValues?.schoolName ?? "");
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [validationError, setValidationError] = useState<string | undefined>();
 
-  const lastNameRef = useRef<TextInput>(null);
+  const lastNameRef = useRef<TextInputInstance>(null);
+  const schoolNameRef = useRef<TextInputInstance>(null);
 
-  const isComplete = Boolean(firstName.trim() && lastName.trim() && grade.trim() && dateOfBirth);
+  // !dateOfBirth alone only catches null — a truthy-but-invalid Date (e.g.
+  // from a malformed stored value) would otherwise slip through as
+  // "complete" and get submitted, corrupting the record with a "NaN"-based
+  // ISO string on save.
+  const dateOfBirthValid = dateOfBirth !== null && !Number.isNaN(dateOfBirth.getTime());
+  const isComplete = Boolean(firstName.trim() && lastName.trim() && grade.trim() && dateOfBirthValid);
 
   function openDatePicker() {
     Keyboard.dismiss();
@@ -63,12 +75,12 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
       setValidationError("Grade is required.");
       return;
     }
-    if (!dateOfBirth) {
+    if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime())) {
       setValidationError("Date of birth is required.");
       return;
     }
     setValidationError(undefined);
-    onSubmit({ firstName: firstName.trim(), lastName: lastName.trim(), grade: grade.trim(), dateOfBirth });
+    onSubmit({ firstName: firstName.trim(), lastName: lastName.trim(), grade: grade.trim(), dateOfBirth, schoolName: schoolName.trim() });
   }
 
   return (
@@ -88,8 +100,9 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
         value={lastName}
         onChangeText={setLastName}
         placeholder="Sharma"
-        returnKeyType="done"
-        onSubmitEditing={() => Keyboard.dismiss()}
+        returnKeyType="next"
+        onSubmitEditing={() => schoolNameRef.current?.focus()}
+        blurOnSubmit={false}
       />
       <GradeField label="Grade" value={grade} onChange={setGrade} />
       <DateOfBirthField
@@ -100,6 +113,16 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
         onRequestOpen={openDatePicker}
         onRequestClose={() => setShowDatePicker(false)}
       />
+      <TextField
+        ref={schoolNameRef}
+        label="School name"
+        value={schoolName}
+        onChangeText={setSchoolName}
+        placeholder="Exact school name as per circulars"
+        returnKeyType="done"
+        onSubmitEditing={() => Keyboard.dismiss()}
+      />
+      <Text style={styles.tooltip}>Make sure your child’s school name is entered correctly.</Text>
 
       {(validationError ?? error) ? <Text style={styles.error}>{validationError ?? error}</Text> : null}
       <Button label={submitLabel} onPress={handleSubmit} loading={submitting} disabled={!isComplete} />
@@ -109,6 +132,12 @@ export function ChildForm({ initialValues, submitLabel, submitting, error, onSub
 
 const styles = StyleSheet.create({
   container: {},
+  tooltip: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: -spacing.sm,
+    marginBottom: spacing.md,
+  },
   error: {
     ...typography.caption,
     color: colors.danger,

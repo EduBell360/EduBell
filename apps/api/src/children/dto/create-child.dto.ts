@@ -28,4 +28,12 @@ export class CreateChildDto {
   @IsOptional()
   @IsUUID()
   schoolId?: string;
+
+  /// Free-text school name — plain text for now, deliberately independent
+  /// of schoolId (a real school search/picker is still out of scope).
+  @ApiPropertyOptional({ example: "Delhi Public School" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  schoolName?: string;
 }

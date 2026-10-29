@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Keyboard, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { router } from "expo-router";
 import { Button, TextField, colors, spacing, typography } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
@@ -20,6 +20,7 @@ export default function EditProfileScreen() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
+  const emailRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     apiClient
@@ -67,14 +68,25 @@ export default function EditProfileScreen() {
     <View style={styles.screen}>
       <ScreenHeader title="Edit Profile" mode="back" />
       <View style={styles.container}>
-        <TextField label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="Priya Sharma" />
         <TextField
+          label="Display name"
+          value={displayName}
+          onChangeText={setDisplayName}
+          placeholder="Priya Sharma"
+          returnKeyType="next"
+          onSubmitEditing={() => emailRef.current?.focus()}
+          blurOnSubmit={false}
+        />
+        <TextField
+          ref={emailRef}
           label="Email (optional)"
           value={email}
           onChangeText={setEmail}
           placeholder="priya@example.com"
           keyboardType="email-address"
           autoCapitalize="none"
+          returnKeyType="done"
+          onSubmitEditing={() => Keyboard.dismiss()}
         />
         <View style={styles.phoneField}>
           <Text style={styles.phoneLabel}>Phone number</Text>

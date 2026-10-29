@@ -1,9 +1,21 @@
-import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Keyboard, ScrollView, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import { Button, ChipSelect, TextField, colors, spacing, typography, type ChipOption } from "@edubell/ui";
 import type { Child } from "@edubell/shared-types";
 import { EventDateTimeField } from "./EventDateTimeField";
 import { MANUAL_EVENT_CATEGORY_OPTIONS } from "../utils/event-type-labels";
+
+/// Parses an initial ISO date/time string into a real Date, or null — never
+/// a truthy-but-invalid Date (same reference pattern as Edit Child's
+/// parseDateOfBirth). The sole caller (events [id]/edit.tsx) already
+/// pre-sanitizes via formatForDisplay before this ever sees it, but this
+/// guards the component itself rather than relying on every future caller
+/// doing the same.
+function parseInitialDateTime(value: string | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 export interface EventFormValues {
   childId: string;
@@ -58,17 +70,20 @@ export function EventForm({
   const [childId, setChildId] = useState(initialValues?.childId ?? children[0]?.id ?? "");
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [eventType, setEventType] = useState(initialValues?.eventType ?? "");
-  const [startDate, setStartDate] = useState<Date | null>(
-    initialValues?.startDateTime ? new Date(initialValues.startDateTime) : null,
-  );
-  const [deadlineDate, setDeadlineDate] = useState<Date | null>(
-    initialValues?.deadline ? new Date(initialValues.deadline) : null,
-  );
+  const [startDate, setStartDate] = useState<Date | null>(parseInitialDateTime(initialValues?.startDateTime));
+  const [deadlineDate, setDeadlineDate] = useState<Date | null>(parseInitialDateTime(initialValues?.deadline));
   const [description, setDescription] = useState(initialValues?.description ?? "");
   const [location, setLocation] = useState(initialValues?.location ?? "");
   const [validationError, setValidationError] = useState<string | undefined>();
   // Only one of the two date pickers is open at a time.
   const [openDateField, setOpenDateField] = useState<"start" | "deadline" | null>(null);
+
+  // Title's "next" jumps straight to Description, skipping the ChipSelect/
+  // date-picker controls in between (neither is a TextInput the keyboard's
+  // "next" chain can reach). Description is multiline, so its own return
+  // key stays default (inserts a newline rather than chaining onward) —
+  // Location, the last text field, is reached by tapping it manually.
+  const descriptionRef = useRef<TextInputInstance>(null);
 
   function handleSubmit() {
     if (!childId) {
@@ -108,7 +123,15 @@ export function EventForm({
         value={childId || null}
         onChange={setChildId}
       />
-      <TextField label="Title" value={title} onChangeText={setTitle} placeholder="Mathematics Examination" />
+      <TextField
+        label="Title"
+        value={title}
+        onChangeText={setTitle}
+        placeholder="Mathematics Examination"
+        returnKeyType="next"
+        onSubmitEditing={() => descriptionRef.current?.focus()}
+        blurOnSubmit={false}
+      />
       <ChipSelect label="Category" options={categoryOptions} value={eventType || null} onChange={setEventType} />
       <EventDateTimeField
         label="Start date/time (optional)"
@@ -127,13 +150,21 @@ export function EventForm({
         onRequestClose={() => setOpenDateField(null)}
       />
       <TextField
+        ref={descriptionRef}
         label="Description (optional)"
         value={description}
         onChangeText={setDescription}
         placeholder="Chapters: Fractions, Decimals and Geometry"
         multiline
       />
-      <TextField label="Location (optional)" value={location} onChangeText={setLocation} placeholder="Room 4" />
+      <TextField
+        label="Location (optional)"
+        value={location}
+        onChangeText={setLocation}
+        placeholder="Room 4"
+        returnKeyType="done"
+        onSubmitEditing={() => Keyboard.dismiss()}
+      />
 
       {(validationError ?? error) ? <Text style={styles.error}>{validationError ?? error}</Text> : null}
       <Button label={submitLabel} onPress={handleSubmit} loading={submitting} />

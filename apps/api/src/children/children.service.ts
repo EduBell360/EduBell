@@ -12,6 +12,7 @@ interface ChildRow {
   dateOfBirth: Date | null;
   grade: string | null;
   schoolId: string | null;
+  schoolName: string | null;
   status: string;
   createdAt: Date;
 }
@@ -45,6 +46,7 @@ export class ChildrenService {
         dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
         grade: dto.grade ?? null,
         schoolId: dto.schoolId ?? null,
+        schoolName: dto.schoolName ?? null,
         status: "ACTIVE",
         deletedAt: null,
       },
@@ -65,6 +67,7 @@ export class ChildrenService {
     if (dto.dateOfBirth !== undefined) data.dateOfBirth = new Date(dto.dateOfBirth);
     if (dto.grade !== undefined) data.grade = dto.grade;
     if (dto.schoolId !== undefined) data.schoolId = dto.schoolId;
+    if (dto.schoolName !== undefined) data.schoolName = dto.schoolName;
 
     const updated = await this.prisma.child.update({ where: { id: existing.id }, data });
     return this.toResponseDto(updated);
@@ -121,6 +124,7 @@ export class ChildrenService {
       dateOfBirth: child.dateOfBirth,
       grade: child.grade,
       schoolId: child.schoolId,
+      schoolName: child.schoolName,
       status: child.status as ChildResponseDto["status"],
       createdAt: child.createdAt,
     };

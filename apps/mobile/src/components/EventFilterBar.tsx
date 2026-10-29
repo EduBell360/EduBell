@@ -49,6 +49,7 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
         <FilterDropdown
           label="Date"
           placeholder="All dates"
+          flexGrow={1.3}
           options={DATE_PRESET_OPTIONS}
           selected={filters.datePreset ? [filters.datePreset] : []}
           onChange={(values) => onChange({ ...filters, datePreset: (values[0] as DatePreset | undefined) ?? null })}
@@ -56,6 +57,7 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
         <FilterDropdown
           label="Type"
           placeholder="All types"
+          flexGrow={1.3}
           multiSelect
           options={ALL_EVENT_CATEGORY_OPTIONS}
           selected={filters.eventTypes}
@@ -83,7 +85,11 @@ export function EventFilterBar({ filters, onChange, children }: EventFilterBarPr
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: spacing.lg,
+    // Tighter than the lg used elsewhere in this header band — the filter
+    // row needs every bit of width it can get for "Date: All dates"/
+    // "Type: All types" to fit without clipping (reported: "a lot of
+    // unused space on both sides of filters, use it").
+    paddingHorizontal: spacing.sm,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xs,
   },

@@ -13,6 +13,11 @@ export interface ButtonProps {
   /// reference design (e.g. Monthly View's "Show details") without
   /// changing every other Button call site.
   pill?: boolean;
+  /// Tighter padding/min-height — for a row of secondary actions (e.g. Edit/
+  /// Delete on a details screen) that shouldn't stretch to full-button size
+  /// the way a screen's one primary CTA does, while keeping the same
+  /// rounded-rect shape and variant colors as every other button.
+  compact?: boolean;
 }
 
 const SPINNER_COLOR: Record<NonNullable<ButtonProps["variant"]>, string> = {
@@ -24,7 +29,7 @@ const SPINNER_COLOR: Record<NonNullable<ButtonProps["variant"]>, string> = {
 
 /// Shared action primitive — expand variants only as real screens need
 /// them. Not a full design system.
-export function Button({ label, onPress, variant = "primary", disabled = false, loading = false, pill = false }: ButtonProps) {
+export function Button({ label, onPress, variant = "primary", disabled = false, loading = false, pill = false, compact = false }: ButtonProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -35,6 +40,7 @@ export function Button({ label, onPress, variant = "primary", disabled = false, 
         styles.base,
         styles[variant],
         pill && styles.pill,
+        compact && styles.compact,
         (disabled || loading) && styles.disabled,
         pressed && !disabled && !loading && styles.pressed,
       ]}
@@ -42,7 +48,7 @@ export function Button({ label, onPress, variant = "primary", disabled = false, 
       {loading ? (
         <ActivityIndicator color={SPINNER_COLOR[variant]} />
       ) : (
-        <Text style={[styles.label, styles[labelStyleKey(variant)]]}>{label}</Text>
+        <Text style={[styles.label, styles[labelStyleKey(variant)], compact && styles.compactLabel]}>{label}</Text>
       )}
     </Pressable>
   );
@@ -82,6 +88,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     ...shadow.raised,
   },
+  compact: {
+    minHeight: 40,
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.md,
+  },
   disabled: {
     opacity: 0.5,
   },
@@ -90,6 +101,9 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.bodyBold,
+  },
+  compactLabel: {
+    fontSize: 14,
   },
   primaryLabel: {
     color: colors.primaryText,

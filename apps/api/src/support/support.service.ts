@@ -3,7 +3,12 @@ import { AppConfigService } from "../config/app-config.service";
 import type { AccountContext } from "../common/decorators/current-account.decorator";
 import { detectFileType } from "../documents/magic-byte-detector";
 import { EMAIL_PROVIDER, type EmailAttachment, type EmailProvider } from "../providers/email/email-provider.interface";
-import type { CreateSupportRequestDto } from "./dto/create-support-request.dto";
+import { SupportRequestCategory, type CreateSupportRequestDto } from "./dto/create-support-request.dto";
+
+const CATEGORY_SUBJECT_LABEL: Record<SupportRequestCategory, string> = {
+  [SupportRequestCategory.PROBLEM]: "support request",
+  [SupportRequestCategory.FEEDBACK]: "feedback",
+};
 
 /// Support attachments are image/screenshot only (spec: "upload from
 /// gallery... allow image and screenshot type") — no PDF, unlike general
@@ -26,11 +31,12 @@ export class SupportService {
 
   async submit(account: AccountContext, dto: CreateSupportRequestDto, file: Express.Multer.File | undefined): Promise<void> {
     const attachments = file ? [this.validateAttachment(file)] : undefined;
+    const category = dto.category ?? SupportRequestCategory.PROBLEM;
 
     await this.emailProvider.sendMessage({
       to: this.config.get("SUPPORT_EMAIL"),
       replyTo: dto.email,
-      subject: `EduBell support request from ${dto.email}`,
+      subject: `EduBell ${CATEGORY_SUBJECT_LABEL[category]} from ${dto.email}`,
       text: [
         `Contact email: ${dto.email}`,
         `Account: ${account.email} (${account.phoneNumber})`,

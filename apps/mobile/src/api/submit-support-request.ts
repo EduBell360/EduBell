@@ -2,9 +2,12 @@ import { ApiError } from "@edubell/api-client";
 import { File, UploadType } from "expo-file-system";
 import { apiBaseUrl, apiClient, tokenStorage } from "./client";
 
+export type SupportRequestCategory = "PROBLEM" | "FEEDBACK";
+
 export interface SupportRequestInput {
   email: string;
   description: string;
+  category: SupportRequestCategory;
   attachment?: { uri: string; name: string; mimeType: string };
 }
 
@@ -17,7 +20,7 @@ export interface SupportRequestInput {
 /// description ride in the same multipart request as the image.
 export async function submitSupportRequest(input: SupportRequestInput): Promise<void> {
   if (!input.attachment) {
-    await apiClient.post("/support", { email: input.email, description: input.description });
+    await apiClient.post("/support", { email: input.email, description: input.description, category: input.category });
     return;
   }
 
@@ -26,7 +29,7 @@ export async function submitSupportRequest(input: SupportRequestInput): Promise<
     uploadType: UploadType.MULTIPART,
     fieldName: "file",
     mimeType: input.attachment.mimeType,
-    parameters: { email: input.email, description: input.description },
+    parameters: { email: input.email, description: input.description, category: input.category },
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   const response = await task.uploadAsync();

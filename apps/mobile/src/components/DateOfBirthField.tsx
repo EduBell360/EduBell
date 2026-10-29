@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { colors, radius, spacing, typography } from "@edubell/ui";
@@ -18,6 +18,16 @@ export interface DateOfBirthFieldProps {
   onRequestClose: () => void;
 }
 
+/// Guards every `value ? ... : ...` branch below against a truthy-but-
+/// invalid Date (e.g. `new Date("")`/`new Date(NaN)`) — plain `!value`
+/// only catches `null`, so an invalid-but-non-null Date previously fell
+/// through to formatDDMMYYYY and rendered a garbled "NaN"-based string
+/// (reported: a child with no birth date on file showing garbage instead
+/// of the DD/MM/YYYY placeholder).
+function isValidDate(date: Date | null): date is Date {
+  return date !== null && !Number.isNaN(date.getTime());
+}
+
 function formatDDMMYYYY(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
@@ -30,10 +40,15 @@ function digitsToDisplay(digits: string): string {
   return [day, month, year].filter(Boolean).join("/");
 }
 
-/// Parses an 8-digit DD/MM/YYYY buffer into a real, non-future Date, or
-/// null if it doesn't form one (bad calendar date, or in the future).
-function parseDigits(digits: string): Date | null {
-  if (digits.length !== 8) return null;
+type ParseDigitsResult = { ok: true; date: Date } | { ok: false; reason: "invalid" | "future" };
+
+/// Parses an 8-digit DD/MM/YYYY buffer into a real, non-future Date —
+/// distinguishes *why* it failed (a plain impossible date, like 55/55/2022,
+/// vs. a real but future date) so the caller can show the right message
+/// instead of a combined "invalid, not in the future" string that's wrong
+/// for either failure on its own (reported: 55/55/2022 — not a future date
+/// at all — showed "...not in the future").
+function parseDigits(digits: string): ParseDigitsResult {
   const day = Number(digits.slice(0, 2));
   const month = Number(digits.slice(2, 4));
   const year = Number(digits.slice(4, 8));
@@ -41,9 +56,9 @@ function parseDigits(digits: string): Date | null {
   // Reject overflowed values (e.g. 31/02/2020 rolling into March) — a valid
   // calendar date round-trips back to the same day/month/year.
   const roundTrips = date.getDate() === day && date.getMonth() === month - 1 && date.getFullYear() === year;
-  if (!roundTrips) return null;
-  if (date.getTime() > Date.now()) return null;
-  return date;
+  if (!roundTrips) return { ok: false, reason: "invalid" };
+  if (date.getTime() > Date.now()) return { ok: false, reason: "future" };
+  return { ok: true, date };
 }
 
 /// Date-of-birth field for Add Child — a directly-typeable DD/MM/YYYY text
@@ -51,12 +66,12 @@ function parseDigits(digits: string): Date | null {
 /// calendar icon that still opens the native date picker for tap-to-pick.
 /// Both paths write to the same `value`/`onChange` so they stay in sync.
 export function DateOfBirthField({ label, value, onChange, error, visible, onRequestOpen, onRequestClose }: DateOfBirthFieldProps) {
-  const [digits, setDigits] = useState(value ? formatDDMMYYYY(value).replace(/\//g, "") : "");
+  const [digits, setDigits] = useState(isValidDate(value) ? formatDDMMYYYY(value).replace(/\//g, "") : "");
   const [typedError, setTypedError] = useState<string | undefined>();
 
   // Keep the typed buffer in sync when the picker (not typing) changes value.
   useEffect(() => {
-    setDigits(value ? formatDDMMYYYY(value).replace(/\//g, "") : "");
+    setDigits(isValidDate(value) ? formatDDMMYYYY(value).replace(/\//g, "") : "");
     setTypedError(undefined);
   }, [value]);
 
@@ -67,29 +82,26 @@ export function DateOfBirthField({ label, value, onChange, error, visible, onReq
       setTypedError(undefined);
       return;
     }
-    const parsed = parseDigits(nextDigits);
-    if (!parsed) {
-      setTypedError("Enter a valid date, not in the future.");
+    const result = parseDigits(nextDigits);
+    if (!result.ok) {
+      setTypedError(result.reason === "future" ? "Date of birth cannot be in the future." : "Enter a valid date.");
       return;
     }
     setTypedError(undefined);
-    onChange(parsed);
+    onChange(result.date);
   }
 
-  function handlePickerChange(event: DateTimePickerEvent, selected?: Date) {
-    if (Platform.OS === "android") {
-      // Android's "default" display is a real modal dialog (OK/Cancel) that
-      // closes itself exactly once — "dismissed" means cancelled, "set"
-      // means confirmed. (The previous "calendar" display was an inline
-      // CalendarView, not a self-dismissing dialog — every tap while
-      // navigating year/month/day fired its own "set" event, closing the
-      // picker mid-navigation. "default" still renders as a calendar grid
-      // on modern Android, just wrapped in a proper dialog.)
-      onRequestClose();
-      if (event.type === "set" && selected) onChange(selected);
-      return;
-    }
-    // iOS's "inline" display stays open (embedded, not a popup) until "Done".
+  // "spinner" (day/month/year wheels, both platforms) stays embedded and
+  // streams onChange continuously as any wheel turns — same on iOS and
+  // Android — rather than firing once on a dialog's own OK/Cancel, so there
+  // is no platform branch here, just a single explicit "Done" button below
+  // to close it (see the per-explicit-feedback rationale on the render
+  // side: a calendar-grid display makes picking a year far in the past,
+  // like a birth year, a tedious month-by-month swipe, and tapping its
+  // month/year header to fast-forward only ever lands back on month/year —
+  // a day still has to be tapped separately. Spinner wheels pick day, month
+  // and year together in one motion).
+  function handlePickerChange(_event: DateTimePickerEvent, selected?: Date) {
     if (selected) onChange(selected);
   }
 
@@ -121,17 +133,15 @@ export function DateOfBirthField({ label, value, onChange, error, visible, onReq
       {visible ? (
         <>
           <DateTimePicker
-            value={value ?? new Date()}
+            value={isValidDate(value) ? value : new Date()}
             mode="date"
-            display={Platform.OS === "ios" ? "inline" : "default"}
+            display="spinner"
             maximumDate={new Date()}
             onChange={handlePickerChange}
           />
-          {Platform.OS === "ios" ? (
-            <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
-              <Text style={styles.doneLabel}>Done</Text>
-            </Pressable>
-          ) : null}
+          <Pressable style={styles.doneButton} onPress={onRequestClose} accessibilityRole="button">
+            <Text style={styles.doneLabel}>Done</Text>
+          </Pressable>
         </>
       ) : null}
     </View>

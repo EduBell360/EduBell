@@ -1,14 +1,32 @@
-import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, type TextInputInstance, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
-import { Button, TextField, colors, radius, spacing, typography } from "@edubell/ui";
+import { Button, ChipSelect, TextField, colors, radius, spacing, typography, type ChipOption } from "@edubell/ui";
 import { ApiError } from "@edubell/api-client";
-import { submitSupportRequest } from "../../../src/api/submit-support-request";
+import { submitSupportRequest, type SupportRequestCategory } from "../../../src/api/submit-support-request";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 
 const DESCRIPTION_MAX_LENGTH = 600;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB — mirrors the API's SUPPORT_MAX_ATTACHMENT_SIZE_BYTES default
+
+const CATEGORY_OPTIONS: ChipOption[] = [
+  { value: "PROBLEM", label: "Report a problem" },
+  { value: "FEEDBACK", label: "Share feedback" },
+];
+
+const CATEGORY_COPY: Record<SupportRequestCategory, { subheading: string; descriptionLabel: string; descriptionPlaceholder: string }> = {
+  PROBLEM: {
+    subheading: "Tell us what's wrong and our team will get back to you shortly.",
+    descriptionLabel: "Problem description",
+    descriptionPlaceholder: "Describe the issue you're facing…",
+  },
+  FEEDBACK: {
+    subheading: "We'd love to hear your thoughts on EduBell 360.",
+    descriptionLabel: "Your feedback",
+    descriptionPlaceholder: "Tell us what you liked, or what we could do better…",
+  },
+};
 
 interface Attachment {
   uri: string;
@@ -18,21 +36,29 @@ interface Attachment {
 
 /// Contact Us (drawer item) — a real support form (Part replacing the old
 /// "go visit edubell360.com" static screen) that emails support@edubell360.com
-/// directly via the new backend Support module. "Existing or alternate
-/// email" is a free-typed field rather than always using the signed-in
-/// account's own registered email, since the parent may want a reply sent
-/// somewhere else. Attachment is optional, single image/screenshot only,
-/// capped client-side at MAX_ATTACHMENT_BYTES to fail fast before ever
-/// starting the upload — the server enforces the same cap independently
+/// directly via the new backend Support module. A "Report a problem"/"Share
+/// feedback" chip selector (per explicit instruction: the form previously
+/// only ever framed itself around problems) swaps the subheading/field
+/// copy and tags the email's category, so the single description field
+/// never has to awkwardly ask "describe the issue" when what's being typed
+/// is a compliment or a suggestion. "Existing or alternate email" is a
+/// free-typed field rather than always using the signed-in account's own
+/// registered email, since the parent may want a reply sent somewhere
+/// else. Attachment is optional, single image/screenshot only, capped
+/// client-side at MAX_ATTACHMENT_BYTES to fail fast before ever starting
+/// the upload — the server enforces the same cap independently
 /// (SUPPORT_MAX_ATTACHMENT_SIZE_BYTES) since a client-side check alone is
 /// never trusted (same posture as document upload elsewhere in this app).
 export default function ContactUsScreen() {
+  const [category, setCategory] = useState<SupportRequestCategory>("PROBLEM");
   const [email, setEmail] = useState("");
   const [description, setDescription] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [submitted, setSubmitted] = useState(false);
+  const descriptionRef = useRef<TextInputInstance>(null);
+  const copy = CATEGORY_COPY[category];
 
   async function handlePickFromGallery() {
     setError(undefined);
@@ -62,12 +88,17 @@ export default function ContactUsScreen() {
       return;
     }
     if (!description.trim()) {
-      setError("Please describe the problem.");
+      setError(category === "FEEDBACK" ? "Please share your feedback." : "Please describe the problem.");
       return;
     }
     setSubmitting(true);
     try {
-      await submitSupportRequest({ email: email.trim(), description: description.trim(), attachment: attachment ?? undefined });
+      await submitSupportRequest({
+        email: email.trim(),
+        description: description.trim(),
+        category,
+        attachment: attachment ?? undefined,
+      });
       setSubmitted(true);
     } catch (err) {
       setError(
@@ -96,7 +127,9 @@ export default function ContactUsScreen() {
     <View style={styles.screen}>
       <ScreenHeader title="Contact Us" mode="menu" />
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.subheading}>Tell us what's wrong and our team will get back to you shortly.</Text>
+        <ChipSelect label="What's this about?" options={CATEGORY_OPTIONS} value={category} onChange={(value) => setCategory(value as SupportRequestCategory)} />
+
+        <Text style={styles.subheading}>{copy.subheading}</Text>
 
         <TextField
           label="Existing or alternate email"
@@ -107,11 +140,15 @@ export default function ContactUsScreen() {
           value={email}
           onChangeText={setEmail}
           editable={!submitting}
+          returnKeyType="next"
+          onSubmitEditing={() => descriptionRef.current?.focus()}
+          blurOnSubmit={false}
         />
 
         <TextField
-          label="Problem description"
-          placeholder="Describe the issue you're facing…"
+          ref={descriptionRef}
+          label={copy.descriptionLabel}
+          placeholder={copy.descriptionPlaceholder}
           multiline
           numberOfLines={6}
           maxLength={DESCRIPTION_MAX_LENGTH}

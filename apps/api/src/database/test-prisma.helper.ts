@@ -301,6 +301,7 @@ export interface FakeChild {
   dateOfBirth: Date | null;
   grade: string | null;
   schoolId: string | null;
+  schoolName: string | null;
   status: string;
   createdAt: Date;
   updatedAt: Date;

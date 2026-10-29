@@ -70,7 +70,7 @@ export default function NotificationPreferencesScreen() {
         <Card style={styles.row}>
           <View style={styles.rowText}>
             <Text style={styles.rowTitle}>WhatsApp weekly summary</Text>
-            <Text style={styles.rowNote}>A Friday evening recap of the coming week's events.</Text>
+            <Text style={styles.rowNote}>Get a summary of next week's events, once a week.</Text>
           </View>
           <Switch
             value={preferences.whatsappWeeklySummaryOptIn}

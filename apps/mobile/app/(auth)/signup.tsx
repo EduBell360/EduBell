@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { Button, colors, radius, spacing, typography } from "@edubell/ui";
+import { Button, colors, spacing, typography } from "@edubell/ui";
 import { GoogleSignInButton } from "../../src/components/GoogleSignInButton";
 import { IdentifierOtpForm, OrDivider } from "../../src/components/IdentifierOtpForm";
 
@@ -20,9 +19,7 @@ export default function SignupScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.brandMark}>
-        <Ionicons name="school" size={30} color={colors.primaryText} />
-      </View>
+      <Image source={require("../../assets/icon.png")} style={styles.brandMark} />
 
       <Text style={styles.heading}>Create your account</Text>
       <Text style={styles.subheading}>Enter your phone number or email — we'll text or email you a code</Text>
@@ -49,12 +46,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   brandMark: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.lg,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
+    width: 80,
+    height: 80,
+    alignSelf: "center",
     marginBottom: spacing.lg,
   },
   heading: {

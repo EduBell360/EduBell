@@ -82,26 +82,36 @@ export function MonthGridCalendar({ monthAnchor, events, children: _children, fr
                   screenshot: only has-events/today/selected days get a ring
                   or fill, plain days stay bare text) rather than the whole
                   square cell being tinted. Fill priority: holiday (a
-                  specific, rarer fact) > today (orientation marker, now a
-                  full fill rather than a hard-to-see border) > plain
-                  has-events > no fill. Selected is a border ring layered on
-                  top of whichever fill applies. */}
-              <View
-                style={[
-                  styles.dayBadge,
-                  hasHoliday ? styles.dayBadgeHoliday : isToday ? styles.dayBadgeToday : hasEvents ? styles.dayBadgeActive : null,
-                  isSelected && styles.dayBadgeSelected,
-                ]}
-              >
-                <Text
+                  specific, rarer fact) > has-events > no fill — today used to
+                  take over the fill too, which hid a has-events day's own
+                  color the moment it was also today (reported: "today's
+                  events not visible from color coding"). Today is now a
+                  separate yellow ring drawn around the badge. The
+                  selected-day border is suppressed on today specifically —
+                  today defaults to selected on load, so the dark-green
+                  selected ring stacked with the yellow today ring produced
+                  two concentric borders squeezing out any visible fill at
+                  this badge size (reported: "doesn't show green filled, just
+                  a green border and a yellow border"). The yellow ring alone
+                  already marks today as the active day, so no separate
+                  selected indicator is needed on top of it. */}
+              <View style={[styles.todayRing, isToday && styles.todayRingVisible]}>
+                <View
                   style={[
-                    styles.dayLabel,
-                    (hasHoliday || isToday || hasEvents) &&
-                      (hasHoliday ? styles.dayLabelHoliday : isToday ? styles.dayLabelToday : styles.dayLabelActive),
+                    styles.dayBadge,
+                    hasHoliday ? styles.dayBadgeHoliday : hasEvents ? styles.dayBadgeActive : null,
+                    isSelected && !isToday && styles.dayBadgeSelected,
                   ]}
                 >
-                  {cell.day}
-                </Text>
+                  <Text
+                    style={[
+                      styles.dayLabel,
+                      (hasHoliday || hasEvents) && (hasHoliday ? styles.dayLabelHoliday : styles.dayLabelActive),
+                    ]}
+                  >
+                    {cell.day}
+                  </Text>
+                </View>
               </View>
             </Pressable>
           );
@@ -112,7 +122,7 @@ export function MonthGridCalendar({ monthAnchor, events, children: _children, fr
         <LegendSwatch color={colors.primary} label="Has events" />
         <LegendSwatch color={HOLIDAY_RED} label="Holiday" />
         <LegendSwatch color={colors.brandBackground} label="No events" />
-        <LegendSwatch color={colors.accentBlue} label="Today" />
+        <LegendSwatch color={colors.accentYellow} label="Today" ring />
       </View>
 
       <View style={styles.eventsSection}>
@@ -142,10 +152,10 @@ export function MonthGridCalendar({ monthAnchor, events, children: _children, fr
   );
 }
 
-function LegendSwatch({ color, label }: { color: string; label: string }) {
+function LegendSwatch({ color, label, ring = false }: { color: string; label: string; ring?: boolean }) {
   return (
     <View style={styles.legendItem}>
-      <View style={[styles.legendDot, { backgroundColor: color }]} />
+      <View style={[styles.legendDot, ring ? { borderWidth: 2, borderColor: color } : { backgroundColor: color }]} />
       <Text style={styles.legendLabel}>{label}</Text>
     </View>
   );
@@ -178,6 +188,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Wraps dayBadge with a transparent ring by default so toggling isToday
+  // only swaps border color/width, never the box's size/position in the
+  // grid — the ring sits just outside the badge (padding) rather than on
+  // it, so it stays visible underneath the badge's own fill and the
+  // selected-day border ring (both layered on the badge itself, one level
+  // in) regardless of which fill color the day has.
+  todayRing: {
+    padding: 2,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  todayRingVisible: {
+    borderColor: colors.accentYellow,
+  },
   dayBadge: {
     width: 34,
     height: 34,
@@ -190,11 +215,6 @@ const styles = StyleSheet.create({
   },
   dayBadgeHoliday: {
     backgroundColor: HOLIDAY_RED,
-  },
-  // A full fill (not a border) — the previous border-only ring was too
-  // faint to notice at this badge size (explicit feedback).
-  dayBadgeToday: {
-    backgroundColor: colors.accentBlue,
   },
   dayBadgeSelected: {
     borderWidth: 2,
@@ -209,10 +229,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   dayLabelHoliday: {
-    color: colors.primaryText,
-    fontWeight: "700",
-  },
-  dayLabelToday: {
     color: colors.primaryText,
     fontWeight: "700",
   },

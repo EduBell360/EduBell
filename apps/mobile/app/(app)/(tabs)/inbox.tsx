@@ -4,6 +4,7 @@ import { router, useFocusEffect } from "expo-router";
 import { ScreenPlaceholder, colors, spacing } from "@edubell/ui";
 import type { AcademicDocument } from "@edubell/shared-types";
 import { apiClient } from "../../../src/api/client";
+import { AddEventHeaderButton } from "../../../src/components/AddEventHeaderButton";
 import { ScreenHeader } from "../../../src/components/ScreenHeader";
 import { InboxDocumentRow } from "../../../src/components/InboxDocumentRow";
 
@@ -34,7 +35,7 @@ export default function InboxScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="Inbox" mode="menu" />
+      <ScreenHeader title="Inbox" mode="menu" trailing={<AddEventHeaderButton />} />
       {loading && documents === null ? (
         <View style={styles.centered}>
           <ActivityIndicator color={colors.primary} />

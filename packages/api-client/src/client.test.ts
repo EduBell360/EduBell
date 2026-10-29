@@ -63,6 +63,39 @@ describe("ApiClient", () => {
     await expect(client.get("/children")).rejects.toBeInstanceOf(ApiError);
   });
 
+  it("retries once with a refreshed token when onUnauthorized resolves one", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401))
+      .mockResolvedValueOnce(jsonResponse({ id: "1" }));
+    let token = "stale-token";
+    const client = new ApiClient({
+      baseUrl: "http://api.test",
+      getAccessToken: async () => token,
+      onUnauthorized: async () => {
+        token = "fresh-token";
+        return token;
+      },
+    });
+
+    const result = await client.get<{ id: string }>("/children");
+
+    expect(result).toEqual({ id: "1" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer fresh-token");
+  });
+
+  it("throws the original 401 when onUnauthorized can't refresh", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ message: "Unauthorized" }, 401));
+    const client = new ApiClient({
+      baseUrl: "http://api.test",
+      getAccessToken: async () => "stale-token",
+      onUnauthorized: async () => null,
+    });
+
+    await expect(client.get("/children")).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not attempt to parse a non-JSON response body", async () => {
     // No content-type header at all (as a real 204 No Content would send) —
     // exercises the same "skip JSON parsing" branch without hitting

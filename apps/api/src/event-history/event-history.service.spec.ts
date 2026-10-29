@@ -14,7 +14,7 @@ function buildService() {
 
 async function seedEventForAccount(prisma: FakePrismaService, accountId: string) {
   const child = await prisma.child.create({
-    data: { accountId, firstName: "Riya", lastName: null, dateOfBirth: null, grade: null, schoolId: null, status: "ACTIVE", deletedAt: null },
+    data: { accountId, firstName: "Riya", lastName: null, dateOfBirth: null, grade: null, schoolId: null, schoolName: null, status: "ACTIVE", deletedAt: null },
   });
   const event = await prisma.event.create({
     data: {
