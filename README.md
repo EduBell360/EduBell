@@ -1591,3 +1591,17 @@ wasn't justified):
   `document.scan.requested` rows) — **not yet verified against a real
   scale-from-zero event on staging**, worth confirming directly (upload a
   document while the worker is scaled to zero, watch it wake up).
+
+**2026-10-29 — KEDA scale-from-zero bug found and fixed** (ad hoc fix,
+outside the numbered roadmap): the above caveat turned out to hide a real
+bug. A paste-text upload sat stuck indefinitely on staging — the
+`postgres-queue-scale` rule's query only counted pending
+`document.scan.requested` rows, but paste-text skips scanning entirely and
+enqueues straight onto `document.process.requested`, so the scaler saw
+zero pending work and never woke the worker up from `workerMinReplicas=0`
+at all. `workerMinReplicas` was bumped to 1 on staging as an immediate
+(costly, always-on) workaround, then reverted back to 0 once the query
+itself was fixed to count both worker-bound queues. Confirmed live via
+`ContainerAppSystemLogs_CL`: the worker correctly scaled down earlier, then
+showed zero scale-up activity despite a real pending message — not a
+transient delay, a genuine gap in what the rule was watching.

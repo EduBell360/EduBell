@@ -167,15 +167,15 @@ jobs:
       # production's `secrets.*` here resolve to entirely separate values,
       # scoped by each job's own `environment:`).
       #
-      # workerMinReplicas=1, not 0 (2026-09-23): the worker's KEDA postgresql
-      # scale-from-zero rule (replacing Service Bus's azure-servicebus scaler
-      # in the same cutover) failed to scale it back up after a real
-      # paste-text upload sat pending with zero KEDA scale-up activity
-      # logged — confirmed live via ContainerAppSystemLogs_CL (a scale-down
-      # event, then nothing, no error either). Keeping the worker always-on
-      # sidesteps that reliability risk entirely while the scaler itself
-      # gets debugged separately; small, predictable cost versus a silently-
-      # stuck pipeline.
+      # workerMinReplicas back to 0 (2026-10-29): briefly bumped to 1 on
+      # 2026-09-23 after the KEDA postgresql scale-from-zero rule failed to
+      # wake the worker up for a paste-text upload — root-caused to the
+      # scaler's query only counting document.scan.requested, which
+      # paste-text skips entirely (goes straight to document.process.requested).
+      # Fixed at the query level (main.bicep's postgres-queue-scale rule now
+      # counts both queues), so scale-to-zero is safe again — the always-on
+      # workaround was costing real money for no reason once the actual bug
+      # was found.
       #
       # NOTE: `parameters: >` below is a YAML folded block SCALAR, not a
       # sequence of commented lines — a `#` inside it is literal string
@@ -214,7 +214,7 @@ jobs:
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
             internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=0
-            workerMinReplicas=1
+            workerMinReplicas=0
 
   deploy-production:
     needs: [build-push-api, build-push-worker, deploy-staging]

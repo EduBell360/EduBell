@@ -230,12 +230,19 @@ racer's `updateMany` just matches zero rows (retried next tick) rather than doub
 and this composes with `FakePrismaService`'s plain `updateMany`/`gte`/`lte` support
 (both added for this) rather than needing a `$queryRaw` escape hatch the fake can't express.
 The worker's KEDA scale-from-zero rule (what wakes it up from `workerMinReplicas=0`) was
-ported from Azure Service Bus's `azure-servicebus` scaler to KEDA's `postgresql` scaler
-(counting pending `document.scan.requested` rows) — **not yet verified against a real
-scale-from-zero event on staging**, only against a running-instance smoke test (real
-Python client → real NestJS API → real Postgres, confirmed working); worth confirming
-directly (upload a document while the worker is scaled to zero, watch it wake up) before
-relying on it in production.
+ported from Azure Service Bus's `azure-servicebus` scaler to KEDA's `postgresql` scaler.
+**Hit a real bug confirming this live (2026-10-29)**: the query originally only counted
+pending `document.scan.requested` rows, mirroring the old Service Bus rule's exact scope
+— but a paste-text upload skips scanning entirely and goes straight to
+`document.process.requested`, so the scaler saw zero pending work and never scaled the
+worker up at all, leaving a real paste-text job stuck indefinitely (`workerMinReplicas=0`
+with nothing ever waking it). `workerMinReplicas` was bumped to 1 on staging as an
+immediate (costly) workaround, then reverted back to 0 once the query itself was fixed to
+count both worker-bound queues (`document.scan.requested` **or** `document.process.requested`).
+Lesson: a scale rule scoped to only one of several queues a worker drains is a latent
+"stuck forever" bug for any flow that can reach the worker via a different queue —
+check every enqueue call site reaches a queue the scale rule actually watches, not just
+the most common one.
 
 ## Mobile architecture (`apps/mobile`)
 

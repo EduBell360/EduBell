@@ -704,18 +704,25 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             // workerMinReplicas=0 when a document is uploaded, exactly like
             // the servicebus-scale rule it replaces. KEDA's postgresql
             // scaler (stable/documented upstream, not Azure-specific) counts
-            // pending scan-requests instead of Service Bus's own queue
-            // depth; `connection` mirrors azure-servicebus's identical
+            // pending work instead of Service Bus's own queue depth;
+            // `connection` mirrors azure-servicebus's identical
             // `auth`/`triggerParameter` shape above, just pointed at
-            // database-url instead. NOT yet verified against a real scale-
-            // from-zero event on staging — worth confirming (upload a
-            // document while the worker is scaled to zero, watch it wake
-            // up) before relying on this in production.
+            // database-url instead.
+            //
+            // Confirmed live (2026-10-29) the query must count BOTH
+            // worker-bound queues, not just document.scan.requested: a
+            // paste-text upload skips scanning entirely and goes straight to
+            // document.process.requested, so the original scan-only query
+            // saw zero pending work and never woke the worker up — staging
+            // got stuck permanently on workerMinReplicas=0 until this was
+            // widened (confirmed via ContainerAppSystemLogs_CL: a scale-down
+            // event, then no scale-up activity at all despite a real pending
+            // message).
             name: 'postgres-queue-scale'
             custom: {
               type: 'postgresql'
               metadata: {
-                query: 'SELECT COUNT(*) FROM queue_messages WHERE queue_name = \'document.scan.requested\' AND status = \'PENDING\''
+                query: 'SELECT COUNT(*) FROM queue_messages WHERE queue_name IN (\'document.scan.requested\', \'document.process.requested\') AND status = \'PENDING\''
                 targetQueryValue: '5'
               }
               auth: [
