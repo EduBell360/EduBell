@@ -20,11 +20,7 @@ build/
 web-build/
 
 # Env
-.env
-.env.local
 .env.*.local
-.env.staging
-.env.production
 .azure-deploy-credentials.json
 !.env.example
 
@@ -60,7 +56,6 @@ pnpm-debug.log*
 Thumbs.db
 
 # IDE
-.vscode/*
 !.vscode/extensions.json
 .idea/
 
