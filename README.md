@@ -323,7 +323,6 @@ D1–D9) has the reasoning behind every non-spec-mandated choice. Summary:
 
 ```text
 apps/
-  mobile/            React Native (Expo) app — 16 MVP screens, all wired to the real API
   api/               NestJS API — 15 feature modules + provider abstraction layer
   document-worker/   Python OCR/AI processing worker (Dockerized)
 
@@ -332,10 +331,11 @@ packages/
   validation/        Shared class-validator rules (e.g. academic-category gate)
   config/            Typed, validated environment schema (fail-fast at boot)
   logging/           Structured logging with mandatory redaction rules
-  api-client/        Typed fetch wrapper used by mobile
-  ui/                Minimal shared design tokens/components (mobile only)
   database/          Prisma schema, migrations, seed script
 ```
+
+The mobile app was moved to its own repo, [EduBell-Mobile](https://github.com/EduBell360/EduBell-Mobile), on
+2026-12-19, with `packages/ui` and `packages/api-client`.
 
 The admin dashboard (`apps/admin`, Vite + React SPA, aggregate metrics
 only) was extracted to its own repo,
@@ -630,19 +630,7 @@ pnpm prisma:seed        # loads reference data (a handful of illustrative school
 
 ## 24. Running the Mobile App
 
-```bash
-pnpm --filter @edubell/mobile start
-```
-
-Then press `i`/`a`/`w` for iOS Simulator / Android Emulator / web, or scan
-the QR code with Expo Go. All 16 MVP screens are real and wired to the live
-API — auth (phone+email OTP and Google), children, dashboard/calendar,
-add/edit event, document upload + processing status + review, notification
-preferences, and settings (including account deletion). No simulator is
-available in this build environment, so every screen was verified via a
-combination of typechecking and fetching Metro's bundle directly to prove
-the whole workspace dependency graph resolves — see the Part-by-part log in
-§37 for exactly what was checked when.
+The app lives in [EduBell-Mobile](https://github.com/EduBell360/EduBell-Mobile); see its README.
 
 ## 25. Running the API
 
@@ -1612,3 +1600,9 @@ gone. The worker now runs `AI_PROVIDER=claude` with `claude-haiku-5-5` and
 needs a `CLAUDE_API_KEY` GitHub secret per environment. Azure hosting (Container
 Apps, Key Vault, Blob Storage) stays. PaddleOCR stays until the new pipeline
 replaces it. Not yet run against the live Anthropic API.
+
+**2026-12-19 — Mobile app moved to its own repo**: `apps/mobile`, `packages/ui`
+and `packages/api-client` now live in
+[EduBell-Mobile](https://github.com/EduBell360/EduBell-Mobile). It keeps its
+own copy of `packages/shared-types`, so an API response change must be made in
+both repos. Paths under `apps/mobile` in older entries refer to that repo.

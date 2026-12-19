@@ -40,14 +40,12 @@ docker compose up -d                      # Postgres 16 + ClamAV, both with heal
 
 # Run apps
 pnpm --filter api start:dev               # NestJS, http://localhost:3000/api/v1, Swagger at /api/docs
-pnpm --filter mobile start                # Expo — press i/a/w or scan the QR with Expo Go
-pnpm --filter admin dev                   # Vite admin SPA
 
 # Tests
 pnpm --filter api test                    # Jest, all apps/api unit tests (FakePrismaService, no live DB)
 pnpm --filter api test -- <pattern>       # e.g. `-- children` runs children.service.spec.ts etc.
 pnpm --filter api test:e2e                # Real HTTP round trips (supertest) against real Postgres — see below
-pnpm --filter @edubell/<pkg> test         # Vitest for TS packages (validation/config/logging/api-client)
+pnpm --filter @edubell/<pkg> test         # Vitest for TS packages (validation/config/logging)
 cd apps/document-worker && pytest         # Python worker tests
 ```
 
@@ -65,23 +63,16 @@ running the worker process, since Jest only drives the Node side.
 A single API test file can also be targeted directly:
 `pnpm --filter api exec jest src/children/children.service.spec.ts`.
 
-The mobile app has no automated tests yet; verify changes by typechecking
-(`pnpm --filter mobile exec tsc -p tsconfig.json --noEmit`) and fetching Metro's bundle
-directly (`curl http://localhost:8081/node_modules/expo-router/entry.bundle?platform=ios&dev=true`)
-to confirm the whole workspace dependency graph still resolves — there's no simulator in
-this environment.
-
 ## Monorepo layout
 
-- `apps/mobile` — React Native (Expo, managed) + Expo Router (file-based routes under `app/`)
+- `apps/mobile` — **moved to its own repo, [EduBell-Mobile](https://github.com/EduBell360/EduBell-Mobile), on 2026-12-19**, with `packages/ui` and `packages/api-client`. It keeps its own copy of `packages/shared-types`; released app versions stay on phones, so API changes must keep working with older ones
 - `apps/api` — NestJS, one feature module per domain concept, versioned REST (`/api/v1/...`)
 - `apps/document-worker` — Python OCR/AI processing worker (Dockerized; still mostly skeleton — Part 17 wires the queue round-trip)
 - `apps/admin` — **extracted to its own repo, [EduBell-Admin](https://github.com/vidhi1210/EduBell-Admin), on 2026-08-24** so the admin SPA and mobile app can be deployed/versioned independently (Decision D9's rationale — admin auth/role logic never shipping in the public app-store binary — still holds, it's now enforced by being a separate repo rather than just a separate app in this one). It vendors its own local copies of `@edubell/api-client`/`@edubell/shared-types` — see that repo's README for the drift caveat and the path to real published versions.
-- `packages/shared-types` — enums/models shared TS-side; hand-authored to mirror API response DTOs exactly (not generated from Prisma) — when a DTO's shape changes, update the matching interface here too, **and manually re-sync `EduBell-Admin`'s local copy if the change affects the admin dashboard's API surface**
+- `packages/shared-types` — enums/models shared TS-side; hand-authored to mirror API response DTOs exactly (not generated from Prisma) — when a DTO's shape changes, update the matching interface here too, **and make the same change in the copies in `EduBell-Mobile` and `EduBell-Admin`**
 - `packages/validation` — shared class-validator decorators (e.g. the academic-event-category gate, E.164 phone check)
 - `packages/config` — `packages/config/src/env.schema.ts` is the single source of truth for every env var; `loadEnv()` fails fast on boot with a readable error rather than failing deep inside a provider
 - `packages/logging` — Pino-based structured logging with mandatory redaction (`REDACTED_PATHS`) of OTPs/tokens/passwords/phone numbers
-- `packages/api-client` — thin typed `fetch` wrapper (`ApiClient`) used by mobile (and, via a vendored copy, `EduBell-Admin`); deliberately JSON-only — multipart uploads bypass it (see `apps/mobile/src/api/upload-document.ts`)
 - `packages/database` — `prisma/schema.prisma` is the domain-model source of truth (15 tables, 14 enums); `prisma/seed.ts` loads illustrative reference schools
 
 **Internal `@edubell/*` packages resolve via each package's compiled `dist/` output**, not
@@ -243,83 +234,6 @@ Lesson: a scale rule scoped to only one of several queues a worker drains is a l
 "stuck forever" bug for any flow that can reach the worker via a different queue —
 check every enqueue call site reaches a queue the scale rule actually watches, not just
 the most common one.
-
-## Mobile architecture (`apps/mobile`)
-
-Expo Router file-based routes under `app/`, split into `(auth)` and `(app)` groups.
-`AuthProvider` (`src/store/auth-context.tsx`) is the single source of truth for session
-state, backed by `expo-secure-store` (never plain storage — these are bearer
-credentials). Both `(auth)/_layout.tsx` and `(app)/_layout.tsx` redirect based on
-`useAuth().status`, so a signed-out parent hitting any `(app)` route directly bounces to
-login rather than seeing a 401 from its first API call.
-
-`src/api/client.ts` exports the shared `apiClient` (an `ApiClient` from
-`@edubell/api-client`, JSON-only). The one exception is document upload
-(`src/api/upload-document.ts`), which does a raw multipart `fetch` directly since file
-uploads need a browser/RN-generated boundary that a JSON-only client can't produce.
-
-No native item-picker dependency is installed — `ChipSelect` (`packages/ui/src/
-ChipSelect.tsx`) backs single-select choices (e.g. the constrained event-category
-picker). Date/time entry, however, now goes through `@react-native-community/
-datetimepicker` everywhere it appears — `DateOfBirthField` (date-only, Add/Edit Child)
-and `EventDateTimeField` (date+time, Add/Edit Event's start/deadline fields) — after an
-earlier "plain text, no picker dependency" simplification for event dates turned out to
-read as a bug ("cannot open datepicker") once `DateOfBirthField` had already set the
-expectation of a real picker elsewhere in the app. `EventForm` still emits plain ISO
-strings from these fields (parsed via `src/utils/datetime.ts` as before), so the
-add/edit submit code didn't need to change, only the input control did.
-
-`apps/mobile/metro.config.js` sets `watchFolders`/`unstable_enableSymlinks` for
-pnpm-workspace symlink resolution — do not add `disableHierarchicalLookup`, which breaks
-resolution of nested pnpm dependencies (tried once, reverted). Any workspace package
-consumed by mobile that ships compiled output using modern JS syntax (async/await,
-object spread) needs `@babel/runtime` as its own **direct** dependency, not just a
-transitive one — Metro's babel pipeline processes each package's `dist/` output in
-isolation and won't find the runtime helper otherwise (hit twice: `packages/ui`, then
-`packages/api-client`).
-
-**Push notifications** (`src/api/push-notifications.ts`): registers the device's
-**native** push token via `expo-notifications`' `getDevicePushTokenAsync()` — an FCM
-registration token on Android, a raw APNs hex token on iOS — deliberately not
-`getExpoPushTokenAsync()`'s Expo-relay token, since `FcmApnsPushProvider` on the backend
-talks to FCM/APNs directly, not through Expo's own push service. Registration is
-triggered once from `(app)/_layout.tsx`'s `AppLayoutGate`, gated on the account being
-both authenticated and fully onboarded, and is best-effort (a denied permission or a
-simulator with no push capability just means no token gets registered, never a blocking
-error). A notification tap deep-links via `addNotificationResponseReceivedListener`
-straight into the relevant document's Review screen using the `documentId` carried in
-the notification's `data` payload. **Testing this for real requires a custom dev-client
-build or a TestFlight/production build** — Expo Go does not support remote push on
-Android since SDK 53 and is unreliable for it on iOS. Confirmed working end-to-end on a
-real device via TestFlight on 2026-09-10 (staging's `PUSH_PROVIDER=fcm-apns`, iOS side).
-
-**EAS / TestFlight builds**: the project is linked to EAS project `@edubell360/edubell`
-(`apps/mobile/eas.json` — `development`/`preview`/`production` build profiles, plus a
-`submit.production.ios` block with the Apple Team ID, App Store Connect API key
-path/Key ID/Issuer ID, and `ascAppId`). Run from `apps/mobile`:
-`npx eas-cli build --platform ios --profile production` then `npx eas-cli submit
---platform ios --profile production --latest`. Two gotchas hit setting this up:
-- **`dist/` is gitignored** (see "Internal `@edubell/*` packages" above), so EAS's clean
-  remote build snapshot never has `packages/{shared-types,api-client,ui}/dist` and Metro's
-  "Bundle JavaScript" phase fails outright on a fresh build. Fixed with an
-  `eas-build-post-install` script in `apps/mobile/package.json`
-  (`cd ../.. && pnpm exec turbo run build --filter=...@edubell/mobile`) that compiles
-  them on EAS's server before the native build starts.
-- The App Store Connect app record's bundle ID is **immutable once a build has actually
-  been attached to it** (Apple's ITMS-90055) — double check the bundle ID dropdown
-  resolves to `com.edubell.app` (not e.g. `com.edubell360.edubell`, easy to fat-finger
-  when the EAS/Apple account is itself named `edubell360`) before the first successful
-  submission; a rejected/never-attached submission can still have its bundle ID
-  corrected in place, but don't rely on that.
-
-The Inbox tab (`(app)/(tabs)/inbox.tsx`) and the async upload confirmation screen
-(`(app)/documents/[id]/uploaded.tsx`) both replaced what used to force the parent onto
-the polling Processing Status screen (`(app)/documents/[id]/status.tsx`, still used for
-in-flight/failed documents opened from Inbox) immediately after every upload/paste —
-the backend pipeline was already fully async; only the mobile UX made it feel
-synchronous. `DOCUMENT_STATUS_COPY`/`DOCUMENT_STATUS_ICON` (`src/utils/
-document-status-labels.ts`) are shared between the two status-rendering screens so they
-never drift on what a given `DocumentStatus` is called or looks like.
 
 ## Conventions
 

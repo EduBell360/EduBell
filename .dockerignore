@@ -5,7 +5,6 @@
 **/node_modules
 **/dist
 **/.turbo
-**/.expo
 **/coverage
 **/storage/local
 **/.local-queue
@@ -14,10 +13,10 @@
 .env
 .env.*
 !.env.example
-# NOT excluding apps/mobile, apps/admin, or apps/document-worker entirely —
+# NOT excluding apps/document-worker entirely —
 # `pnpm install` needs every pnpm-workspace.yaml member's package.json
 # present to resolve the workspace graph, even members this image doesn't
 # build. Only their heavy, irrelevant-to-this-build artifacts are excluded
-# above (node_modules, dist, .expo, .turbo).
+# above (node_modules, dist, .turbo).
 apps/document-worker/.venv
 apps/document-worker/**/__pycache__

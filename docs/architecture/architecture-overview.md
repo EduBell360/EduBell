@@ -8,7 +8,8 @@ else: the provider-abstraction layer, and the worker/API boundary.
 
 Four independently deployable pieces:
 
-- **`apps/mobile`** — the only thing a parent ever installs. Expo Router,
+- **The mobile app** ([EduBell-Mobile](https://github.com/EduBell360/EduBell-Mobile)) —
+  the only thing a parent ever installs. Expo Router,
   16 screens, all wired to the real API.
 - **`apps/api`** — one NestJS monolith, 15 feature modules. Owns
   Postgres, is the only thing that ever writes an `Event` row, and is the
