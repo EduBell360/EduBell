@@ -26,8 +26,6 @@ from .queue_client.base import DOCUMENT_PROCESS_REQUESTED, DOCUMENT_SCAN_REQUEST
 from .queue_client.factory import get_queue_client
 from .storage_client.factory import get_storage_client
 
-import utils.transport
-import utils.session
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
