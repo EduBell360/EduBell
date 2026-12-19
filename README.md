@@ -12,7 +12,7 @@ school management system or a generic family calendar.
 > picked back up and is now **live in staging** — real Azure Container Apps
 > running the API and worker, Postgres via Supabase (also backing the
 > production queue as of a 2026-09-23 cost-reduction cutover — see §37),
-> Cloudflare R2 object storage, Azure AI Foundry, Key Vault-backed secrets,
+> Cloudflare R2 object storage, Claude (Anthropic API), Key Vault-backed secrets,
 > GitHub Container Registry, and a working CI/CD pipeline — with production
 > cutover blocked on a single
 > external step (a production Supabase project). Part 35 (final
@@ -727,8 +727,7 @@ identity, not system-assigned — a system-assigned identity's Key Vault
 access deadlocks on a resource's very first deploy, see the Bicep's
 `appIdentity` comment), an Azure Service Bus namespace with the four
 pipeline queues, Azure Blob Storage (one Storage Account + private
-container per environment), a shared Azure AI Foundry account (two model
-deployments, cost-tiered by document complexity), Key Vault for every
+container per environment), Key Vault for every
 app-runtime secret, and Log Analytics. **Staging verified live**:
 `/api/docs` returns 200, a protected route correctly 401s, and a real
 `POST /auth/otp/request` against a genuinely empty Supabase database
@@ -1605,3 +1604,11 @@ itself was fixed to count both worker-bound queues. Confirmed live via
 `ContainerAppSystemLogs_CL`: the worker correctly scaled down earlier, then
 showed zero scale-up activity despite a real pending message — not a
 transient delay, a genuine gap in what the rule was watching.
+
+**2026-12-19 — Azure AI removed** (first step of the Document Intelligence
+Engine brief): the Azure AI Foundry providers (API and worker), the Azure AI
+Language PII provider, and their SDKs, env vars, secrets and Bicep wiring are
+gone. The worker now runs `AI_PROVIDER=claude` with `claude-haiku-5-5` and
+needs a `CLAUDE_API_KEY` GitHub secret per environment. Azure hosting (Container
+Apps, Key Vault, Blob Storage) stays. PaddleOCR stays until the new pipeline
+replaces it. Not yet run against the live Anthropic API.

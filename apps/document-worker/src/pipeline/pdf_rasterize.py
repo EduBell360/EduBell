@@ -1,15 +1,5 @@
-"""Shared PDF-page rasterization (PyMuPDF). Extracted out of
-providers/ai/azure_foundry_provider.py (which needs this to send PDF pages as
-images to a vision-only chat-completions endpoint) so the PII-redaction path
-below can reuse the exact same rasterization instead of a second copy
-drifting out of sync in DPI/quality tuning.
-
-Used by two callers with two different page caps: AzureFoundryProvider caps
-at PDF_VISION_MAX_PAGES (cost control on what's actually sent to the AI);
-the redaction path (pipeline/extract.py, for a PDF with no embedded text
-layer) should redact every page whose text might contain PII, not just the
-first few an AI vision call would see, so max_pages is a parameter here, not
-a hardcoded constant.
+"""PDF-page rasterization (PyMuPDF), used by pipeline/extract.py to OCR and
+redact each page of a PDF that has no embedded text layer.
 """
 
 from __future__ import annotations

@@ -1,11 +1,9 @@
 """PIIRedactionProvider contract. Kept behind this interface so redaction
-implementation details never scatter through the rest of the pipeline — only
-azure_language_provider.py (or a future replacement) knows about the
-Azure AI Language SDK.
+implementation details never scatter through the rest of the pipeline.
 
 Redact a document's own PII (child/parent name, roll number, DOB, address,
 phone number) before either OCR text or the raw document image reaches a
-third-party AI provider (Claude/Azure AI Foundry). This is a distinct data
+third-party AI provider (Claude). This is a distinct data
 flow from apps/document-worker/src/providers/ai/prompts.py's
 format_known_children() — that preamble is built by our own trusted code
 from the account's own DB record and is never redacted; this provider only

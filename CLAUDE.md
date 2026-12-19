@@ -178,7 +178,7 @@ requirements — a device missing its platform's credentials fails only that one
 (`success: false`), never throws and takes a whole `sendBatch()` call down with it.
 `PUSH_PROVIDER` flips from `console` to `fcm-apns` automatically the moment either
 credential set is supplied (same "stays inert until a real value shows up" pattern as
-`EMAIL_PROVIDER`/`PII_REDACTION_PROVIDER`) — live on staging as of 2026-09-10 (iOS side;
+`EMAIL_PROVIDER`) — live on staging as of 2026-09-10 (iOS side;
 Android/FCM still awaits a Firebase service-account JSON). `NotificationsService.notifyDocumentReadyForReview`
 (called from `BusinessRulesService` the moment a document first reaches
 `REVIEW_REQUIRED` with a surviving candidate) is the one call site today; it reuses the

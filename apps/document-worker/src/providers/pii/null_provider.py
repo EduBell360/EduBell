@@ -1,8 +1,5 @@
-"""Test/offline PIIRedactionProvider — returns every line unchanged instead
-of calling Azure AI Language. This is the default (PII_REDACTION_PROVIDER=none)
-so the feature ships inert until real Azure Language credentials are
-configured, mirroring how EMAIL_PROVIDER=console shipped inert until a real
-SMTP password was supplied.
+"""No-op PIIRedactionProvider — returns every line unchanged. The only
+implementation until name/phone masking is built in our own code.
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ from .config import load_config
 from .handlers import process_requested_handler, scan_requested_handler
 from .providers.ai.factory import get_ai_provider
 from .providers.ocr.factory import get_ocr_provider
-from .providers.pii.factory import get_pii_provider
+from .providers.pii.null_provider import NullPIIProvider
 from .queue_client.base import DOCUMENT_PROCESS_REQUESTED, DOCUMENT_SCAN_REQUESTED
 from .queue_client.factory import get_queue_client
 from .storage_client.factory import get_storage_client
@@ -47,7 +47,7 @@ def main() -> None:
     storage_client = get_storage_client(config)
     ocr_provider = get_ocr_provider(config)
     ai_provider = get_ai_provider(config)
-    pii_provider = get_pii_provider(config)
+    pii_provider = NullPIIProvider()
 
     # Handlers need the queue client (to publish their completion message)
     # and storage/OCR/AI/PII clients — bound in explicitly rather than

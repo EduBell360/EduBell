@@ -73,24 +73,10 @@ const baseEnvSchema = z.object({
   // "fixture" returns one canned candidate event (mirrors OCR_PROVIDER=fixture)
   // — lets a local run or CI test exercise the full extraction ->
   // business-rules -> Event-creation path without a live Claude key.
-  AI_PROVIDER: z.enum(["claude", "azure-foundry", "null", "fixture"]).default("claude"),
+  AI_PROVIDER: z.enum(["claude", "null", "fixture"]).default("claude"),
   CLAUDE_API_KEY: z.string().optional(),
-  CLAUDE_MODEL: z.string().default("claude-sonnet-4-5"),
+  CLAUDE_MODEL: z.string().default("claude-haiku-5-5"),
   AI_PROMPT_SCHEMA_VERSION: z.string().default("v1"),
-  // Azure AI Foundry (Phase 5 of the Azure production plan). Shared
-  // endpoint/key across Node's narrow classify() use case and the Python
-  // worker's heavy OCR->extraction pipeline; the worker additionally needs
-  // two separate deployment names (below) for its cost-optimization model
-  // tiering — a cheap text-only model for OCR-succeeded documents, a
-  // stronger vision-capable model reserved for the low-confidence
-  // vision-fallback path (spec §25/§56 cost control) — while Node's single
-  // AZURE_FOUNDRY_DEPLOYMENT never needs vision at all.
-  AZURE_FOUNDRY_ENDPOINT: z.string().optional(),
-  AZURE_FOUNDRY_API_KEY: z.string().optional(),
-  AZURE_FOUNDRY_API_VERSION: z.string().default("2024-10-21"),
-  AZURE_FOUNDRY_DEPLOYMENT: z.string().optional(),
-  AZURE_FOUNDRY_DEPLOYMENT_TEXT: z.string().optional(),
-  AZURE_FOUNDRY_DEPLOYMENT_VISION: z.string().optional(),
 
   OCR_PROVIDER: z.enum(["paddleocr", "fixture"]).default("paddleocr"),
   PADDLEOCR_LANG: z.string().default("en"),

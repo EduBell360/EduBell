@@ -1,8 +1,7 @@
 import { fakeAppConfigService } from "../../config/test-config.helper";
 
 // Real FCM/APNs delivery needs live Firebase/Apple credentials — everything
-// below mocks the SDKs' module exports directly, mirroring the pattern used
-// for azure-foundry.provider.spec.ts (mocking `openai`'s AzureOpenAI export).
+// below mocks the SDKs' module exports directly.
 const fcmSend = jest.fn();
 const initializeAppMock = jest.fn((..._args: unknown[]) => ({ name: "edubell-push" }));
 const certMock = jest.fn((account: unknown) => account);

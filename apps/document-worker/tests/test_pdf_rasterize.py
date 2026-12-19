@@ -1,10 +1,6 @@
-"""Unit tests for the shared PDF-page rasterizer (extracted out of
-azure_foundry_provider.py so pipeline/extract.py's PII-redaction path can
-reuse it too — see pdf_rasterize.py's module docstring). Real pymupdf needs
-real PDF bytes to parse; mocks pymupdf.open directly (the module imports it
-lazily from inside the function, so patching the module's own attribute is
-what actually takes effect), mirroring test_azure_foundry_provider.py's
-existing style.
+"""Unit tests for the PDF-page rasterizer. Mocks pymupdf.open directly (the
+module imports it lazily from inside the function), since real pymupdf needs
+real PDF bytes to parse.
 """
 
 from __future__ import annotations

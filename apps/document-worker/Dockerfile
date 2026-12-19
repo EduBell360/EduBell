@@ -24,7 +24,7 @@ WORKDIR /app
 
 COPY pyproject.toml ./
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir .[ocr,ai,azure,storage]
+    && pip install --no-cache-dir .[ocr,ai,storage]
 
 # Bake the PaddleOCR model download into the image at build time so cold
 # starts never hit the network mid-request (spec §65 cost optimization —

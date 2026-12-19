@@ -82,10 +82,9 @@ def extract_candidate_events(
 
     if _is_pdf_with_no_text_layer(mime_type, ocr_result):
         # Gap case: today this worker never rasterizes/OCRs a no-text-layer
-        # PDF itself (Claude reads it natively; Azure Foundry rasterizes
-        # internally) — closing the redaction gap here means doing that
+        # PDF itself (Claude reads it natively) — closing the redaction gap here means doing that
         # rasterize+OCR ourselves, purely so PII can be found and blacked
-        # out before either provider ever sees the page images.
+        # out before the AI provider ever sees the page images.
         logger.info("PDF has no embedded text layer — rasterizing + OCR'ing each page for redaction before vision fallback.")
         document_bytes = Path(file_path).read_bytes()
         page_images = rasterize_pdf_pages(document_bytes, max_pages=max_pdf_pages)

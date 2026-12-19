@@ -22,7 +22,8 @@ from .schema import EXTRACTION_TOOL_SCHEMA, validate_candidates
 
 logger = logging.getLogger(__name__)
 
-MAX_TOKENS = 4096
+# Room for a large datesheet (one event per date and grade) without truncation.
+MAX_TOKENS = 16000
 
 
 class ClaudeProvider(AIProvider):
@@ -98,6 +99,10 @@ class ClaudeProvider(AIProvider):
             ),
             retryable_exception_types=(anthropic.APIConnectionError,),
         )
+
+        # Fail the document rather than report a cut-off or declined read as "no events".
+        if response.stop_reason in ("max_tokens", "refusal"):
+            raise RuntimeError(f"Claude did not finish reading the document (stop_reason={response.stop_reason}).")
 
         tool_use = next((block for block in response.content if getattr(block, "type", None) == "tool_use"), None)
         raw = tool_use.input if tool_use is not None else {"isAcademicallyRelevant": False, "events": []}

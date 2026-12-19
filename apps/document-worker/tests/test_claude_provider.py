@@ -6,8 +6,7 @@ path's rasterized+redacted PDF pages) must become N separate image blocks
 rather than one native "document" block, since a redacted page is a PNG
 image, not a PDF anymore. Mocks anthropic.Anthropic directly (the provider
 imports it lazily from inside its own method, so patching the module's own
-attribute is what actually takes effect), mirroring
-test_azure_foundry_provider.py's established style for this worker.
+attribute is what actually takes effect).
 """
 
 from __future__ import annotations
@@ -43,18 +42,11 @@ def _config(claude_api_key: str | None = "fake-key") -> WorkerConfig:
         normalize_jpeg_quality=85,
         ai_provider="claude",
         claude_api_key=claude_api_key,
-        claude_model="claude-sonnet-4-5",
+        claude_model="claude-haiku-5-5",
         ai_prompt_schema_version="v1",
-        azure_foundry_endpoint=None,
-        azure_foundry_api_key=None,
-        azure_foundry_api_version="2024-10-21",
-        azure_foundry_deployment_text=None,
-        azure_foundry_deployment_vision=None,
         clamav_host="localhost",
         clamav_port=3310,
         upload_max_pdf_pages=30,
-        pii_redaction_provider="none",
-        azure_language_endpoint=None,
     )
 
 
@@ -157,6 +149,18 @@ def test_prepends_a_known_children_preamble_when_context_has_children_with_a_gra
     preamble_blocks = [block for block in content if block["type"] == "text" and "Known children" in block["text"]]
     assert len(preamble_blocks) == 1
     assert preamble_blocks[0]["text"] == "Known children on this account: Viaan (grade: Grade 1)"
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal"])
+def test_unfinished_response_fails_instead_of_reporting_no_events(stop_reason):
+    fake_client = MagicMock()
+    fake_client.messages.create.return_value = _fake_tool_use_response({})
+    fake_client.messages.create.return_value.stop_reason = stop_reason
+
+    with patch("anthropic.Anthropic") as mock_anthropic:
+        mock_anthropic.return_value = fake_client
+        with pytest.raises(RuntimeError, match=stop_reason):
+            ClaudeProvider(_config()).classify_and_extract("v1", "text", {})
 
 
 def test_falls_back_to_no_events_when_the_model_makes_no_tool_call():

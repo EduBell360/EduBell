@@ -46,15 +46,9 @@ param databaseUrl string
 @secure()
 param jwtSigningSecret string
 
-@description('Azure AI Foundry (kind: AIServices) base endpoint, e.g. https://<resource>.openai.azure.com/ — shared by staging and production, manually provisioned outside this template (see kvSecretFoundryKey\'s comment).')
-param azureFoundryEndpoint string
-
-@description('API key for the Azure AI Foundry account above.')
+@description('Anthropic API key for the document worker (AI_PROVIDER=claude). Required: the worker refuses to start without it.')
 @secure()
-param azureFoundryApiKey string
-
-@description('Azure AI Language endpoint for PII detection (PII redaction feature) — the SAME Azure AI Foundry (kind: AIServices) account above also serves this, just via its generic Cognitive Services host (e.g. https://<resource>.cognitiveservices.azure.com) rather than the openai.azure.com host azureFoundryEndpoint uses; verified live before wiring this. Deliberately reuses azureFoundryApiKey as the credential — no second secret to provision. Left empty (the default) until this is confirmed for the real production/staging account — PII_REDACTION_PROVIDER stays "none" until then (see the piiRedactionProvider var), so an empty value is safe, not a broken deploy.')
-param azureLanguageEndpoint string = ''
+param claudeApiKey string
 
 @description('GoDaddy Professional Email mailbox password for support@edubell360.com (Phase 6). Left empty (the default) until the real mailbox password is available as a GitHub secret — EMAIL_PROVIDER stays "console" until then (see the emailProvider var), so an empty value is safe, not a broken deploy.')
 @secure()
@@ -130,21 +124,6 @@ var smtpUser = 'support@edubell360.com'
 var emailFromAddress = 'support@edubell360.com'
 var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
 
-// PII redaction (privacy/compliance — redact child/parent PII before either
-// OCR text or a low-confidence-scan image reaches the AI provider). Worker-
-// only, mirrors emailProvider's exact "stays inert until a real value shows
-// up" pattern above.
-//
-// Temporarily forced to 'none' regardless of azureLanguageEndpoint: confirmed
-// live (2026-09-09) that Azure AI Language's default PII categories include
-// PersonType (flags ordinary role nouns like "Parents"/"grandparents" — not
-// PII) and DateTime (flags the event's own date/time — the exact content
-// this app exists to extract), so a real school notice came back so heavily
-// blacked out that the AI classifier correctly saw it as gibberish and
-// rejected it. Re-enable once azure_language_provider.py passes a
-// categories_filter that excludes those two categories.
-var piiRedactionProvider = 'none'
-
 // Object storage cost-reduction cutover: Azure Blob Storage has a
 // per-environment Storage account cost plus egress fees; Cloudflare R2's
 // free tier (10GB, zero egress) covers this app's current scale. Same
@@ -183,9 +162,8 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if
 // One Service Bus namespace backs every queue in QUEUE_NAMES
 // (apps/api/src/providers/queue/queue-provider.interface.ts) — the exact
 // four topics Decision D4's Node<->Python contract already defines.
-// Phase 4 — Azure Blob Storage, one account per environment (unlike the
-// shared Foundry account, Storage Accounts have generous per-subscription
-// quota, so no reason to share). Name must be globally unique, lowercase
+// Phase 4 — Azure Blob Storage, one account per environment (Storage
+// Accounts have generous per-subscription quota, so no reason to share). Name must be globally unique, lowercase
 // alphanumeric only, <=24 chars — 'edubellst${environmentName}' fits both
 // ('edubellststaging'/'edubellstproduction').
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-01-01' = {
@@ -287,10 +265,10 @@ resource kvSecretGhcrPat 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   properties: { value: ghcrPat }
 }
 
-resource kvSecretFoundryKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+resource kvSecretClaudeKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   parent: keyVault
-  name: 'foundry-api-key'
-  properties: { value: azureFoundryApiKey }
+  name: 'claude-api-key'
+  properties: { value: claudeApiKey }
 }
 
 resource kvSecretStorageConnection 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
@@ -366,24 +344,9 @@ resource kvSecretInternalWorkerSecret 'Microsoft.KeyVault/vaults/secrets@2023-07
   properties: { value: internalWorkerSecret }
 }
 
-// Azure AI Foundry (Phase 5) — NOT provisioned by this template. First
-// attempt was a Bicep-managed `kind: OpenAI` account (edubell-foundry-*),
-// but this subscription caps OpenAI-kind S0 accounts at 1 total (a hard
-// AccountCount quota, confirmed via `az cognitiveservices usage list` —
-// production's deploy failed outright trying to create a second one).
-// Replaced with a single `kind: AIServices` account (the modern unified
-// Azure AI Foundry resource type, capped at 100 accounts instead of 1)
-// created once manually via the Azure AI Foundry portal and shared by both
-// staging and production — same reasoning as containerAppsEnv below reusing
-// one environment. Its endpoint/key are supplied as parameters rather than
-// provisioned here; deployment names ('gpt-4.1-mini' text tier, 'gpt-5-mini'
-// vision-fallback tier — same two-tier design and quota-driven model choice
-// as the original attempt) already exist on that account and are referenced
-// by name below, not as Bicep resources.
-
 // Built-in "Key Vault Secrets User" role — read-only secret access, no
 // write/manage/list-other-vaults capability. Least-privilege on purpose:
-// the apps only ever need to read the four secrets above.
+// the apps only ever need to read the secrets above.
 var keyVaultSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 
 // Grants appIdentity read access to this vault's secrets. Depends only on
@@ -451,7 +414,6 @@ var internalWorkerSecretSecret = !empty(internalWorkerSecret) ? [
 ] : []
 var sharedSecrets = concat([
   { name: 'ghcr-pat', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/ghcr-pat', identity: appIdentity.id }
-  { name: 'foundry-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/foundry-api-key', identity: appIdentity.id }
   { name: 'storage-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/storage-connection', identity: appIdentity.id }
 ], r2Secret, internalWorkerSecretSecret)
 var smtpSecret = !empty(smtpPassword) ? [
@@ -476,6 +438,7 @@ var apiSecrets = concat(sharedSecrets, [
 // holds: this secret is deliberately never also added to the container's
 // `env:` array below, so the worker process itself never sees it.
 var workerSecrets = concat(sharedSecrets, [
+  { name: 'claude-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/claude-api-key', identity: appIdentity.id }
   { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
 ])
 
@@ -578,11 +541,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'QUEUE_PROVIDER', value: 'postgres' }
             { name: 'ADMIN_ALLOWED_EMAILS', value: adminAllowedEmails }
             { name: 'CORS_ALLOWED_ORIGINS', value: corsAllowedOrigins }
-            { name: 'AI_PROVIDER', value: 'azure-foundry' }
-            { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
-            { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
-            { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
-            { name: 'AZURE_FOUNDRY_DEPLOYMENT', value: 'gpt-4.1-mini' }
+            { name: 'AI_PROVIDER', value: 'null' } // no API feature calls AI; only the worker does
           ], emailEnv, pushEnv, storageEnv, queueEnv)
         }
       ]
@@ -656,14 +615,9 @@ resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
             // identical apiBaseUrl convention; HttpPollingQueueClient
             // appends the versioned prefix itself.
             { name: 'API_BASE_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
-            { name: 'AI_PROVIDER', value: 'azure-foundry' }
-            { name: 'AZURE_FOUNDRY_ENDPOINT', value: azureFoundryEndpoint }
-            { name: 'AZURE_FOUNDRY_API_KEY', secretRef: 'foundry-api-key' }
-            { name: 'AZURE_FOUNDRY_API_VERSION', value: '2024-10-21' }
-            { name: 'AZURE_FOUNDRY_DEPLOYMENT_TEXT', value: 'gpt-4.1-mini' }
-            { name: 'AZURE_FOUNDRY_DEPLOYMENT_VISION', value: 'gpt-5-mini' }
-            { name: 'PII_REDACTION_PROVIDER', value: piiRedactionProvider }
-            { name: 'AZURE_LANGUAGE_ENDPOINT', value: azureLanguageEndpoint }
+            { name: 'AI_PROVIDER', value: 'claude' }
+            { name: 'CLAUDE_API_KEY', secretRef: 'claude-api-key' }
+            { name: 'CLAUDE_MODEL', value: 'claude-haiku-5-5' }
           ], storageEnv, queueEnv)
         }
         {

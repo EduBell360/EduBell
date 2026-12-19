@@ -1,8 +1,6 @@
 """Shared retry-with-backoff helper for AI provider calls (Phase 2 load
-resilience of the Azure production plan). Provider-agnostic — takes a
-plain callable rather than depending on any specific vendor SDK's
-exception types, since Claude and Azure Foundry each expose their own
-exception hierarchy.
+resilience). Provider-agnostic — takes a plain callable rather than
+depending on any specific vendor SDK's exception types.
 
 Retries are capped and only fire for genuinely transient failures (rate
 limits, server-side 5xx, connection blips) — never for a validation
@@ -38,13 +36,10 @@ def retry_with_backoff(
 
     A failure is retryable if either:
     - it's an instance of one of `retryable_exception_types` (connection-
-      level errors with no HTTP status, e.g. anthropic.APIConnectionError
-      / openai.APIConnectionError), or
+      level errors with no HTTP status, e.g. anthropic.APIConnectionError), or
     - it exposes a `.status_code` attribute in `retryable_status_codes`
-      (rate limits, server-side 5xx) — both Anthropic's and OpenAI's SDKs
-      (the latter is what Azure OpenAI/Foundry clients use) expose this
-      the same way, so this one check covers both providers with no
-      vendor-specific import in this module.
+      (rate limits, server-side 5xx) — read by
+      attribute, so no vendor-specific import is needed in this module.
 
     Anything else (a 400/401/403/404, a validation failure, a bug) raises
     immediately on the first attempt — retrying those wastes a paid call

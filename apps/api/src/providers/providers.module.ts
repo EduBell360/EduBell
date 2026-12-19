@@ -32,7 +32,6 @@ import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 import { AI_PROVIDER } from "./ai/ai-provider.interface";
 import { NullAIProvider } from "./ai/null-ai.provider";
 import { ClaudeProvider } from "./ai/claude.provider";
-import { AzureFoundryProvider } from "./ai/azure-foundry.provider";
 
 /// Single place where every *_PROVIDER env switch resolves to a concrete class.
 /// Feature modules inject the interface tokens (STORAGE_PROVIDER, etc.) and
@@ -132,21 +131,18 @@ import { AzureFoundryProvider } from "./ai/azure-foundry.provider";
 
     NullAIProvider,
     ClaudeProvider,
-    AzureFoundryProvider,
     {
       provide: AI_PROVIDER,
       useFactory: (
         config: AppConfigService,
         nullProvider: NullAIProvider,
         claude: ClaudeProvider,
-        azureFoundry: AzureFoundryProvider,
       ) => {
         const setting = config.get("AI_PROVIDER");
         if (setting === "null") return nullProvider;
-        if (setting === "azure-foundry") return azureFoundry;
         return claude;
       },
-      inject: [AppConfigService, NullAIProvider, ClaudeProvider, AzureFoundryProvider],
+      inject: [AppConfigService, NullAIProvider, ClaudeProvider],
     },
   ],
   // PostgresQueueProvider is exported by concrete class, not just its

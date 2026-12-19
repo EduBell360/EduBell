@@ -43,18 +43,11 @@ def _config(
         normalize_jpeg_quality=85,
         ai_provider="fixture",
         claude_api_key=None,
-        claude_model="claude-sonnet-4-5",
+        claude_model="claude-haiku-5-5",
         ai_prompt_schema_version="v1",
-        azure_foundry_endpoint=None,
-        azure_foundry_api_key=None,
-        azure_foundry_api_version="2024-10-21",
-        azure_foundry_deployment_text=None,
-        azure_foundry_deployment_vision=None,
         clamav_host="localhost",
         clamav_port=3310,
         upload_max_pdf_pages=30,
-        pii_redaction_provider="none",
-        azure_language_endpoint=None,
     )
 
 

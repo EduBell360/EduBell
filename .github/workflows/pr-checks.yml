@@ -86,7 +86,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -e ".[ocr,ai,azure,storage,dev]"
+      - run: pip install -e ".[ocr,ai,storage,dev]"
       - run: pytest
 
   e2e-tests:
