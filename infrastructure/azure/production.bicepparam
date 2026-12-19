@@ -2,7 +2,8 @@ using 'main.bicep'
 
 // See staging.bicepparam's doc comment — manual/developer use only.
 param environmentName = 'production'
-param acrLoginServer = '<your-acr-name>.azurecr.io'
+param ghcrUsername = '<github-username-owning-the-pat>'
+param ghcrPat = '<github-pat-with-read-packages>'
 param apiImageTag = 'latest'
 param workerImageTag = 'latest'
 param databaseUrl = '<supabase-postgres-connection-string>'

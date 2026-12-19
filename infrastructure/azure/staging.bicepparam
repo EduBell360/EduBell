@@ -6,7 +6,8 @@ using 'main.bicep'
 // once (spec §60). Fill in the placeholders below only for a local
 // `az deployment group create --parameters infrastructure/azure/staging.bicepparam`.
 param environmentName = 'staging'
-param acrLoginServer = '<your-acr-name>.azurecr.io'
+param ghcrUsername = '<github-username-owning-the-pat>'
+param ghcrPat = '<github-pat-with-read-packages>'
 param apiImageTag = 'latest'
 param workerImageTag = 'latest'
 param databaseUrl = '<supabase-postgres-connection-string>'

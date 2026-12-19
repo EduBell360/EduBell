@@ -2,8 +2,8 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022"],
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "node16",
+    "moduleResolution": "node16",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -11,8 +11,7 @@
     "resolveJsonModule": true,
     "declaration": true,
     "sourceMap": true,
-    "composite": false,
-    "baseUrl": "."
+    "composite": false
     // NOTE: internal @edubell/* packages are resolved via normal node_modules
     // (pnpm workspace symlinks) against each package's compiled `dist/`
     // output — see each package's package.json main/types fields. This is
