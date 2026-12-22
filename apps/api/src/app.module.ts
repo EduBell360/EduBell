@@ -38,6 +38,7 @@ import { AdminConfigModule } from "./admin/config/admin-config.module";
 import { SupportModule } from "./support/support.module";
 import { InternalQueueModule } from "./internal-queue/internal-queue.module";
 import { UploadsModule } from "./uploads/uploads.module";
+import { FamilyItemsModule } from "./family-items/family-items.module";
 
 @Module({
   imports: [
@@ -86,6 +87,7 @@ import { UploadsModule } from "./uploads/uploads.module";
     SupportModule,
     InternalQueueModule,
     UploadsModule,
+    FamilyItemsModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },

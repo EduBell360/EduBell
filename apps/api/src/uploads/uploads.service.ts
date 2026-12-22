@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { UploadStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
@@ -232,6 +232,17 @@ export class UploadsService {
     await this.queue.enqueue(QUEUE_NAMES.UPLOAD_PROCESS_REQUESTED, { uploadId: upload.id, accountId });
 
     return this.toResponseDto(upload);
+  }
+
+  /// Brief §7: "Wrongly grouped: parent taps 'Not the same circular? Split'"
+  /// — D15's automatic 5-minute grouping is a convenience default, not
+  /// final; this gives this upload (and whatever's already been extracted
+  /// from it) a fresh groupId of its own, detaching it from whatever it was
+  /// auto-grouped with.
+  async splitFromGroup(accountId: string, uploadId: string): Promise<UploadResponseDto> {
+    const upload = await this.findOwned(accountId, uploadId);
+    const updated = await this.prisma.upload.update({ where: { id: upload.id }, data: { groupId: randomUUID() } });
+    return this.toResponseDto(updated);
   }
 
   /// Account deletion (brief §5 stage 8/§14) — soft-delete mirror of

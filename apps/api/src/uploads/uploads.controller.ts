@@ -44,6 +44,12 @@ export class UploadsController {
     return this.uploadsService.confirmUpload(account.id, id);
   }
 
+  @Post(":id/split")
+  @ApiOkResponse({ type: UploadResponseDto })
+  split(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<UploadResponseDto> {
+    return this.uploadsService.splitFromGroup(account.id, id);
+  }
+
   @Post("text")
   @ApiOkResponse({ type: UploadResponseDto })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
