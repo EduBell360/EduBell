@@ -1606,3 +1606,41 @@ and `packages/api-client` now live in
 [EduBell-Mobile](https://github.com/EduBell360/EduBell-Mobile). It keeps its
 own copy of `packages/shared-types`, so an API response change must be made in
 both repos. Paths under `apps/mobile` in older entries refer to that repo.
+
+**2026-12-22 — Document Intelligence Engine rebuild, and the legacy
+Document/Event/OCR pipeline removed** (`Vidhi_dev`, not yet merged to `main`):
+the full Document Engine brief is implemented — the new `uploads`,
+`canonical_documents`, `extraction_runs`, `canonical_items`, `family_items`,
+`school_section_map`, `language_registry`, `prompt_versions`,
+`review_feedback`, and `review_questions` tables (`Child.dateOfBirth` is
+untouched throughout); a SAS-style direct-to-blob intake endpoint with daily
+quota, file limits and L1 exact-hash dedup; real `ClaudeDocumentAiProvider`
+extraction with Sonnet-5.5-once escalation, replacing PaddleOCR/vision-fallback
+entirely; the `family_items` review screen API (confirm/edit/reject/merge),
+review questions (child/date/section-label, D18's `whole_family` vs
+`ambiguous` child-matching), and push notifications updated for the new flow.
+
+With the new pipeline proven end-to-end, the entire legacy
+Document/Event/EventHistory/BusinessRules module tree, the old classify-based
+`AiProvider`, the Python `apps/document-worker` (PaddleOCR, its own queue
+client, Azure Blob client) and the `apps/api/src/internal-queue/` HTTP-polling
+bridge that fed it were deleted outright, not kept as a parallel path —
+`packages/shared-types`, admin routes/DTOs, and `analytics.service.ts` were
+rewired to the new model (an `EduBell-Admin` follow-up — reshaping its
+Documents screen to Uploads, dropping its Events/AI-Quality screens outright,
+and the `events-by-type`/`events-by-grade` route renames — is still pending in
+that separate repo). `critical-flows.e2e-spec.ts` was rewritten end-to-end
+against the new surface. Verifying the rewritten suite against the real
+docker-compose ClamAV container also surfaced and fixed a genuine pre-existing
+bug: `ClamAvScannerService` never stripped clamd's trailing NUL byte before
+`.trim()`, so every clean scan fell through to a thrown error and 500'd before
+upload confirmation could ever reach the extraction stage.
+
+A generated migration (`20261222073907_document_engine_removal_cutover`) drops
+the old tables and enums; it has been reviewed but deliberately **not yet
+applied** to any database — that is schema DDL and is left for a human to run.
+Sections 6, 7, 19, 20 and 26 below still describe the now-deleted Python
+worker/PaddleOCR architecture and have not yet been rewritten for the new
+pipeline; treat them as historical until that follow-up lands. Brief steps 6–10
+(cross-family dedup/reuse L2/L3, retention/deletion, operational hardening,
+Bedrock fallback, consent hooks) are not yet started.
