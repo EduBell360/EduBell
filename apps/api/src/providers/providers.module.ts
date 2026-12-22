@@ -33,6 +33,9 @@ import { AI_PROVIDER } from "./ai/ai-provider.interface";
 import { NullAIProvider } from "./ai/null-ai.provider";
 import { ClaudeProvider } from "./ai/claude.provider";
 
+import { DOCUMENT_AI_PROVIDER } from "./ai/document-ai-provider.interface";
+import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
+
 /// Single place where every *_PROVIDER env switch resolves to a concrete class.
 /// Feature modules inject the interface tokens (STORAGE_PROVIDER, etc.) and
 /// never know or care which concrete provider is behind them (spec §7).
@@ -144,6 +147,16 @@ import { ClaudeProvider } from "./ai/claude.provider";
       },
       inject: [AppConfigService, NullAIProvider, ClaudeProvider],
     },
+
+    // Document-pipeline extraction provider (brief §10, Phase 0) — distinct
+    // from AI_PROVIDER above, which stays scoped to ambiguous manual event
+    // categorization. Only one implementation exists today; an AWS Bedrock
+    // India fallback is a Phase 3 follow-up behind this same token.
+    ClaudeDocumentAiProvider,
+    {
+      provide: DOCUMENT_AI_PROVIDER,
+      useExisting: ClaudeDocumentAiProvider,
+    },
   ],
   // PostgresQueueProvider is exported by concrete class, not just its
   // QUEUE_PROVIDER token — apps/internal-queue's HTTP endpoints inject it
@@ -160,6 +173,7 @@ import { ClaudeProvider } from "./ai/claude.provider";
     EMAIL_PROVIDER,
     PUSH_PROVIDER,
     AI_PROVIDER,
+    DOCUMENT_AI_PROVIDER,
   ],
 })
 export class ProvidersModule {}
