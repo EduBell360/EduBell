@@ -42,6 +42,16 @@ export function buildUnrecognizedFileBuffer(): Buffer {
   return Buffer.from("This is plain text pretending to be a PDF.", "utf-8");
 }
 
+/// A date N days from whenever the suite actually runs, not a hardcoded
+/// calendar date — D20 ("circulars whose dates are all in the past add no
+/// items") means any fixture with a literal past-relative date silently
+/// stops reaching REVIEW_REQUIRED the moment real time catches up to it.
+export function futureDateString(daysFromNow: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + daysFromNow);
+  return d.toISOString().slice(0, 10);
+}
+
 /// One extraction item, every §11 field defaulted to a harmless value —
 /// override just what a given test cares about. `confidence`/`doc_confidence`
 /// default high enough (0.95) to stay under
@@ -54,7 +64,7 @@ export function buildExtractionItem(overrides: Partial<ExtractionItem> = {}): Ex
     title: "Test Item",
     title_en: null,
     audience: { school_section_label: null, grades: [], sections: [] },
-    date_start: "2026-11-10",
+    date_start: futureDateString(30),
     date_end: null,
     time: null,
     requirements: [],

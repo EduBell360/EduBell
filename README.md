@@ -1641,6 +1641,46 @@ the old tables and enums; it has been reviewed but deliberately **not yet
 applied** to any database — that is schema DDL and is left for a human to run.
 Sections 6, 7, 19, 20 and 26 below still describe the now-deleted Python
 worker/PaddleOCR architecture and have not yet been rewritten for the new
-pipeline; treat them as historical until that follow-up lands. Brief steps 6–10
-(cross-family dedup/reuse L2/L3, retention/deletion, operational hardening,
-Bedrock fallback, consent hooks) are not yet started.
+pipeline; treat them as historical until that follow-up lands.
+
+**2026-12-22 — Document Intelligence Engine brief steps 6–10 completed**
+(`Vidhi_dev`, same branch as above, no schema changes — every new behavior
+below reuses columns already created by the migration above): cross-family
+canonical-document reuse (D10, brief §9) — eligibility gated on
+`audience_scope`/`contains_child_name`/`doc_type`/`doc_confidence`, matched by
+exact content hash (L1) or a hand-rolled 64-bit perceptual dHash (L2,
+`perceptual-hash.ts`, image uploads only) ahead of a SimHash text fingerprint
+(L3, `simhash.ts`) on the write path, with the existing `eligibleForReuse`
+column doubling as the "flagged for internal review" switch (a family
+reporting a reused item, or three families independently making the same
+correction, both flip it off via `CanonicalReuseService.flagForReview`);
+D19's `school_section_map` label→grade/section learning loop (a label
+auto-resolves, no review question, after 3 matching parent answers;
+conflicting answers just stop counting); event-level duplicate/follow-up
+flagging (brief §8/D23, Jaccard title-overlap + date match, never a silent
+merge); D20's "old notice" check (a circular whose items are all dated in the
+past adds nothing, told to the parent as such); a nightly raw-file retention
+purge (`RetentionService`, `RAW_RETENTION_DAYS`) and immediate blob deletion on
+account removal; `PipelineHealthService` polling the five brief §14 alert
+conditions (queue age, p95 processing time, Sonnet escalation rate, dedup-hit-rate
+drop, edit/reject rate) on a cron, logging the same distinctly-markered
+`ALERT:`/`POISON_QUEUE` convention already used elsewhere; an AWS Bedrock
+India (`BedrockDocumentAiProvider`) fallback for `DOCUMENT_AI_PROVIDER=bedrock`
+(D2) — **code-complete but untested against a live Bedrock endpoint**, no AWS
+credentials exist in this build pass, and its model IDs are flagged in
+`.env.example` as the India profile's current Haiku 4.5/Sonnet 5 generation,
+not the 5.5 generation D3 names for the primary Anthropic path (verified via
+live lookup, not assumed); and a consent gate (`ConsentService.hasActiveConsent`)
+wired into `UploadExtractionListener` ahead of every extraction call,
+deliberately permissive by default (no consent record at all is treated as
+granted, since there is no registration-time auto-grant flow to assume
+otherwise) and blocking only on an explicit `WITHDRAWN` record.
+
+Verified against the real docker-compose Postgres/ClamAV: `critical-flows.e2e-spec.ts`
+passes 24/25 (the one failure is the still-unapplied migration above). Fixing
+that run from 10 failures down to 1 also surfaced and fixed two unrelated
+pre-existing bugs: `LocalInProcessQueueProvider.enqueue()` silently dropped any
+error thrown by a queue handler (now logged, never swallowed), and several e2e
+fixtures used hardcoded calendar dates that D20's new "old notice" check
+correctly started rejecting once real time caught up to them (now computed
+relative to the run's own clock).

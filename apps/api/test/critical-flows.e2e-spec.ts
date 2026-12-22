@@ -4,7 +4,7 @@ import type { INestApplication } from "@nestjs/common";
 import { createTestApp, putViaSignedUrl, uniqueEmail, uniquePhoneNumber, type TestApp } from "./utils/test-app";
 import { registerAndLogin, verifyAlreadyRequestedOtp } from "./utils/auth-helpers";
 import { waitFor } from "./utils/wait-for";
-import { buildExtractionItem, buildExtractionResponse, buildUnrecognizedFileBuffer, buildValidPdfBuffer, buildValidPngBuffer } from "./utils/fixtures";
+import { buildExtractionItem, buildExtractionResponse, buildUnrecognizedFileBuffer, buildValidPdfBuffer, buildValidPngBuffer, futureDateString } from "./utils/fixtures";
 
 /// Real HTTP round trips against a real (docker-compose) Postgres — see
 /// test/utils/test-app.ts's doc comment for why this exists alongside the
@@ -213,13 +213,13 @@ describe("Critical end-to-end flows (Document Engine)", () => {
             buildExtractionItem({
               title: "Amit's Maths Exam",
               audience: { school_section_label: null, grades: ["5"], sections: [] },
-              date_start: "2026-11-10",
+              date_start: futureDateString(20),
               time: "09:00",
             }),
             buildExtractionItem({
               title: "Priya's Science Exam",
               audience: { school_section_label: null, grades: ["6"], sections: [] },
-              date_start: "2026-11-11",
+              date_start: futureDateString(21),
               time: "09:00",
             }),
           ],
@@ -266,7 +266,7 @@ describe("Critical end-to-end flows (Document Engine)", () => {
             buildExtractionItem({
               title: "Amit's Maths Exam (pasted)",
               audience: { school_section_label: null, grades: ["5"], sections: [] },
-              date_start: "2026-03-12",
+              date_start: futureDateString(10),
               time: "08:00",
             }),
           ],
@@ -303,7 +303,7 @@ describe("Critical end-to-end flows (Document Engine)", () => {
               title: "Grandparents' Day Celebration",
               item_type: "event",
               audience: { school_section_label: null, grades: [], sections: [] },
-              date_start: "2026-09-13",
+              date_start: futureDateString(15),
               time: "09:30",
             }),
           ],
@@ -346,7 +346,7 @@ describe("Critical end-to-end flows (Document Engine)", () => {
             buildExtractionItem({
               title: "Grade 9 Orientation",
               audience: { school_section_label: null, grades: ["9"], sections: [] },
-              date_start: "2026-09-20",
+              date_start: futureDateString(16),
             }),
           ],
         }),
