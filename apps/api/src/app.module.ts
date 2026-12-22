@@ -32,6 +32,7 @@ import { AdminConfigModule } from "./admin/config/admin-config.module";
 import { SupportModule } from "./support/support.module";
 import { UploadsModule } from "./uploads/uploads.module";
 import { FamilyItemsModule } from "./family-items/family-items.module";
+import { PipelineHealthModule } from "./pipeline-health/pipeline-health.module";
 
 @Module({
   imports: [
@@ -74,6 +75,7 @@ import { FamilyItemsModule } from "./family-items/family-items.module";
     SupportModule,
     UploadsModule,
     FamilyItemsModule,
+    PipelineHealthModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },

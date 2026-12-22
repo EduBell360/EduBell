@@ -28,6 +28,10 @@ import { PUSH_PROVIDER } from "./push/push-provider.interface";
 import { ConsolePushNotificationProvider } from "./push/console-push.provider";
 import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 
+import { DOCUMENT_AI_PROVIDER } from "./ai/document-ai-provider.interface";
+import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
+import { BedrockDocumentAiProvider } from "./ai/bedrock-document-ai.provider";
+
 /// Proves the whole point of the provider-abstraction layer (spec §7):
 /// business code depends only on the interface token; which concrete class
 /// backs it is decided purely by the *_PROVIDER env switches, resolved once
@@ -56,6 +60,7 @@ describe("ProvidersModule", () => {
       OTP_PROVIDER: "mock",
       WHATSAPP_PROVIDER: "console",
       PUSH_PROVIDER: "console",
+      DOCUMENT_AI_PROVIDER: "claude",
     });
 
     expect(moduleRef.get(STORAGE_PROVIDER)).toBeInstanceOf(LocalDiskStorageProvider);
@@ -63,6 +68,22 @@ describe("ProvidersModule", () => {
     expect(moduleRef.get(OTP_PROVIDER)).toBeInstanceOf(MockOTPProvider);
     expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConsoleWhatsAppProvider);
     expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(ConsolePushNotificationProvider);
+    expect(moduleRef.get(DOCUMENT_AI_PROVIDER)).toBeInstanceOf(ClaudeDocumentAiProvider);
+
+    await moduleRef.close();
+  });
+
+  it("resolves DOCUMENT_AI_PROVIDER=bedrock to the AWS Bedrock India fallback (D2)", async () => {
+    const moduleRef = await buildModule({
+      STORAGE_PROVIDER: "local",
+      QUEUE_PROVIDER: "local",
+      OTP_PROVIDER: "mock",
+      WHATSAPP_PROVIDER: "console",
+      PUSH_PROVIDER: "console",
+      DOCUMENT_AI_PROVIDER: "bedrock",
+    });
+
+    expect(moduleRef.get(DOCUMENT_AI_PROVIDER)).toBeInstanceOf(BedrockDocumentAiProvider);
 
     await moduleRef.close();
   });

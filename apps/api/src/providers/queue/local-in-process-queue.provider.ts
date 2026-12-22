@@ -33,12 +33,17 @@ export class LocalInProcessQueueProvider implements QueueProvider {
       }
     };
 
+    const deliverSafely = () =>
+      deliver().catch((error) => {
+        this.logger.error(`Unhandled error delivering queue message ${message.id} on "${queueName}"`, error instanceof Error ? error.stack : String(error));
+      });
+
     if (options?.delaySeconds) {
-      setTimeout(() => void deliver(), options.delaySeconds * 1000);
+      setTimeout(() => void deliverSafely(), options.delaySeconds * 1000);
     } else {
       // Deliver asynchronously so enqueue() never blocks the caller's request,
       // matching the "never keep an HTTP request open" requirement (spec §23).
-      setImmediate(() => void deliver());
+      setImmediate(() => void deliverSafely());
     }
   }
 

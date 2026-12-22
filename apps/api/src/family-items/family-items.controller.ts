@@ -70,6 +70,12 @@ export class FamilyItemsController {
     return this.familyItemsService.merge(account.id, id, dto.mergeIntoId);
   }
 
+  @Post("family-items/:id/report-reuse")
+  @ApiOkResponse({ type: FamilyItemResponseDto })
+  reportReuse(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<FamilyItemResponseDto> {
+    return this.familyItemsService.reportReuse(account.id, id);
+  }
+
   @Get("review-questions")
   @ApiOkResponse({ type: ReviewQuestionResponseDto, isArray: true })
   findOpenQuestions(@CurrentAccount() account: AccountContext): Promise<ReviewQuestionResponseDto[]> {

@@ -21,6 +21,7 @@ interface UploadRow {
   createdAt: Date;
   contentHash: string;
   storageKeyQuarantine: string | null;
+  storageKeyProcessing: string | null;
   deletedAt: Date | null;
 }
 
@@ -245,14 +246,29 @@ export class UploadsService {
     return this.toResponseDto(updated);
   }
 
-  /// Account deletion (brief §5 stage 8/§14) — soft-delete mirror of
-  /// DocumentsService.removeAllForAccount(); the nightly retention job and
-  /// the hard-delete-on-account-deletion path (step 7 of the build order)
-  /// purge the actual blob bytes separately.
+  /// Account deletion (brief §5 stage 8.2: "delete all family data (files,
+  /// items, profile) within a fixed time limit") — unlike the nightly
+  /// retention job (RetentionService), which only purges raw bytes once
+  /// they're older than RAW_RETENTION_DAYS, an account deletion request
+  /// purges every one of this account's blobs immediately (the simplest
+  /// reading of "a fixed time limit": zero wait), then soft-deletes the row.
+  /// family_items are deliberately left untouched here, mirroring
+  /// ParentsService.deleteSelf()'s own doc comment for children.
   async removeAllForAccount(accountId: string): Promise<number> {
     const active = await this.prisma.upload.findMany({ where: { accountId, deletedAt: null } });
     for (const upload of active) {
-      await this.prisma.upload.update({ where: { id: upload.id }, data: { deletedAt: new Date() } });
+      for (const key of [upload.storageKeyQuarantine, upload.storageKeyProcessing] as const) {
+        if (!key) continue;
+        // eslint-disable-next-line no-await-in-loop -- bounded by one account's own upload count, not a hot path
+        await this.storage.delete(key).catch((error) => {
+          this.logger.warn(`Failed to delete blob ${key} for deleted account ${accountId}: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await this.prisma.upload.update({
+        where: { id: upload.id },
+        data: { deletedAt: new Date(), storageKeyQuarantine: null, storageKeyProcessing: null },
+      });
     }
     return active.length;
   }

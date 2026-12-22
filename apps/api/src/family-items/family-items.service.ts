@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { FamilyItemReviewStatus, ReviewQuestionStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { EXTRACTION_PROMPT_VERSION } from "../providers/ai/prompts/extraction-prompt";
+import { CanonicalReuseService } from "../uploads/canonical-reuse.service";
 import type { UpdateFamilyItemDto } from "./dto/update-family-item.dto";
 import type { FamilyItemResponseDto } from "./dto/family-item-response.dto";
 
@@ -9,6 +10,7 @@ interface FamilyItemRow {
   id: string;
   accountId: string;
   uploadId: string | null;
+  canonicalItemId: string | null;
   childId: string | null;
   itemType: string;
   title: string;
@@ -42,7 +44,10 @@ const DIFFABLE_FIELDS = ["title", "titleEn", "dateStart", "dateEnd", "time", "pa
 /// UploadsService instead — it's a property of the Upload, not an item.
 @Injectable()
 export class FamilyItemsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly canonicalReuse: CanonicalReuseService,
+  ) {}
 
   async findAllForAccount(accountId: string, uploadId?: string): Promise<FamilyItemResponseDto[]> {
     const items = await this.prisma.familyItem.findMany({
@@ -97,6 +102,12 @@ export class FamilyItemsService {
         await this.prisma.reviewFeedback.create({
           data: { familyItemId: id, fieldName: field, oldValue: before, newValue: after, promptVersion: EXTRACTION_PROMPT_VERSION },
         });
+        // Brief §9: "repeated identical corrections flag the canonical
+        // record for internal review" — only applicable to items copied
+        // from a shared canonical item in the first place.
+        if (existing.canonicalItemId) {
+          await this.canonicalReuse.recordCorrectionAndMaybeFlag(existing.canonicalItemId, field, after);
+        }
       }
     }
 
@@ -122,6 +133,21 @@ export class FamilyItemsService {
       where: { id },
       data: { mergedIntoId: mergeIntoId, reviewStatus: FamilyItemReviewStatus.REJECTED, rejectionReason: "Merged into another item." },
     });
+    return this.findOneForAccount(accountId, id);
+  }
+
+  /// Brief §9: "any family can report a reused item, which stops further
+  /// reuse until reviewed" — only meaningful for an item actually copied
+  /// from a shared canonical item.
+  async reportReuse(accountId: string, id: string): Promise<FamilyItemResponseDto> {
+    const item = await this.findOwned(accountId, id);
+    if (!item.canonicalItemId) {
+      throw new BadRequestException("This item wasn't shared from another family — there's nothing to report.");
+    }
+    const canonicalItem = await this.prisma.canonicalItem.findUnique({ where: { id: item.canonicalItemId } });
+    if (canonicalItem) {
+      await this.canonicalReuse.flagForReview(canonicalItem.canonicalDocumentId, "a family reported this shared item");
+    }
     return this.findOneForAccount(accountId, id);
   }
 
@@ -180,6 +206,7 @@ export class FamilyItemsService {
       possibleDuplicateOfId: item.possibleDuplicateOfId,
       mergedIntoId: item.mergedIntoId,
       hasOpenQuestions,
+      isSharedFromCanonical: item.canonicalItemId !== null,
       createdAt: item.createdAt,
     };
   }

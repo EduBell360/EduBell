@@ -83,6 +83,28 @@ const baseEnvSchema = z.object({
   AWS_BEDROCK_REGION: z.enum(["ap-south-1", "ap-south-2"]).default("ap-south-1"),
   AWS_BEDROCK_ACCESS_KEY_ID: z.string().optional(),
   AWS_BEDROCK_SECRET_ACCESS_KEY: z.string().optional(),
+  // D2 fallback (brief §10) — AWS Bedrock's India geographic cross-Region
+  // inference profile IDs (format `in.anthropic.<model>`), not the base
+  // Anthropic model IDs CLAUDE_MODEL/CLAUDE_ESCALATION_MODEL use. Verified
+  // against AWS's own announcement at build time (Dec 2026): India
+  // in-country inference currently offers Claude Haiku 4.5 and Sonnet 5, not
+  // the 5.5 generation D3 names for the primary Anthropic-API path — flagged
+  // here rather than invented, since the brief says "verify current
+  // availability" and the two generations genuinely differ today.
+  BEDROCK_MODEL_ID: z.string().default("in.anthropic.claude-haiku-4-5-20251001-v1:0"),
+  BEDROCK_ESCALATION_MODEL_ID: z.string().default("in.anthropic.claude-sonnet-5"),
+
+  // Document Engine dedup (brief §8) — L2 perceptual-hash and L3
+  // text-fingerprint near-duplicate thresholds. Brief Q2: "to be tuned on
+  // beta data" — these are this repo's own starting defaults (dHash is a
+  // 64-bit fingerprint; 10 is a commonly-cited "still the same image"
+  // ceiling. SimHash is also 64-bit; 6 is a tighter ceiling since text
+  // fingerprints are less noisy than image ones).
+  PERCEPTUAL_HASH_MAX_HAMMING_DISTANCE: z.coerce.number().default(10),
+  TEXT_FINGERPRINT_MAX_HAMMING_DISTANCE: z.coerce.number().default(6),
+  // Brief §8 event-level dedup — Jaccard word-overlap floor for "title
+  // similarity"; also this repo's own starting default (same Q2 caveat).
+  DUPLICATE_TITLE_SIMILARITY_MIN: z.coerce.number().min(0).max(1).default(0.6),
 
   // Image normalization (spec §22: "Use configurable: maximum dimensions,
   // compression quality" — no values given). Only images are normalized;
@@ -162,6 +184,16 @@ const baseEnvSchema = z.object({
   // then poison queue + alert. Supersedes postgres-queue.provider.ts's
   // previous hardcoded 5.
   QUEUE_MAX_DELIVERY_COUNT: z.coerce.number().default(3),
+  // Brief §5 stage 8 nightly cleanup job (RetentionService) — purges raw
+  // blob bytes older than RAW_RETENTION_DAYS; keeps the Upload row, hash and
+  // any family_items it produced.
+  RAW_RETENTION_PURGE_CRON: z.string().default("0 3 * * *"),
+  // Brief §14 observability — queue age, Sonnet escalation rate, dedup-hit
+  // drop, edit/reject rate, Claude error rate. No paging vendor exists in
+  // this repo (same gap postgres-queue.provider.ts's POISON_QUEUE marker
+  // already documents) — PipelineHealthService logs a distinctly-markered
+  // ERROR line per breached threshold instead, on this cadence.
+  PIPELINE_HEALTH_CHECK_CRON: z.string().default("*/5 * * * *"),
 
   // Contact Us / support form (apps/api/src/support) — a much narrower
   // upload than general document upload (image/screenshot only, no PDF/page

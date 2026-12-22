@@ -27,9 +27,15 @@ export type ItemChildMatchResult =
   // school") — every child in the family can see this item; this is NOT an
   // ambiguity to ask about, it's the item's actual intended scope.
   | { kind: "whole_family" }
-  // Audience is non-empty but doesn't resolve to exactly one child — brief's
-  // "never guess" rule (§1): surfaces as a CHILD review question instead.
-  | { kind: "ambiguous"; reason: string };
+  // A school_section_label exists but isn't resolved to grades/sections yet
+  // (D19: fewer than 3 matching parent answers so far, and no admin
+  // override) — surfaces as a SECTION_LABEL review question, distinct from
+  // ambiguous_child below so the review card can ask the right question.
+  | { kind: "ambiguous_section_label"; reason: string }
+  // Audience resolves to grades/sections but doesn't land on exactly one
+  // child — brief's "never guess" rule (§1): surfaces as a CHILD review
+  // question instead.
+  | { kind: "ambiguous_child"; reason: string };
 
 function normalizeGrade(value: string): string {
   return value
@@ -67,7 +73,7 @@ export function matchChildForItem(
   sectionDefault: SchoolSectionDefault | null,
 ): ItemChildMatchResult {
   if (children.length === 0) {
-    return { kind: "ambiguous", reason: "the account has no children yet" };
+    return { kind: "ambiguous_child", reason: "the account has no children yet" };
   }
 
   let grades = audience.grades;
@@ -90,7 +96,7 @@ export function matchChildForItem(
   // A school_section_label exists but isn't resolved yet (fewer than 3
   // matching parent answers so far) — a real open question, not guessable.
   if (grades.length === 0 && sections.length === 0 && audience.school_section_label) {
-    return { kind: "ambiguous", reason: `school section label "${audience.school_section_label}" is not yet mapped to a grade/section` };
+    return { kind: "ambiguous_section_label", reason: `school section label "${audience.school_section_label}" is not yet mapped to a grade/section` };
   }
 
   let candidates = children.filter((child) => gradesOverlap(grades, child.grade));
@@ -106,7 +112,7 @@ export function matchChildForItem(
     return { kind: "matched", childId: candidates[0].id, confidence: sections.length > 0 ? 0.95 : 0.85 };
   }
   if (candidates.length > 1) {
-    return { kind: "ambiguous", reason: "more than one child matches this item's grade/section" };
+    return { kind: "ambiguous_child", reason: "more than one child matches this item's grade/section" };
   }
-  return { kind: "ambiguous", reason: "no child's grade/section matches this item's audience" };
+  return { kind: "ambiguous_child", reason: "no child's grade/section matches this item's audience" };
 }

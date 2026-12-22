@@ -69,6 +69,8 @@ export interface FamilyItem {
   possibleDuplicateOfId: string | null;
   mergedIntoId: string | null;
   hasOpenQuestions: boolean;
+  /// Brief §9: true when copied from a cross-family canonical item (D10).
+  isSharedFromCanonical: boolean;
   createdAt: string;
 }
 

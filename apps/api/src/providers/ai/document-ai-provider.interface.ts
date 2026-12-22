@@ -37,15 +37,14 @@ export interface DocumentExtractionRunMetadata {
 export type DocumentExtractionResponse = DocumentExtractionResult & DocumentExtractionRunMetadata;
 
 /// Node-side document-pipeline AI provider (brief §10: "Provider interface
-/// (DocumentAIProvider or similar)"). Distinct from ./ai-provider.interface.ts's
-/// narrower AIProvider, which is scoped to ambiguous manual event
-/// categorization — this one owns the brief's new extraction/classification
-/// call, reading images/PDFs/text directly (no OCR step, D3/D12).
+/// (DocumentAIProvider or similar)") — owns the brief's extraction/
+/// classification call, reading images/PDFs/text directly (no OCR step,
+/// D3/D12).
 ///
-/// Implementations: ClaudeDocumentAiProvider (default, Anthropic API) today;
-/// an AWS Bedrock India (ap-south-1/ap-south-2) implementation is a brief §10/D2
-/// follow-up (Phase 3), selected by the same DOCUMENT_AI_PROVIDER config switch,
-/// no code changes at call sites.
+/// Implementations: ClaudeDocumentAiProvider (default, Anthropic API) and
+/// BedrockDocumentAiProvider (D2's AWS Bedrock India, ap-south-1/ap-south-2,
+/// fallback) — selected by the DOCUMENT_AI_PROVIDER config switch, no code
+/// changes at call sites.
 export interface DocumentAIProvider {
   extract(request: DocumentExtractionRequest): Promise<DocumentExtractionResponse>;
 }

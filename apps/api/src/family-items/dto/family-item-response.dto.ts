@@ -72,6 +72,12 @@ export class FamilyItemResponseDto {
   @ApiProperty()
   hasOpenQuestions!: boolean;
 
+  /// Brief §9: true when this item was copied from a cross-family canonical
+  /// item (D10) rather than extracted fresh for this family — the client
+  /// uses this to decide whether to offer "report this shared item".
+  @ApiProperty()
+  isSharedFromCanonical!: boolean;
+
   @ApiProperty()
   createdAt!: Date;
 }

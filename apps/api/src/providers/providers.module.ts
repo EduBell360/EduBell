@@ -31,6 +31,7 @@ import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 
 import { DOCUMENT_AI_PROVIDER } from "./ai/document-ai-provider.interface";
 import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
+import { BedrockDocumentAiProvider } from "./ai/bedrock-document-ai.provider";
 
 /// Single place where every *_PROVIDER env switch resolves to a concrete class.
 /// Feature modules inject the interface tokens (STORAGE_PROVIDER, etc.) and
@@ -128,14 +129,16 @@ import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
       inject: [AppConfigService, ConsolePushNotificationProvider, FcmApnsPushProvider],
     },
 
-    // Document Engine extraction provider (brief §10) — the Node-side
-    // Claude/Bedrock provider behind every upload's extraction call. Only
-    // one implementation is wired today; an AWS Bedrock India fallback is a
-    // build-order follow-up behind this same token (DOCUMENT_AI_PROVIDER).
+    // Document Engine extraction provider (brief §10, D2) — the Node-side
+    // Claude (default) / AWS Bedrock India (fallback) provider behind every
+    // upload's extraction call, selected purely by DOCUMENT_AI_PROVIDER.
     ClaudeDocumentAiProvider,
+    BedrockDocumentAiProvider,
     {
       provide: DOCUMENT_AI_PROVIDER,
-      useExisting: ClaudeDocumentAiProvider,
+      useFactory: (config: AppConfigService, claude: ClaudeDocumentAiProvider, bedrock: BedrockDocumentAiProvider) =>
+        config.get("DOCUMENT_AI_PROVIDER") === "bedrock" ? bedrock : claude,
+      inject: [AppConfigService, ClaudeDocumentAiProvider, BedrockDocumentAiProvider],
     },
   ],
   exports: [

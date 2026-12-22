@@ -2,16 +2,32 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { ReviewQuestionStatus, ReviewQuestionType } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { matchChildForItem, type FamilyChildLite } from "../uploads/item-child-matcher";
+import { deriveAccountSchoolId } from "../uploads/account-school";
 import type { AnswerReviewQuestionDto } from "./dto/answer-review-question.dto";
 import type { ReviewQuestionResponseDto } from "./dto/review-question-response.dto";
+
+// D19 bullet 4: "after 3 matching answers from families at the same school
+// it becomes the school default" — the brief's own explicit number, not a
+// tunable threshold like the Q2 dedup thresholds.
+const SCHOOL_DEFAULT_MATCHING_ANSWER_THRESHOLD = 3;
+
+function sameStringSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((value) => setB.has(value));
+}
 
 /// Brief D26: open parent questions (child/date/section label) that block
 /// an item from reaching the Timeline/reminders until answered. Answering a
 /// SECTION_LABEL question resolves this family's own item (matches its
-/// resolvedGrades/resolvedSections against the account's children); the
-/// cross-family "becomes the school default after 3 matching answers"
-/// learning loop (D19's school_section_map) is wired in the dedup/reuse
-/// step, once documents carry a resolved schoolId to key it by.
+/// resolvedGrades/resolvedSections against the account's children) and
+/// feeds D19's school_section_map learning loop: a resolution identical to
+/// the school's current candidate for that label bumps its matching-answer
+/// count (becoming the school default at 3); a conflicting resolution is
+/// recorded as its own fresh candidate only when none exists yet — once a
+/// candidate exists, "conflicting answers keep asking per family" (D19
+/// bullet 4), so a disagreeing answer is left to keep asking rather than
+/// overwriting or being averaged with it.
 @Injectable()
 export class ReviewQuestionsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -69,6 +85,13 @@ export class ReviewQuestionsService {
           ...(match.kind === "matched" ? { childId: match.childId } : {}),
         },
       });
+
+      if (familyItem.schoolSectionLabel) {
+        const schoolId = deriveAccountSchoolId(childRows);
+        if (schoolId) {
+          await this.recordSectionAnswer(schoolId, familyItem.schoolSectionLabel, dto.resolvedGrades, dto.resolvedSections ?? []);
+        }
+      }
     }
 
     const answered = await this.prisma.reviewQuestion.update({
@@ -76,6 +99,30 @@ export class ReviewQuestionsService {
       data: { status: ReviewQuestionStatus.ANSWERED, answer: dto as object, answeredAt: new Date() },
     });
     return this.toResponseDto(answered);
+  }
+
+  /// D19 bullets 4-5: a school admin override (`isDefault` set some other
+  /// way) is never touched from here — this only ever counts and promotes
+  /// parent answers.
+  private async recordSectionAnswer(schoolId: string, label: string, grades: string[], sections: string[]): Promise<void> {
+    const existing = await this.prisma.schoolSectionMap.findUnique({ where: { schoolId_label: { schoolId, label } } });
+
+    if (!existing) {
+      await this.prisma.schoolSectionMap.create({
+        data: { schoolId, label, resolvedGrades: grades, resolvedSections: sections, matchingAnswerCount: 1, isDefault: false },
+      });
+      return;
+    }
+    if (existing.isDefault) return;
+
+    const matches = sameStringSet(existing.resolvedGrades, grades) && sameStringSet(existing.resolvedSections, sections);
+    if (!matches) return; // conflicting answer — D19: "keep asking per family", don't bump or replace the candidate
+
+    const matchingAnswerCount = existing.matchingAnswerCount + 1;
+    await this.prisma.schoolSectionMap.update({
+      where: { id: existing.id },
+      data: { matchingAnswerCount, isDefault: matchingAnswerCount >= SCHOOL_DEFAULT_MATCHING_ANSWER_THRESHOLD },
+    });
   }
 
   private toResponseDto(question: {
