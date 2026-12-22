@@ -1,28 +1,31 @@
+import { createHash } from "node:crypto";
 import request from "supertest";
 import type { INestApplication } from "@nestjs/common";
-import { ChangeType, ConfidenceOutcome, DocumentStatus, EventType } from "@edubell/shared-types";
-import { createTestApp, uniqueEmail, uniquePhoneNumber, type TestApp } from "./utils/test-app";
+import { createTestApp, putViaSignedUrl, uniqueEmail, uniquePhoneNumber, type TestApp } from "./utils/test-app";
 import { registerAndLogin, verifyAlreadyRequestedOtp } from "./utils/auth-helpers";
 import { waitFor } from "./utils/wait-for";
-import { buildUnrecognizedFileBuffer, buildValidPdfBuffer, buildValidPngBuffer } from "./utils/fixtures";
-import { QUEUE_NAMES, QUEUE_PROVIDER, type QueueProvider } from "../src/providers/queue/queue-provider.interface";
+import { buildExtractionItem, buildExtractionResponse, buildUnrecognizedFileBuffer, buildValidPdfBuffer, buildValidPngBuffer } from "./utils/fixtures";
 
 /// Real HTTP round trips against a real (docker-compose) Postgres — see
 /// test/utils/test-app.ts's doc comment for why this exists alongside the
-/// FakePrismaService-backed unit tests. One coherent parent journey, in the
-/// same order spec §61 lists its 19 critical flows, rather than 19 fully
-/// isolated tests each paying its own app-bootstrap/account-setup cost —
-/// this mirrors how this repo's own live `curl` verification walkthroughs
-/// (see README §37) have exercised every part throughout the build.
-describe("Critical end-to-end flows (spec §61)", () => {
+/// FakePrismaService-backed unit tests. One coherent parent journey through
+/// the Document Engine rewrite's own surface (brief §5's upload -> extract
+/// -> review pipeline replaces the old Document/Event flow outright, brief
+/// §2/§17) rather than 19 fully isolated tests each paying its own
+/// app-bootstrap/account-setup cost.
+///
+/// DOCUMENT_AI_PROVIDER is overridden (see test-app.ts's queueAiExtraction)
+/// with a FIFO queue of canned responses, so every extraction outcome here
+/// is deterministic and never calls a real Claude API — malware scanning
+/// (ClamAV) and Postgres are the only real external dependencies, per
+/// jest-e2e-setup.ts.
+describe("Critical end-to-end flows (Document Engine)", () => {
   let testApp: TestApp;
   let app: INestApplication;
-  let queue: QueueProvider;
 
   beforeAll(async () => {
     testApp = await createTestApp();
     app = testApp.app;
-    queue = app.get(QUEUE_PROVIDER);
   });
 
   afterAll(async () => {
@@ -68,8 +71,8 @@ describe("Critical end-to-end flows (spec §61)", () => {
     });
   });
 
-  // ── 18: Unauthorized access ──────────────────────────────────────────
-  describe("Unauthorized access (#18)", () => {
+  // ── Unauthorized access ───────────────────────────────────────────────
+  describe("Unauthorized access", () => {
     it("rejects a protected route with no bearer token at all", async () => {
       await request(app.getHttpServer()).get("/api/v1/parents/me").expect(401);
     });
@@ -106,7 +109,7 @@ describe("Critical end-to-end flows (spec §61)", () => {
       const res = await request(app.getHttpServer())
         .post("/api/v1/children")
         .set("Authorization", `Bearer ${parentToken}`)
-        .send({ firstName: "Amit" })
+        .send({ firstName: "Amit", grade: "5" })
         .expect(201);
       amitId = res.body.id;
       expect(res.body.firstName).toBe("Amit");
@@ -117,7 +120,7 @@ describe("Critical end-to-end flows (spec §61)", () => {
       const res = await request(app.getHttpServer())
         .post("/api/v1/children")
         .set("Authorization", `Bearer ${parentToken}`)
-        .send({ firstName: "Priya" })
+        .send({ firstName: "Priya", grade: "6" })
         .expect(201);
       priyaId = res.body.id;
     });
@@ -128,322 +131,350 @@ describe("Critical end-to-end flows (spec §61)", () => {
     });
   });
 
-  // ── 4-6: Document upload ─────────────────────────────────────────────
-  let multiEventDocumentId: string;
-
-  describe("Document upload (#4-6)", () => {
-    it("accepts a valid PDF upload, quarantines it, and queues it for scanning", async () => {
+  // ── 4-6: Upload intake (brief §5 stages 1-3) ─────────────────────────
+  describe("Upload intake (#4-6)", () => {
+    it("requests an upload URL, PUTs the file directly to storage, and confirms it into PROCESSING", async () => {
       const pdf = await buildValidPdfBuffer();
-      const res = await request(app.getHttpServer())
-        .post("/api/v1/documents")
+      const contentHash = createHash("sha256").update(pdf).digest("hex");
+
+      const requested = await request(app.getHttpServer())
+        .post("/api/v1/uploads/request")
         .set("Authorization", `Bearer ${parentToken}`)
-        .attach("file", pdf, { filename: "circular.pdf", contentType: "application/pdf" })
+        .send({ contentHash, originalFilename: "circular.pdf", mimeType: "application/pdf", sizeBytes: pdf.length })
         .expect(201);
-      multiEventDocumentId = res.body.id;
-      expect(res.body.status).toBe(DocumentStatus.SCANNING);
+      expect(requested.body.alreadyUploaded).toBe(false);
+
+      await putViaSignedUrl(app, requested.body.uploadUrl, pdf, "application/pdf");
+
+      const confirmed = await request(app.getHttpServer())
+        .post(`/api/v1/uploads/${requested.body.uploadId}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+      expect(confirmed.body.status).toBe("PROCESSING");
     });
 
-    it("accepts a valid screenshot (PNG) upload", async () => {
-      const res = await request(app.getHttpServer())
-        .post("/api/v1/documents")
+    it("accepts a valid screenshot (PNG) upload the same way", async () => {
+      const png = buildValidPngBuffer();
+      const contentHash = createHash("sha256").update(png).digest("hex");
+
+      const requested = await request(app.getHttpServer())
+        .post("/api/v1/uploads/request")
         .set("Authorization", `Bearer ${parentToken}`)
-        .attach("file", buildValidPngBuffer(), { filename: "screenshot.png", contentType: "image/png" })
+        .send({ contentHash, originalFilename: "screenshot.png", mimeType: "image/png", sizeBytes: png.length })
         .expect(201);
-      expect(res.body.status).toBe(DocumentStatus.SCANNING);
+      await putViaSignedUrl(app, requested.body.uploadUrl, png, "image/png");
+
+      const confirmed = await request(app.getHttpServer())
+        .post(`/api/v1/uploads/${requested.body.uploadId}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+      expect(confirmed.body.status).toBe("PROCESSING");
     });
 
-    it("rejects a file whose content doesn't match any supported format, before it ever reaches storage", async () => {
-      const before = await request(app.getHttpServer()).get("/api/v1/documents").set("Authorization", `Bearer ${parentToken}`).expect(200);
+    it("rejects a file whose content doesn't match its declared type — confirmUpload marks it REJECTED, never COMPLETED", async () => {
+      const fake = buildUnrecognizedFileBuffer();
+      const contentHash = createHash("sha256").update(fake).digest("hex");
 
-      await request(app.getHttpServer())
-        .post("/api/v1/documents")
+      const requested = await request(app.getHttpServer())
+        .post("/api/v1/uploads/request")
         .set("Authorization", `Bearer ${parentToken}`)
-        .attach("file", buildUnrecognizedFileBuffer(), { filename: "fake.pdf", contentType: "application/pdf" })
-        .expect(400);
+        .send({ contentHash, originalFilename: "fake.pdf", mimeType: "application/pdf", sizeBytes: fake.length })
+        .expect(201);
+      await putViaSignedUrl(app, requested.body.uploadUrl, fake, "application/pdf");
 
-      const after = await request(app.getHttpServer()).get("/api/v1/documents").set("Authorization", `Bearer ${parentToken}`).expect(200);
-      expect(after.body).toHaveLength(before.body.length); // nothing persisted
+      const confirmed = await request(app.getHttpServer())
+        .post(`/api/v1/uploads/${requested.body.uploadId}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+      expect(confirmed.body.status).toBe("REJECTED");
+      expect(confirmed.body.rejectionReason).toBeTruthy();
     });
   });
 
-  // ── 7-9: Process document, extract multiple events, match child ─────
-  describe("Document processing pipeline (#7-9)", () => {
-    it("moves a document through scan-completed to PROCESSING (simulating the worker's scan callback)", async () => {
-      await queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_COMPLETED, {
-        documentId: multiEventDocumentId,
-        accountId: "irrelevant-to-this-listener",
-        scanResult: "CLEAN",
-        storageKeyProcessing: `processing/${multiEventDocumentId}.pdf`,
-        mimeType: "application/pdf",
-        pageCount: 1,
-      });
+  // ── 7-9: Extraction pipeline, multiple items matched to different children ─
+  let multiItemUploadId: string;
 
-      const document = await waitFor(async () => {
-        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${multiEventDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.PROCESSING ? res.body : undefined;
-      });
-      expect(document.status).toBe(DocumentStatus.PROCESSING);
-    });
+  describe("Extraction pipeline (#7-9)", () => {
+    it("extracts multiple candidate items, each matched to a different child by grade, and reaches REVIEW_REQUIRED", async () => {
+      const pdf = await buildValidPdfBuffer();
+      const contentHash = createHash("sha256").update(pdf).digest("hex");
 
-    it("extracts multiple candidate events, each matched to a different named child, and completes the document", async () => {
-      await queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_COMPLETED, {
-        documentId: multiEventDocumentId,
-        accountId: "irrelevant-to-this-listener",
-        status: "COMPLETED",
-        ocrConfidence: 0.95,
-        isAcademicallyRelevant: true,
-        events: [
-          { title: "Amit's Maths Exam", eventType: "EXAM", date: "2026-11-10", startTime: "09:00", confidence: 0.92, childClues: "Amit" },
-          { title: "Priya's Science Exam", eventType: "EXAM", date: "2026-11-11", startTime: "09:00", confidence: 0.9, childClues: "Priya" },
-        ],
-        aiModel: "test",
-        aiPromptVersion: "v1",
-      });
+      const requested = await request(app.getHttpServer())
+        .post("/api/v1/uploads/request")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ contentHash, originalFilename: "multi-circular.pdf", mimeType: "application/pdf", sizeBytes: pdf.length })
+        .expect(201);
+      multiItemUploadId = requested.body.uploadId;
+      await putViaSignedUrl(app, requested.body.uploadUrl, pdf, "application/pdf");
 
-      // Every AI-extracted candidate now requires explicit parent review
-      // before it's a real event, regardless of confidence — a document
-      // never reaches COMPLETED on its own anymore, only REVIEW_REQUIRED.
-      const document = await waitFor(async () => {
-        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${multiEventDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
-      });
-      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
+      testApp.queueAiExtraction(
+        buildExtractionResponse({
+          items: [
+            buildExtractionItem({
+              title: "Amit's Maths Exam",
+              audience: { school_section_label: null, grades: ["5"], sections: [] },
+              date_start: "2026-11-10",
+              time: "09:00",
+            }),
+            buildExtractionItem({
+              title: "Priya's Science Exam",
+              audience: { school_section_label: null, grades: ["6"], sections: [] },
+              date_start: "2026-11-11",
+              time: "09:00",
+            }),
+          ],
+        }),
+      );
 
-      const events = await request(app.getHttpServer())
-        .get(`/api/v1/events?sourceDocumentId=${multiEventDocumentId}`)
+      await request(app.getHttpServer())
+        .post(`/api/v1/uploads/${multiItemUploadId}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+
+      const upload = await waitFor(async () => {
+        const res = await request(app.getHttpServer()).get(`/api/v1/uploads/${multiItemUploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return res.body.status === "REVIEW_REQUIRED" ? res.body : undefined;
+      });
+      expect(upload.status).toBe("REVIEW_REQUIRED");
+
+      const items = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${multiItemUploadId}`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(200);
-      expect(events.body).toHaveLength(2);
-      const byTitle = Object.fromEntries(events.body.map((e: { title: string; childId: string; status: string; confidenceOutcome: string }) => [e.title, e]));
+      expect(items.body).toHaveLength(2);
+      const byTitle = Object.fromEntries(items.body.map((i: { title: string; childId: string; reviewStatus: string }) => [i.title, i]));
       expect(byTitle["Amit's Maths Exam"].childId).toBe(amitId);
       expect(byTitle["Priya's Science Exam"].childId).toBe(priyaId);
-      expect(byTitle["Amit's Maths Exam"].status).toBe("PENDING_REVIEW");
-      expect(byTitle["Amit's Maths Exam"].confidenceOutcome).toBe(ConfidenceOutcome.AUTO_ACCEPT);
+      expect(byTitle["Amit's Maths Exam"].reviewStatus).toBe("PENDING_REVIEW");
     });
   });
 
   // ── Paste text: AI extraction from pasted text instead of a file upload ─
-  let pastedTextDocumentId: string;
-
   describe("Paste text", () => {
     it("rejects text shorter than the minimum length", async () => {
       await request(app.getHttpServer())
-        .post("/api/v1/documents/text")
+        .post("/api/v1/uploads/text")
         .set("Authorization", `Bearer ${parentToken}`)
         .send({ text: "short" })
         .expect(400);
     });
 
-    it("creates a document straight at PROCESSING, skipping the scan stage entirely", async () => {
+    it("creates an upload straight at PROCESSING, skipping the scan stage, and extracts a matched item", async () => {
+      testApp.queueAiExtraction(
+        buildExtractionResponse({
+          items: [
+            buildExtractionItem({
+              title: "Amit's Maths Exam (pasted)",
+              audience: { school_section_label: null, grades: ["5"], sections: [] },
+              date_start: "2026-03-12",
+              time: "08:00",
+            }),
+          ],
+        }),
+      );
+
       const res = await request(app.getHttpServer())
-        .post("/api/v1/documents/text")
+        .post("/api/v1/uploads/text")
         .set("Authorization", `Bearer ${parentToken}`)
         .send({ text: "Amit has a Maths Exam on 12th March, report by 8am." })
         .expect(201);
-      pastedTextDocumentId = res.body.id;
-      expect(res.body.status).toBe(DocumentStatus.PROCESSING);
-    });
+      expect(res.body.status).toBe("PROCESSING");
+      const uploadId = res.body.uploadId ?? res.body.id;
 
-    it("extracts an event and tags it with inputSource PASTED_TEXT (not DOCUMENT_UPLOAD)", async () => {
-      await queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_COMPLETED, {
-        documentId: pastedTextDocumentId,
-        accountId: "irrelevant-to-this-listener",
-        status: "COMPLETED",
-        ocrConfidence: 1.0,
-        isAcademicallyRelevant: true,
-        events: [{ title: "Amit's Maths Exam (pasted)", eventType: "EXAM", date: "2026-03-12", startTime: "08:00", confidence: 0.92, childClues: "Amit" }],
-        aiModel: "test",
-        aiPromptVersion: "v1",
+      const upload = await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
       });
+      expect(upload.status).toBe("REVIEW_REQUIRED");
 
-      const document = await waitFor(async () => {
-        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${pastedTextDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
-      });
-      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
-
-      const events = await request(app.getHttpServer())
-        .get(`/api/v1/events?sourceDocumentId=${pastedTextDocumentId}`)
+      const items = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${uploadId}`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(200);
-      expect(events.body).toHaveLength(1);
-      expect(events.body[0].childId).toBe(amitId);
-      expect(events.body[0].inputSource).toBe("PASTED_TEXT");
+      expect(items.body).toHaveLength(1);
+      expect(items.body[0].childId).toBe(amitId);
     });
 
-    it("reprocess() re-enqueues DOCUMENT_PROCESS_REQUESTED for a text document instead of failing", async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/api/v1/documents/${pastedTextDocumentId}/reprocess`)
-        .set("Authorization", `Bearer ${parentToken}`)
-        .expect(201);
-      expect(res.body.status).toBe(DocumentStatus.PROCESSING);
-    });
+    it("D18: an item with a genuinely empty audience is whole-family (childId null) and confirmable directly, no review question raised", async () => {
+      testApp.queueAiExtraction(
+        buildExtractionResponse({
+          items: [
+            buildExtractionItem({
+              title: "Grandparents' Day Celebration",
+              item_type: "event",
+              audience: { school_section_label: null, grades: [], sections: [] },
+              date_start: "2026-09-13",
+              time: "09:30",
+            }),
+          ],
+        }),
+      );
 
-    it("an event the child-matcher can't confidently assign is still created (childId: null) — not silently dropped — and can be assigned via Review Extracted Events", async () => {
       const upload = await request(app.getHttpServer())
-        .post("/api/v1/documents/text")
+        .post("/api/v1/uploads/text")
         .set("Authorization", `Bearer ${parentToken}`)
         .send({ text: "Grandparents' Day Celebration on 13th September, 9:30 to 11:00 AM. Kindly RSVP." })
         .expect(201);
-      const documentId = upload.body.id;
+      const uploadId = upload.body.uploadId ?? upload.body.id;
 
-      await queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_COMPLETED, {
-        documentId,
-        accountId: "irrelevant-to-this-listener",
-        status: "COMPLETED",
-        ocrConfidence: 1.0,
-        isAcademicallyRelevant: true,
-        events: [{ title: "Grandparents' Day Celebration", eventType: "SCHOOL_EVENT", date: "2026-09-13", startTime: "09:30", endTime: "11:00", confidence: 0.95 }],
-        aiModel: "test",
-        aiPromptVersion: "v1",
+      await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
       });
 
-      const document = await waitFor(async () => {
-        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${documentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
-      });
-      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
-
-      const events = await request(app.getHttpServer())
-        .get(`/api/v1/events?sourceDocumentId=${documentId}`)
+      const items = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${uploadId}`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(200);
-      expect(events.body).toHaveLength(1);
-      const [candidate] = events.body;
-      expect(candidate.childId).toBeNull();
-      expect(candidate.status).toBe("PENDING_REVIEW");
+      expect(items.body).toHaveLength(1);
+      const [item] = items.body;
+      expect(item.childId).toBeNull();
+      expect(item.hasOpenQuestions).toBe(false);
+
+      const confirmed = await request(app.getHttpServer())
+        .post(`/api/v1/family-items/${item.id}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(201);
+      expect(confirmed.body.reviewStatus).toBe("CONFIRMED");
+      expect(confirmed.body.childId).toBeNull();
+    });
+
+    it("an item whose audience doesn't resolve to any child is ambiguous (childId null) and blocks confirm until a CHILD review question is answered", async () => {
+      testApp.queueAiExtraction(
+        buildExtractionResponse({
+          items: [
+            buildExtractionItem({
+              title: "Grade 9 Orientation",
+              audience: { school_section_label: null, grades: ["9"], sections: [] },
+              date_start: "2026-09-20",
+            }),
+          ],
+        }),
+      );
+
+      const upload = await request(app.getHttpServer())
+        .post("/api/v1/uploads/text")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ text: "Grade 9 Orientation on 20th September at the auditorium." })
+        .expect(201);
+      const uploadId = upload.body.uploadId ?? upload.body.id;
+
+      await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
+      });
+
+      const items = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${uploadId}`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(200);
+      const [item] = items.body;
+      expect(item.childId).toBeNull();
+      expect(item.hasOpenQuestions).toBe(true);
+
+      // Blocked: confirming with an open question is rejected.
+      await request(app.getHttpServer())
+        .post(`/api/v1/family-items/${item.id}/confirm`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(400);
+
+      const questions = await request(app.getHttpServer())
+        .get("/api/v1/review-questions")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(200);
+      const question = questions.body.find((q: { familyItemId: string }) => q.familyItemId === item.id);
+      expect(question.questionType).toBe("CHILD");
 
       await request(app.getHttpServer())
-        .patch(`/api/v1/events/${candidate.id}`)
+        .patch(`/api/v1/review-questions/${question.id}`)
         .set("Authorization", `Bearer ${parentToken}`)
         .send({ childId: amitId })
         .expect(200);
+
       const confirmed = await request(app.getHttpServer())
-        .post(`/api/v1/events/${candidate.id}/confirm`)
+        .post(`/api/v1/family-items/${item.id}/confirm`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(201);
       expect(confirmed.body.childId).toBe(amitId);
-      expect(confirmed.body.status).toBe("ACTIVE");
+      expect(confirmed.body.reviewStatus).toBe("CONFIRMED");
     });
   });
 
-  // ── 10: Review event ──────────────────────────────────────────────────
-  let reviewEventId: string;
-  let reviewDocumentId: string;
+  // ── 10-11: Review, edit a family item ────────────────────────────────
+  let reviewItemId: string;
 
-  describe("Review event (#10)", () => {
-    it("lands a low(er)-confidence candidate as REVIEW_REQUIRED rather than auto-creating it silently", async () => {
-      const upload = await request(app.getHttpServer())
-        .post("/api/v1/documents")
-        .set("Authorization", `Bearer ${parentToken}`)
-        .attach("file", await buildValidPdfBuffer(), { filename: "blurry-notice.pdf", contentType: "application/pdf" })
-        .expect(201);
-      reviewDocumentId = upload.body.id;
-
-      await queue.enqueue(QUEUE_NAMES.DOCUMENT_SCAN_COMPLETED, {
-        documentId: reviewDocumentId,
-        accountId: "irrelevant",
-        scanResult: "CLEAN",
-        storageKeyProcessing: `processing/${reviewDocumentId}.pdf`,
-        mimeType: "application/pdf",
-        pageCount: 1,
-      });
-      await waitFor(async () => {
-        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${reviewDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.PROCESSING ? res.body : undefined;
-      });
-
-      await queue.enqueue(QUEUE_NAMES.DOCUMENT_PROCESS_COMPLETED, {
-        documentId: reviewDocumentId,
-        accountId: "irrelevant",
-        status: "COMPLETED",
-        ocrConfidence: 0.4,
-        isAcademicallyRelevant: true,
-        events: [{ title: "Possible PTM", eventType: "PTM", date: "2026-11-20", confidence: 0.4, childClues: "Amit" }],
-        aiModel: "test",
-        aiPromptVersion: "v1",
-      });
-
-      const document = await waitFor(async () => {
-        const res = await request(app.getHttpServer()).get(`/api/v1/documents/${reviewDocumentId}`).set("Authorization", `Bearer ${parentToken}`);
-        return res.body.status === DocumentStatus.REVIEW_REQUIRED ? res.body : undefined;
-      });
-      expect(document.status).toBe(DocumentStatus.REVIEW_REQUIRED);
-
-      const events = await request(app.getHttpServer())
-        .get(`/api/v1/events?sourceDocumentId=${reviewDocumentId}`)
+  describe("Review & edit family items (#10-11)", () => {
+    it("confirms a pending item, flipping it to CONFIRMED", async () => {
+      const items = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${multiItemUploadId}`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(200);
-      expect(events.body).toHaveLength(1);
-      expect(events.body[0].confidenceOutcome).toBe(ConfidenceOutcome.REVIEW_REQUIRED);
-      reviewEventId = events.body[0].id;
-    });
+      reviewItemId = items.body.find((i: { title: string }) => i.title === "Amit's Maths Exam").id;
 
-    it("confirming the reviewed event flips it to ACTIVE and completes the document", async () => {
       const confirmed = await request(app.getHttpServer())
-        .post(`/api/v1/events/${reviewEventId}/confirm`)
+        .post(`/api/v1/family-items/${reviewItemId}/confirm`)
         .set("Authorization", `Bearer ${parentToken}`)
         .expect(201);
-      expect(confirmed.body.status).toBe("ACTIVE");
-
-      const document = await request(app.getHttpServer()).get(`/api/v1/documents/${reviewDocumentId}`).set("Authorization", `Bearer ${parentToken}`).expect(200);
-      expect(document.body.status).toBe(DocumentStatus.COMPLETED);
+      expect(confirmed.body.reviewStatus).toBe("CONFIRMED");
     });
-  });
 
-  // ── 11-13: Edit, delete, event history ───────────────────────────────
-  describe("Edit event, delete event, event history (#11-13)", () => {
-    it("edits an event's title and records an UPDATE history row", async () => {
+    it("edits an item's title, persisting the correction", async () => {
       const updated = await request(app.getHttpServer())
-        .patch(`/api/v1/events/${reviewEventId}`)
+        .patch(`/api/v1/family-items/${reviewItemId}`)
         .set("Authorization", `Bearer ${parentToken}`)
-        .send({ title: "Term 2 PTM (confirmed)" })
+        .send({ title: "Term 2 Maths Exam (confirmed)" })
         .expect(200);
-      expect(updated.body.title).toBe("Term 2 PTM (confirmed)");
-
-      const history = await request(app.getHttpServer())
-        .get(`/api/v1/event-history?eventId=${reviewEventId}`)
-        .set("Authorization", `Bearer ${parentToken}`)
-        .expect(200);
-      const types = history.body.map((h: { changeType: string }) => h.changeType);
-      expect(types).toContain(ChangeType.CREATE);
-      expect(types).toContain(ChangeType.UPDATE);
-    });
-
-    it("deletes an event (soft delete) and records a DELETE history row", async () => {
-      await request(app.getHttpServer()).delete(`/api/v1/events/${reviewEventId}`).set("Authorization", `Bearer ${parentToken}`).expect(204);
-
-      const remaining = await request(app.getHttpServer()).get("/api/v1/events").set("Authorization", `Bearer ${parentToken}`).expect(200);
-      expect(remaining.body.find((e: { id: string }) => e.id === reviewEventId)).toBeUndefined();
-
-      const history = await request(app.getHttpServer())
-        .get(`/api/v1/event-history?eventId=${reviewEventId}`)
-        .set("Authorization", `Bearer ${parentToken}`)
-        .expect(200);
-      expect(history.body.map((h: { changeType: string }) => h.changeType)).toContain(ChangeType.DELETE);
-      // Append-only (Business Rule 7): deleting the event never deletes its history.
-      expect(history.body.length).toBeGreaterThanOrEqual(3);
+      expect(updated.body.title).toBe("Term 2 Maths Exam (confirmed)");
     });
   });
 
-  // ── 14-15: Manual event creation ─────────────────────────────────────
-  describe("Manual event creation (#14-15)", () => {
-    it("creates a manual event in an allowed category", async () => {
-      const res = await request(app.getHttpServer())
-        .post("/api/v1/events")
+  // ── 12-13: Reject & merge family items ───────────────────────────────
+  describe("Reject & merge family items (#12-13)", () => {
+    it("rejects an item with a reason, recording it on the item", async () => {
+      const items = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${multiItemUploadId}`)
         .set("Authorization", `Bearer ${parentToken}`)
-        .send({ childId: amitId, title: "Unit Test", eventType: EventType.EXAM, startDateTime: "2026-12-01T09:00:00.000Z" })
+        .expect(200);
+      const target = items.body.find((i: { title: string }) => i.title === "Priya's Science Exam");
+
+      const rejected = await request(app.getHttpServer())
+        .post(`/api/v1/family-items/${target.id}/reject`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ reason: "Duplicate of a reminder I already have" })
         .expect(201);
-      expect(res.body.eventType).toBe(EventType.EXAM);
-      expect(res.body.createdBy).toBe("PARENT");
+      expect(rejected.body.reviewStatus).toBe("REJECTED");
+      expect(rejected.body.rejectionReason).toBe("Duplicate of a reminder I already have");
     });
 
-    it("rejects a manual event in an extraction-only category (Business Rule 9)", async () => {
-      await request(app.getHttpServer())
-        .post("/api/v1/events")
+    it("merges one item into another (brief §8/§23) — never a silent automatic merge", async () => {
+      testApp.queueAiExtraction(
+        buildExtractionResponse({
+          items: [buildExtractionItem({ title: "Sports Day (duplicate copy)", audience: { school_section_label: null, grades: ["5"], sections: [] } })],
+        }),
+      );
+      const upload = await request(app.getHttpServer())
+        .post("/api/v1/uploads/text")
         .set("Authorization", `Bearer ${parentToken}`)
-        .send({ childId: amitId, title: "Should be rejected", eventType: EventType.HOMEWORK })
-        .expect(400);
+        .send({ text: "Sports Day reminder for Grade 5 students, bring sports shoes." })
+        .expect(201);
+      const uploadId = upload.body.uploadId ?? upload.body.id;
+      await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
+      });
+      const duplicateItems = await request(app.getHttpServer())
+        .get(`/api/v1/family-items?uploadId=${uploadId}`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .expect(200);
+      const duplicateId = duplicateItems.body[0].id;
+
+      const merged = await request(app.getHttpServer())
+        .post(`/api/v1/family-items/${duplicateId}/merge`)
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ mergeIntoId: reviewItemId })
+        .expect(201);
+      expect(merged.body.mergedIntoId).toBe(reviewItemId);
+      expect(merged.body.reviewStatus).toBe("REJECTED");
     });
   });
 

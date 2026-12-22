@@ -1,17 +1,4 @@
-import {
-  AccountStatus,
-  ChildStatus,
-  ConfidenceOutcome,
-  CreatedByType,
-  DocumentStatus,
-  EventStatus,
-  EventType,
-  InputSourceType,
-  NotificationChannel,
-  NotificationJobStatus,
-  OriginType,
-  ProcessingMethodType,
-} from "./enums";
+import { AccountStatus, ChildStatus, FamilyItemReviewStatus, NotificationChannel, NotificationJobStatus, UploadStatus } from "./enums";
 
 /// API-facing shapes (DTO-level, not Prisma entities — see Decision D2).
 /// These are intentionally hand-authored rather than generated in Part 1;
@@ -53,56 +40,48 @@ export interface School {
   updatedAt: string;
 }
 
-export interface AcademicEvent {
+/// Mirrors apps/api/src/family-items/dto/family-item-response.dto.ts
+/// exactly (brief §5 stage 7, §7, §11) — the Document Engine replacement
+/// for the old AcademicEvent. `childId` is legitimately `null` on a
+/// CONFIRMED item (D18: empty audience = whole family), unlike the old
+/// model where a null childId meant "unresolved, never ACTIVE".
+export interface FamilyItem {
   id: string;
-  // Null when an AI-extracted event couldn't be confidently matched to one
-  // child (2+ children on the account, no name/grade clue) — the parent
-  // assigns it on the Review Extracted Events screen. A manually-created
-  // event always has a real childId.
+  uploadId: string | null;
   childId: string | null;
+  itemType: "event" | "deadline" | "requirement" | "parent_action" | "holiday";
   title: string;
-  eventType: EventType;
-  startDateTime: string | null;
-  endDateTime: string | null;
-  deadline: string | null;
-  description: string | null;
-  location: string | null;
-  sourceDocumentId: string | null;
-  sourcePageNumber: number | null;
-  extractionConfidence: number | null;
-  confidenceOutcome: ConfidenceOutcome | null;
-  createdBy: CreatedByType;
-  inputSource: InputSourceType;
-  origin: OriginType;
-  processingMethod: ProcessingMethodType;
-  status: EventStatus;
+  titleEn: string | null;
+  schoolSectionLabel: string | null;
+  grades: string[];
+  sections: string[];
+  dateStart: string | null;
+  dateEnd: string | null;
+  time: string | null;
+  requirements: string[];
+  parentAction: string | null;
+  details: string | null;
+  sourceQuote: string;
+  confidence: number;
+  possiblyCutOff: boolean;
+  reviewStatus: FamilyItemReviewStatus;
+  rejectionReason: string | null;
+  possibleDuplicateOfId: string | null;
+  mergedIntoId: string | null;
+  hasOpenQuestions: boolean;
   createdAt: string;
-  updatedAt: string;
 }
 
-export interface EventChangeHistoryEntry {
+/// Mirrors apps/api/src/uploads/dto/upload-response.dto.ts exactly (brief
+/// §5 stages 2-3) — the Document Engine replacement for the old
+/// AcademicDocument. No accountId/mimeType/sizeBytes/storage keys, since
+/// those are either implicit or internal (spec §51).
+export interface Upload {
   id: string;
-  eventId: string;
-  changedBy: CreatedByType;
-  changeType: string;
-  fieldName: string | null;
-  oldValue: string | null;
-  newValue: string | null;
-  changedAt: string;
-}
-
-/// Mirrors apps/api/src/documents/dto/document-response.dto.ts exactly
-/// (Part 15) — no accountId/mimeType/sizeBytes/storage keys, since those
-/// are either implicit (every document the client sees is its own) or
-/// internal (spec §51).
-export interface AcademicDocument {
-  id: string;
-  originalFilename: string;
-  status: DocumentStatus;
+  status: UploadStatus;
+  groupId: string;
   rejectionReason: string | null;
   createdAt: string;
-  pendingReviewCount: number;
-  activeEventsCount: number;
 }
 
 /// Mirrors apps/api/src/preferences/dto/preferences-response.dto.ts exactly
@@ -194,164 +173,58 @@ export interface AdminDirectoryEntry {
   role: string;
 }
 
-/// Mirrors apps/api/src/admin/events/dto/admin-event.dto.ts's
-/// AdminEventSummaryDto exactly (Phase 2, Module 3) — no child name/PII,
-/// just `childId`; a name lookup is Users & Children's job.
-export interface AdminEventSummary {
-  id: string;
-  title: string;
-  eventType: EventType;
-  startDateTime: string | null;
-  endDateTime: string | null;
-  deadline: string | null;
-  childId: string | null;
-  status: EventStatus;
-  confidenceOutcome: ConfidenceOutcome | null;
-  createdAt: string;
-}
-
-/// Mirrors AdminEventDetailDto exactly — adds the provenance quartet,
-/// extraction confidence/reasons, a minimal sourceDocument projection, the
-/// derived isParentCorrected flag (computed server-side, never stored), and
-/// the full change history nested in one response (reuses the
-/// already-existing EventChangeHistoryEntry type, per the plan).
-export interface AdminEventDetail extends AdminEventSummary {
-  createdBy: CreatedByType;
-  inputSource: InputSourceType;
-  origin: OriginType;
-  processingMethod: ProcessingMethodType;
-  updatedBy: CreatedByType;
-  extractionConfidence: number | null;
-  confidenceReasons: string[] | null;
-  sourceDocumentId: string | null;
-  sourceDocument: { id: string; status: string } | null;
-  isParentCorrected: boolean;
-  changeHistory: EventChangeHistoryEntry[];
-}
-
-/// Mirrors apps/api/src/admin/documents/dto/admin-document.dto.ts's
-/// AdminDocumentSummaryDto exactly (Phase 2, Module 4).
-export interface AdminDocumentSummary {
+/// Mirrors apps/api/src/admin/uploads/dto/admin-upload.dto.ts's
+/// AdminUploadSummaryDto exactly (Document Engine rename from the old
+/// AdminDocumentSummary — brief §2/§17 removal of the old Document/Event
+/// pipeline).
+export interface AdminUploadSummary {
   id: string;
   accountId: string;
-  originalFilename: string;
-  mimeType: string;
-  status: DocumentStatus;
+  originalFilename: string | null;
+  mimeType: string | null;
+  status: UploadStatus;
   rejectionReason: string | null;
   pageCount: number | null;
   createdAt: string;
 }
 
-/// Mirrors AdminProcessingJobDto exactly — one row per DocumentProcessingJob
-/// stage attempt (SCAN, OCR, AI_EXTRACT, CHILD_MATCH, BUSINESS_RULES — see
-/// Module 5's pipeline change) for the document this row belongs to.
-export interface AdminProcessingJob {
+/// Mirrors AdminExtractionRunDto exactly — replaces the old per-stage
+/// AdminProcessingJob funnel (SCAN/OCR/AI_EXTRACT/BUSINESS_RULES), which has
+/// no equivalent in the Document Engine pipeline: one Claude call (plus,
+/// rarely, one Sonnet escalation) per upload, not a multi-stage job queue.
+export interface AdminExtractionRun {
   id: string;
-  stage: string;
-  attemptCount: number;
-  status: string;
-  errorMessage: string | null;
-  ocrConfidence: number | null;
-  aiModel: string | null;
-  aiPromptVersion: string | null;
-  aiSchemaVersion: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
+  model: string;
+  promptVersion: string;
+  escalated: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  latencyMs: number;
+  createdAt: string;
 }
 
-/// Mirrors AdminEventLinkDto exactly — a lightweight cross-reference to an
-/// Event whose sourceDocumentId points at a given document, not a duplicate
-/// of AdminEventSummary.
-export interface AdminEventLink {
+/// Mirrors AdminFamilyItemLinkDto exactly — replaces the old AdminEventLink;
+/// a lightweight cross-reference to a FamilyItem whose uploadId points at a
+/// given upload.
+export interface AdminFamilyItemLink {
   id: string;
   title: string;
-  confidenceOutcome: ConfidenceOutcome | null;
+  reviewStatus: FamilyItemReviewStatus;
 }
 
-/// Mirrors AdminDocumentDetailDto exactly — nests every processing-job row
-/// plus every linked event for the document.
-export interface AdminDocumentDetail extends AdminDocumentSummary {
-  processingJobs: AdminProcessingJob[];
-  linkedEvents: AdminEventLink[];
+/// Mirrors AdminUploadDetailDto exactly — nests every extraction-run row
+/// plus every linked family item for the upload.
+export interface AdminUploadDetail extends AdminUploadSummary {
+  extractionRuns: AdminExtractionRun[];
+  linkedFamilyItems: AdminFamilyItemLink[];
 }
 
 /// Mirrors AdminSignedUrlDto exactly — only ever returned by the audited
-/// GET /admin/documents/:documentId/original route.
+/// GET /admin/uploads/:uploadId/original route.
 export interface AdminSignedUrl {
   url: string;
   expiresInSeconds: number;
-}
-
-/// Mirrors apps/api/src/admin/ai-quality/dto/ai-quality.dto.ts's
-/// AiQualityStageFunnelEntryDto/AiQualityFunnelDto exactly (Phase 3,
-/// Module 5). One row per pipeline stage, always in the fixed order
-/// SCAN -> OCR -> AI_EXTRACT -> CHILD_MATCH -> BUSINESS_RULES, zero-filled
-/// when a stage has no rows in the queried window.
-export interface AiQualityStageFunnelEntry {
-  stage: string;
-  completed: number;
-  failed: number;
-  skipped: number;
-  total: number;
-}
-
-export interface AiQualityFunnel {
-  stages: AiQualityStageFunnelEntry[];
-  generatedAt: string;
-}
-
-/// Mirrors ConfidenceBucketDto exactly. Boundaries are `[min, max)` for
-/// every bucket except the last, which is `[min, max]` (closed) so a
-/// perfect 1.0 confidence score lands somewhere rather than falling
-/// through every bucket.
-export interface ConfidenceBucket {
-  label: string;
-  min: number;
-  max: number;
-  count: number;
-}
-
-/// Mirrors AiQualityConfidenceDistributionDto exactly. `totalEvents` is the
-/// count of events actually bucketed (non-null extractionConfidence only),
-/// not every Event row in the window.
-export interface AiQualityConfidenceDistribution {
-  buckets: ConfidenceBucket[];
-  totalEvents: number;
-}
-
-/// Mirrors ParentCorrectionExampleDto exactly — one parent-edited field on
-/// one AI-created event, shaped for direct display. confidenceOutcome
-/// changes are never included (that field moves via /events/:id/confirm,
-/// not a parent "correcting" the AI's extracted content).
-export interface ParentCorrectionExample {
-  eventId: string;
-  eventTitle: string;
-  fieldName: string;
-  oldValue: string | null;
-  newValue: string | null;
-  changedAt: string;
-}
-
-/// Mirrors AiQualityCorrectionRateDto exactly. `rate` is
-/// `numerator/denominator`, or 0 when denominator is 0 (never NaN/Infinity).
-export interface AiQualityCorrectionRate {
-  numerator: number;
-  denominator: number;
-  rate: number;
-  examples: ParentCorrectionExample[];
-}
-
-/// Mirrors AiQualityStageFailureRateDto/AiQualityFailureRateDto exactly.
-/// `failureRate` is `failed/total`, or 0 when total is 0.
-export interface AiQualityStageFailureRate {
-  stage: string;
-  failed: number;
-  total: number;
-  failureRate: number;
-}
-
-export interface AiQualityFailureRate {
-  stages: AiQualityStageFailureRate[];
 }
 
 /// Mirrors apps/api/src/admin/notifications/dto/admin-notifications.dto.ts's
@@ -378,8 +251,8 @@ export interface AdminNotificationMetrics {
 /// Mirrors AdminNotificationPayloadSummaryDto exactly — derived from
 /// NotificationJob.payloadSnapshot without ever exposing that raw JSON
 /// blob. `eventTitle` is only present for push-reminder jobs (whose
-/// payloadSnapshot carries `{title, eventId}`); weekly-summary jobs
-/// (`{text, eventCount}`) have no single event title to extract, so it's
+/// payloadSnapshot now carries `{title, familyItemId}`); weekly-summary
+/// jobs (`{text, itemCount}`) have no single item title to extract, so it's
 /// omitted rather than guessed at.
 export interface AdminNotificationPayloadSummary {
   eventTitle?: string;
@@ -416,15 +289,16 @@ export interface AdminNotificationPreferenceAggregate {
 }
 
 /// Mirrors apps/api/src/analytics/dto/aggregate-metrics.dto.ts's
-/// EventsByGradeEntryDto/EventsByGradeMetricsDto exactly (Phase 4,
-/// Module 7). `grade` is `null` for children with no grade recorded yet.
-export interface EventsByGradeEntry {
+/// ItemsByGradeEntryDto/ItemsByGradeMetricsDto exactly (Phase 4, Module 7 —
+/// renamed from EventsByGrade* when the old Event model was removed, brief
+/// §2/§17). `grade` is `null` for children with no grade recorded yet.
+export interface ItemsByGradeEntry {
   grade: string | null;
-  eventCount: number;
+  itemCount: number;
 }
 
-export interface EventsByGradeMetrics {
-  grades: EventsByGradeEntry[];
+export interface ItemsByGradeMetrics {
+  grades: ItemsByGradeEntry[];
   generatedAt: string;
 }
 
@@ -432,10 +306,23 @@ export interface EventsByGradeMetrics {
 /// never a per-account list (that's Module 2's job). Medians are
 /// intentionally omitted this pass, see the backing DTO's doc comment.
 export interface UsagePerUserMetrics {
-  avgDocumentsPerAccount: number;
-  avgEventsPerAccount: number;
+  avgUploadsPerAccount: number;
+  avgItemsPerAccount: number;
   accountCount: number;
   generatedAt: string;
+}
+
+/// Mirrors apps/api/src/analytics/dto/aggregate-metrics.dto.ts's
+/// ExtractionQualitySnapshotDto exactly (Document Engine replacement for
+/// the old AI Quality module's per-stage job funnel — brief §14's
+/// escalation-rate/edit-rate observability targets).
+export interface ExtractionQualitySnapshot {
+  totalRuns: number;
+  escalatedRuns: number;
+  escalationRate: number;
+  reviewedItemsCount: number;
+  editedOrRejectedItemsCount: number;
+  editRate: number;
 }
 
 /// Mirrors AdminSystemConfigEntryDto exactly (Phase 6, Module 10 —

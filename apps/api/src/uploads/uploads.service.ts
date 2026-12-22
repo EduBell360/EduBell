@@ -5,7 +5,7 @@ import { PrismaService } from "../database/prisma.service";
 import { AppConfigService } from "../config/app-config.service";
 import { STORAGE_PREFIXES, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage/storage-provider.interface";
 import { QUEUE_NAMES, QUEUE_PROVIDER, type QueueProvider } from "../providers/queue/queue-provider.interface";
-import { DocumentValidationService } from "../documents/document-validation.service";
+import { DocumentValidationService } from "../file-validation/document-validation.service";
 import { ClamAvScannerService } from "./clam-av-scanner.service";
 import type { RequestUploadDto } from "./dto/request-upload.dto";
 import type { RequestUploadResponseDto } from "./dto/request-upload-response.dto";

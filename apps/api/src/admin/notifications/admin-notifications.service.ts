@@ -21,7 +21,6 @@ interface ChannelStatusGroup {
 
 interface PreferenceGroup {
   channel: string;
-  eventType: string | null;
   enabled: boolean;
   _count: number;
 }
@@ -112,7 +111,7 @@ export class AdminNotificationsService {
   async getPreferenceAggregate(): Promise<AdminNotificationPreferenceAggregateDto> {
     const [preferenceGroups, weeklySummaryGroups] = await Promise.all([
       this.prisma.notificationPreference.groupBy({
-        by: ["channel", "eventType", "enabled"],
+        by: ["channel", "enabled"],
         _count: true,
       }) as unknown as Promise<PreferenceGroup[]>,
       this.prisma.notificationPreference.groupBy({
@@ -129,20 +128,25 @@ export class AdminNotificationsService {
     return { breakdown, weeklySummaryOptIn: { optedIn, optedOut } };
   }
 
-  /// Folds (channel, eventType) pairs into one row per pair with
-  /// enabled/disabled counts, rather than leaving `enabled` as its own
-  /// group-by key producing two separate rows per pair — a single row per
-  /// (channel, eventType) is the shape the admin UI actually wants to render.
+  /// Folds per-channel rows into one row per channel with enabled/disabled
+  /// counts, rather than leaving `enabled` as its own group-by key producing
+  /// two separate rows per channel. `eventType` is always `null` now — the
+  /// per-event-type preference column was dropped (never actually used by
+  /// any call site) — kept on the DTO only for API-compat with EduBell-Admin.
   private toPreferenceBreakdown(groups: PreferenceGroup[]): AdminNotificationPreferenceBreakdownDto[] {
-    const byPair = new Map<string, AdminNotificationPreferenceBreakdownDto>();
+    const byChannel = new Map<string, AdminNotificationPreferenceBreakdownDto>();
     for (const group of groups) {
-      const key = `${group.channel}::${group.eventType ?? "null"}`;
-      const existing = byPair.get(key) ?? { channel: group.channel as NotificationChannel, eventType: group.eventType, enabledCount: 0, disabledCount: 0 };
+      const existing = byChannel.get(group.channel) ?? {
+        channel: group.channel as NotificationChannel,
+        eventType: null,
+        enabledCount: 0,
+        disabledCount: 0,
+      };
       if (group.enabled) existing.enabledCount += group._count;
       else existing.disabledCount += group._count;
-      byPair.set(key, existing);
+      byChannel.set(group.channel, existing);
     }
-    return [...byPair.values()];
+    return [...byChannel.values()];
   }
 
   private toJobSummaryDto(job: NotificationJobRow): AdminNotificationJobSummaryDto {

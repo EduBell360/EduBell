@@ -25,8 +25,14 @@ export class ClamAvScannerService {
     const port = this.config.get("CLAMAV_PORT");
     const response = await this.instream(host, port, data);
     // clamd's INSTREAM reply is a single line: "stream: OK" or
-    // "stream: <signature> FOUND" (or "... ERROR" on a malformed stream).
-    const text = response.toString("utf8").trim();
+    // "stream: <signature> FOUND" (or "... ERROR" on a malformed stream),
+    // terminated by a NUL byte that `.trim()` alone doesn't strip (it only
+    // strips whitespace, not \0) — left in place, `text.endsWith("OK")`
+    // never matches and every clean scan falls through to the thrown error.
+    const text = response
+      .toString("utf8")
+      .replace(/\0+$/, "")
+      .trim();
     if (text.endsWith("OK")) return { clean: true, signature: null };
     const foundMatch = /^stream:\s*(.+)\s+FOUND$/.exec(text);
     if (foundMatch) return { clean: false, signature: foundMatch[1] };

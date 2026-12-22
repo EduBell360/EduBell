@@ -1,4 +1,6 @@
 import { PDFDocument } from "pdf-lib";
+import type { DocumentExtractionResponse } from "../../src/providers/ai/document-ai-provider.interface";
+import type { ExtractionItem } from "../../src/providers/ai/document-extraction-schema";
 
 /// A genuinely valid, minimal one-page PDF — generated at runtime rather
 /// than hardcoded bytes, so it always passes DocumentValidationService's
@@ -38,4 +40,53 @@ export function buildValidPngBuffer(): Buffer {
 /// and isn't running during these Node-only e2e tests).
 export function buildUnrecognizedFileBuffer(): Buffer {
   return Buffer.from("This is plain text pretending to be a PDF.", "utf-8");
+}
+
+/// One extraction item, every §11 field defaulted to a harmless value —
+/// override just what a given test cares about. `confidence`/`doc_confidence`
+/// default high enough (0.95) to stay under
+/// EXTRACTION_CONFIDENCE_ESCALATION_MIN's default (0.9) threshold, so
+/// UploadExtractionListener's extractWithEscalation() calls the queued
+/// DOCUMENT_AI_PROVIDER fixture exactly once per upload, not twice.
+export function buildExtractionItem(overrides: Partial<ExtractionItem> = {}): ExtractionItem {
+  return {
+    item_type: "event",
+    title: "Test Item",
+    title_en: null,
+    audience: { school_section_label: null, grades: [], sections: [] },
+    date_start: "2026-11-10",
+    date_end: null,
+    time: null,
+    requirements: [],
+    parent_action: null,
+    details: null,
+    source_quote: "Test Item on 10th November.",
+    confidence: 0.95,
+    ...overrides,
+  };
+}
+
+/// A full canned DocumentExtractionResponse for queueAiExtraction() — a
+/// realistic academic circular with sensible defaults (never escalates,
+/// never flagged possibly-cut-off) that a test overrides piecemeal.
+export function buildExtractionResponse(overrides: Partial<DocumentExtractionResponse> = {}): DocumentExtractionResponse {
+  return {
+    is_academic: true,
+    language: "en",
+    doc_type: "event_circular",
+    audience_scope: "class",
+    contains_child_name: true,
+    transcript: "Test transcript.",
+    items: [buildExtractionItem()],
+    doc_confidence: 0.95,
+    possibly_cut_off: false,
+    needs_escalation_reason: null,
+    model: "claude-haiku-5-5",
+    promptVersion: "v1",
+    inputTokens: 100,
+    outputTokens: 50,
+    cachedTokens: 0,
+    latencyMs: 250,
+    ...overrides,
+  };
 }

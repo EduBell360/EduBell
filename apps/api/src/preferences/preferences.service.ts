@@ -10,11 +10,10 @@ interface PreferenceRow {
   weeklySummaryOptIn: boolean;
 }
 
-/// One row per (accountId, channel, eventType=null) — see
-/// PreferencesResponseDto's doc comment on why eventType is always null for
-/// now. Rows are auto-provisioned with dev-safe defaults (both channels on)
-/// the first time an account's preferences are read, so callers never have
-/// to special-case "nothing saved yet".
+/// One row per (accountId, channel). Rows are auto-provisioned with
+/// dev-safe defaults (both channels on) the first time an account's
+/// preferences are read, so callers never have to special-case "nothing
+/// saved yet".
 @Injectable()
 export class PreferencesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -41,10 +40,10 @@ export class PreferencesService {
   }
 
   private async ensureRow(accountId: string, channel: NotificationChannel): Promise<PreferenceRow> {
-    const existing = await this.prisma.notificationPreference.findFirst({ where: { accountId, channel, eventType: null } });
+    const existing = await this.prisma.notificationPreference.findFirst({ where: { accountId, channel } });
     if (existing) return existing;
     return this.prisma.notificationPreference.create({
-      data: { accountId, channel, eventType: null, enabled: true, frequency: null, weeklySummaryOptIn: true },
+      data: { accountId, channel, enabled: true, frequency: null, weeklySummaryOptIn: true },
     });
   }
 }

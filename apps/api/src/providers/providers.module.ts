@@ -29,10 +29,6 @@ import { PUSH_PROVIDER } from "./push/push-provider.interface";
 import { ConsolePushNotificationProvider } from "./push/console-push.provider";
 import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 
-import { AI_PROVIDER } from "./ai/ai-provider.interface";
-import { NullAIProvider } from "./ai/null-ai.provider";
-import { ClaudeProvider } from "./ai/claude.provider";
-
 import { DOCUMENT_AI_PROVIDER } from "./ai/document-ai-provider.interface";
 import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
 
@@ -132,47 +128,23 @@ import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
       inject: [AppConfigService, ConsolePushNotificationProvider, FcmApnsPushProvider],
     },
 
-    NullAIProvider,
-    ClaudeProvider,
-    {
-      provide: AI_PROVIDER,
-      useFactory: (
-        config: AppConfigService,
-        nullProvider: NullAIProvider,
-        claude: ClaudeProvider,
-      ) => {
-        const setting = config.get("AI_PROVIDER");
-        if (setting === "null") return nullProvider;
-        return claude;
-      },
-      inject: [AppConfigService, NullAIProvider, ClaudeProvider],
-    },
-
-    // Document-pipeline extraction provider (brief §10, Phase 0) — distinct
-    // from AI_PROVIDER above, which stays scoped to ambiguous manual event
-    // categorization. Only one implementation exists today; an AWS Bedrock
-    // India fallback is a Phase 3 follow-up behind this same token.
+    // Document Engine extraction provider (brief §10) — the Node-side
+    // Claude/Bedrock provider behind every upload's extraction call. Only
+    // one implementation is wired today; an AWS Bedrock India fallback is a
+    // build-order follow-up behind this same token (DOCUMENT_AI_PROVIDER).
     ClaudeDocumentAiProvider,
     {
       provide: DOCUMENT_AI_PROVIDER,
       useExisting: ClaudeDocumentAiProvider,
     },
   ],
-  // PostgresQueueProvider is exported by concrete class, not just its
-  // QUEUE_PROVIDER token — apps/internal-queue's HTTP endpoints inject it
-  // directly (claimNext/complete/fail are its own methods, beyond the
-  // QueueProvider interface), since the worker-bound queues are always
-  // Postgres-backed regardless of which QueueProvider the API itself is
-  // configured to use for its in-process subscriptions.
   exports: [
     STORAGE_PROVIDER,
     QUEUE_PROVIDER,
-    PostgresQueueProvider,
     OTP_PROVIDER,
     WHATSAPP_PROVIDER,
     EMAIL_PROVIDER,
     PUSH_PROVIDER,
-    AI_PROVIDER,
     DOCUMENT_AI_PROVIDER,
   ],
 })

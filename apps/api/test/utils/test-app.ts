@@ -4,6 +4,12 @@ import type { INestApplication } from "@nestjs/common";
 import { AppModule } from "../../src/app.module";
 import { configureApp } from "../../src/bootstrap";
 import { OTP_PROVIDER, type OTPProvider } from "../../src/providers/otp/otp-provider.interface";
+import { STORAGE_PROVIDER, type StorageProvider } from "../../src/providers/storage/storage-provider.interface";
+import {
+  DOCUMENT_AI_PROVIDER,
+  type DocumentAIProvider,
+  type DocumentExtractionResponse,
+} from "../../src/providers/ai/document-ai-provider.interface";
 
 export interface TestApp {
   app: INestApplication;
@@ -14,6 +20,13 @@ export interface TestApp {
   /// to both the phone and email channel, so capturing it here is enough
   /// regardless of which identifier a given flow logs in with.
   otpCodes: Map<string, string>;
+  /// FIFO queue backing the DOCUMENT_AI_PROVIDER override — UploadExtractionListener
+  /// calls `extract()` exactly once per upload (as long as the queued
+  /// response's confidence stays at/above EXTRACTION_CONFIDENCE_ESCALATION_MIN
+  /// and needs_escalation_reason is null, see extraction-orchestrator.ts),
+  /// so a test pushes one canned response per upload it's about to confirm/
+  /// paste-text, in the order those uploads will be processed.
+  queueAiExtraction: (response: DocumentExtractionResponse) => void;
   close: () => Promise<void>;
 }
 
@@ -35,15 +48,44 @@ export async function createTestApp(): Promise<TestApp> {
     },
   };
 
+  const aiExtractionQueue: DocumentExtractionResponse[] = [];
+  const testAiProvider: DocumentAIProvider = {
+    extract: async () => {
+      const next = aiExtractionQueue.shift();
+      if (!next) throw new Error("No canned AI extraction response queued — call queueAiExtraction() before confirming/pasting this upload.");
+      return next;
+    },
+  };
+
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(OTP_PROVIDER)
     .useValue(testOtpProvider)
+    .overrideProvider(DOCUMENT_AI_PROVIDER)
+    .useValue(testAiProvider)
     .compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
 
-  return { app, otpCodes, close: () => app.close() };
+  return {
+    app,
+    otpCodes,
+    queueAiExtraction: (response) => aiExtractionQueue.push(response),
+    close: () => app.close(),
+  };
+}
+
+/// Simulates the phone's direct-to-blob PUT against a `local-signed://`
+/// pseudo-URL (LocalDiskStorageProvider.getSignedUrl) by resolving the real
+/// StorageProvider from the test app's DI container and writing the bytes
+/// straight to the key the URL encodes — there is no real HTTP endpoint to
+/// PUT against in dev/test (see that provider's own doc comment).
+export async function putViaSignedUrl(app: INestApplication, uploadUrl: string, body: Buffer, contentType: string): Promise<void> {
+  const match = /^local-signed:\/\/([^?]+)\?/.exec(uploadUrl);
+  if (!match) throw new Error(`Not a local-signed:// upload URL: ${uploadUrl}`);
+  const key = decodeURIComponent(match[1]);
+  const storage = app.get<StorageProvider>(STORAGE_PROVIDER);
+  await storage.upload({ key, body, contentType });
 }
 
 /// A fresh, collision-free E.164 Indian mobile number per test run — real

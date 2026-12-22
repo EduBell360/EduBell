@@ -17,26 +17,19 @@ import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
 import { ParentsModule } from "./parents/parents.module";
 import { ChildrenModule } from "./children/children.module";
 import { SchoolsModule } from "./schools/schools.module";
-import { DocumentsModule } from "./documents/documents.module";
-import { EventsModule } from "./events/events.module";
-import { EventHistoryModule } from "./event-history/event-history.module";
-import { BusinessRulesModule } from "./business-rules/business-rules.module";
 import { NotificationsModule } from "./notifications/notifications.module";
 import { PreferencesModule } from "./preferences/preferences.module";
 import { ConsentModule } from "./consent/consent.module";
 import { AdminModule } from "./admin/admin.module";
 import { AdminUsersModule } from "./admin/users/admin-users.module";
 import { AdminAuditModule } from "./admin/audit/admin-audit.module";
-import { AdminEventsModule } from "./admin/events/admin-events.module";
-import { AdminDocumentsModule } from "./admin/documents/admin-documents.module";
-import { AdminAiQualityModule } from "./admin/ai-quality/admin-ai-quality.module";
+import { AdminUploadsModule } from "./admin/uploads/admin-uploads.module";
 import { AdminNotificationsModule } from "./admin/notifications/admin-notifications.module";
 import { AdminAnalyticsModule } from "./admin/analytics/admin-analytics.module";
 import { AnalyticsModule } from "./analytics/analytics.module";
 import { AdminTrustSafetyModule } from "./admin/trust-safety/admin-trust-safety.module";
 import { AdminConfigModule } from "./admin/config/admin-config.module";
 import { SupportModule } from "./support/support.module";
-import { InternalQueueModule } from "./internal-queue/internal-queue.module";
 import { UploadsModule } from "./uploads/uploads.module";
 import { FamilyItemsModule } from "./family-items/family-items.module";
 
@@ -66,26 +59,19 @@ import { FamilyItemsModule } from "./family-items/family-items.module";
     ParentsModule,
     ChildrenModule,
     SchoolsModule,
-    DocumentsModule,
-    EventsModule,
-    EventHistoryModule,
-    BusinessRulesModule,
     NotificationsModule,
     PreferencesModule,
     ConsentModule,
     AdminModule,
     AdminUsersModule,
     AdminAuditModule,
-    AdminEventsModule,
-    AdminDocumentsModule,
-    AdminAiQualityModule,
+    AdminUploadsModule,
     AdminNotificationsModule,
     AdminAnalyticsModule,
     AnalyticsModule,
     AdminTrustSafetyModule,
     AdminConfigModule,
     SupportModule,
-    InternalQueueModule,
     UploadsModule,
     FamilyItemsModule,
   ],

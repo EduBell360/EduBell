@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { AccountStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { ChildrenService } from "../children/children.service";
-import { DocumentsService } from "../documents/documents.service";
+import { UploadsService } from "../uploads/uploads.service";
 import { AuditLogService } from "../audit/audit-log.service";
 import type { UpdateParentDto } from "./dto/update-parent.dto";
 import type { ParentProfileDto } from "./dto/parent-profile.dto";
@@ -17,7 +17,7 @@ export class ParentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly childrenService: ChildrenService,
-    private readonly documentsService: DocumentsService,
+    private readonly uploadsService: UploadsService,
     private readonly auditLog: AuditLogService,
   ) {}
 
@@ -59,12 +59,14 @@ export class ParentsService {
   }
 
   /// Account/data deletion architecture (spec §47). Soft-delete only — same
-  /// rationale as everywhere else in this schema (Child->Event is a
+  /// rationale as everywhere else in this schema (Child->FamilyItem is a
   /// required, cascading FK; hard-deleting an account would silently
-  /// destroy every child's event history). Cascades to the account's own
-  /// children and documents (each already has its own soft-delete method);
-  /// events are deliberately left untouched, exactly as removing a single
-  /// child already leaves that child's events untouched.
+  /// destroy every child's item history). Cascades to the account's own
+  /// children and uploads (each already has its own soft-delete method);
+  /// family_items are deliberately left untouched, exactly as removing a
+  /// single child already leaves that child's items untouched. The nightly
+  /// retention job (brief §5 stage 8) separately hard-deletes blob bytes for
+  /// a deleted account's uploads.
   ///
   /// This is also, today, the account's entire session-revocation
   /// mechanism: JwtAuthGuard rejects any token whose account has
@@ -77,7 +79,7 @@ export class ParentsService {
     }
 
     const childrenArchived = await this.childrenService.removeAllForAccount(accountId);
-    const documentsArchived = await this.documentsService.removeAllForAccount(accountId);
+    const uploadsArchived = await this.uploadsService.removeAllForAccount(accountId);
 
     await this.prisma.account.update({
       where: { id: accountId },
@@ -90,7 +92,7 @@ export class ParentsService {
       action: "ACCOUNT_DELETED",
       entityType: "Account",
       entityId: accountId,
-      metadata: { childrenArchived, documentsArchived },
+      metadata: { childrenArchived, uploadsArchived },
     });
   }
 

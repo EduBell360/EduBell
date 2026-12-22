@@ -8,10 +8,11 @@
 //
 // Scope deliberately excludes the database (spec §49: "Use Supabase
 // PostgreSQL" — a managed service outside Azure; `databaseUrl` below is
-// its connection string, supplied as a secret, never provisioned here)
-// and ClamAV (spec §18 malware scanning is the document-worker's own
-// concern; running clamd as a sidecar/second container in the worker's
-// Container App is a documented follow-up, not wired here yet).
+// its connection string, supplied as a secret, never provisioned here).
+// ClamAV (spec §18 malware scanning) runs as a sidecar container on apiApp
+// below — originally on a separate document-worker Container App, moved
+// here once the Document Engine rewrite's removal pass deleted that app
+// outright (malware scanning moved to Node's ClamAvScannerService).
 //
 // Deployed per environment (staging/production) via this file's
 // `environmentName`-suffixed resource names, so both can safely share one
@@ -25,11 +26,8 @@ param environmentName string
 @description('Azure region for every resource in this deployment.')
 param location string = resourceGroup().location
 
-@description('API image tag to deploy. Split from a single imageTag (Phase 8): deploy.yml path-filters the two image builds independently, so each needs to be able to redeploy without forcing a rebuild of the other — "latest" when this deploy run didn\'t touch apps/api or a shared package.')
+@description('API image tag to deploy — "latest" when this deploy run didn\'t touch apps/api or a shared package. Previously one of two independently path-filtered image tags (Phase 8); the Document Engine rewrite\'s removal pass deleted apps/document-worker outright (its OCR/Claude-calling pipeline moved into apps/api/src/uploads), so there is only ever one image now.')
 param apiImageTag string
-
-@description('document-worker image tag to deploy — see apiImageTag\'s comment.')
-param workerImageTag string
 
 @description('GitHub username owning the GHCR PAT below (cost-reduction cutover off Azure Container Registry) — used as the registry login username, matching how a PAT is scoped to its owning account\'s packages.')
 param ghcrUsername string
@@ -46,7 +44,7 @@ param databaseUrl string
 @secure()
 param jwtSigningSecret string
 
-@description('Anthropic API key for the document worker (AI_PROVIDER=claude). Required: the worker refuses to start without it.')
+@description('Anthropic API key (DOCUMENT_AI_PROVIDER=claude) — apps/api now calls Claude directly from Node (Document Engine rewrite §10); there is no separate worker process to refuse to start without it, but apps/api\'s extraction path will fail the same way if this is unset.')
 @secure()
 param claudeApiKey string
 
@@ -88,10 +86,6 @@ param r2BucketName string = ''
 @description('R2\'s S3-compatible endpoint for this account, e.g. https://<account-id>.r2.cloudflarestorage.com.')
 param r2Endpoint string = ''
 
-@description('Shared secret authenticating the Python worker\'s HTTP calls to apps/api\'s internal queue endpoints (cost-reduction cutover off Azure Service Bus — see InternalWorkerAuthGuard/HttpPollingQueueClient). Required for QUEUE_PROVIDER=postgres to actually work end-to-end: unlike the push/storage credentials elsewhere in this file, an empty value here doesn\'t mean "stays inert" — the worker container fails fast on boot without it, since it has no other way to reach its two worker-bound queues.')
-@secure()
-param internalWorkerSecret string = ''
-
 @description('Comma-separated admin email allowlist (spec §48) — see AdminGuard.')
 param adminAllowedEmails string
 
@@ -100,9 +94,6 @@ param corsAllowedOrigins string
 
 @description('Number of API replicas to keep warm at minimum — 0 is fine for staging (scale-to-zero), production should stay >=1 to avoid a cold-start hit on real traffic.')
 param apiMinReplicas int = 0
-
-@description('Number of document-worker replicas to keep warm at minimum.')
-param workerMinReplicas int = 0
 
 var resourceSuffix = '-${environmentName}'
 var nodeEnv = environmentName == 'production' ? 'production' : 'staging'
@@ -129,9 +120,8 @@ var emailProvider = empty(smtpPassword) ? 'console' : 'smtp'
 // free tier (10GB, zero egress) covers this app's current scale. Same
 // "stays inert until a real value shows up" pattern as pushProvider below —
 // flips to 'r2' automatically once real R2 credentials are supplied,
-// consumed identically by both apps/api's CloudflareR2Provider and
-// apps/document-worker's R2StorageClient (both real implementations, not
-// stubs, as of this cutover).
+// consumed by apps/api's CloudflareR2Provider (a real implementation, not a
+// stub, as of this cutover).
 var storageProvider = empty(r2AccessKeyId) ? 'azure-blob' : 'r2'
 
 // Push notifications (async Inbox feature's nudge). API-only — mirrors
@@ -331,19 +321,6 @@ resource kvSecretR2SecretAccessKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01
   properties: { value: r2SecretAccessKey }
 }
 
-// Same conditional-presence pattern as kvSecretSmtpPassword (Key Vault
-// rejects an empty-string secret VALUE outright) — but unlike every other
-// conditional secret in this file, an unset internalWorkerSecret is NOT a
-// safe "stays inert" state once QUEUE_PROVIDER=postgres is active: the
-// worker crashes on boot without it. Kept conditional anyway purely to
-// satisfy Key Vault's own constraint; in practice this secret is set before
-// the queue cutover ever ships.
-resource kvSecretInternalWorkerSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(internalWorkerSecret)) {
-  parent: keyVault
-  name: 'internal-worker-secret'
-  properties: { value: internalWorkerSecret }
-}
-
 // Built-in "Key Vault Secrets User" role — read-only secret access, no
 // write/manage/list-other-vaults capability. Least-privilege on purpose:
 // the apps only ever need to read the secrets above.
@@ -408,14 +385,10 @@ var r2Secret = !empty(r2AccessKeyId) ? [
   { name: 'r2-access-key-id', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/r2-access-key-id', identity: appIdentity.id }
   { name: 'r2-secret-access-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/r2-secret-access-key', identity: appIdentity.id }
 ] : []
-// Needed by both apps — the API verifies it, the worker sends it.
-var internalWorkerSecretSecret = !empty(internalWorkerSecret) ? [
-  { name: 'internal-worker-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/internal-worker-secret', identity: appIdentity.id }
-] : []
 var sharedSecrets = concat([
   { name: 'ghcr-pat', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/ghcr-pat', identity: appIdentity.id }
   { name: 'storage-connection', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/storage-connection', identity: appIdentity.id }
-], r2Secret, internalWorkerSecretSecret)
+], r2Secret)
 var smtpSecret = !empty(smtpPassword) ? [
   { name: 'smtp-password', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/smtp-password', identity: appIdentity.id }
 ] : []
@@ -426,21 +399,17 @@ var fcmSecret = !empty(fcmServiceAccountJson) ? [
 var apnsSecret = !empty(apnsPrivateKey) ? [
   { name: 'apns-private-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/apns-private-key', identity: appIdentity.id }
 ] : []
+// database-url is declared here (Container App secret) purely for the KEDA
+// postgresql scale rule's `auth` reference below — Azure's own KEDA
+// control-plane polls the queue depth using this connection string,
+// entirely separate from DATABASE_URL in the container's own `env:` array
+// (also present there, since apps/api needs a real Postgres connection
+// regardless of KEDA).
 var apiSecrets = concat(sharedSecrets, [
   { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
   { name: 'jwt-dev-secret', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/jwt-dev-secret', identity: appIdentity.id }
-], smtpSecret, fcmSecret, apnsSecret)
-// database-url is declared here (Container App secret) purely for the KEDA
-// postgresql scale rule's `auth` reference below — Azure's own KEDA
-// control-plane polls the queue depth using this connection string, which
-// is entirely separate from the worker container's own env vars. Decision
-// D4 (the worker's application code has no Postgres access at all) still
-// holds: this secret is deliberately never also added to the container's
-// `env:` array below, so the worker process itself never sees it.
-var workerSecrets = concat(sharedSecrets, [
   { name: 'claude-api-key', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/claude-api-key', identity: appIdentity.id }
-  { name: 'database-url', keyVaultUrl: '${keyVault.properties.vaultUri}secrets/database-url', identity: appIdentity.id }
-])
+], smtpSecret, fcmSecret, apnsSecret)
 
 var emailEnv = concat([
   { name: 'EMAIL_PROVIDER', value: emailProvider }
@@ -467,11 +436,9 @@ var pushEnv = concat([
   { name: 'APNS_PRIVATE_KEY', secretRef: 'apns-private-key' }
 ] : [])
 
-// Object storage — shared by both apps (unlike emailEnv/pushEnv, which are
-// API-only): apps/document-worker reads/writes the same documents apps/api
-// does. R2_ACCOUNT_ID/R2_BUCKET_NAME/R2_ENDPOINT aren't secret (only the
-// access key pair is), so they're plain values even when unset — same
-// pattern as pushEnv's APNS_KEY_ID/APNS_TEAM_ID/APNS_BUNDLE_ID above.
+// Object storage. R2_ACCOUNT_ID/R2_BUCKET_NAME/R2_ENDPOINT aren't secret
+// (only the access key pair is), so they're plain values even when unset —
+// same pattern as pushEnv's APNS_KEY_ID/APNS_TEAM_ID/APNS_BUNDLE_ID above.
 var storageEnv = concat([
   { name: 'STORAGE_PROVIDER', value: storageProvider }
   { name: 'AZURE_STORAGE_CONNECTION_STRING', secretRef: 'storage-connection' }
@@ -483,18 +450,6 @@ var storageEnv = concat([
   { name: 'R2_BUCKET_NAME', value: r2BucketName }
   { name: 'R2_ENDPOINT', value: r2Endpoint }
 ] : [])
-
-// Queue (cost-reduction cutover off Azure Service Bus) — shared by both
-// apps, same reasoning as storageEnv above. QUEUE_PROVIDER itself is a
-// plain unconditional 'postgres' (not gated behind a credential-presence
-// var like storageProvider/pushProvider) since Postgres is always
-// available here — only the worker's half of this actually depends on
-// internalWorkerSecret being set; see that param's own @description for
-// why an unset value here isn't a safe "stays inert" fallback the way it
-// is for R2/push.
-var queueEnv = !empty(internalWorkerSecret) ? [
-  { name: 'INTERNAL_WORKER_SECRET', secretRef: 'internal-worker-secret' }
-] : []
 
 resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'edubell-api${resourceSuffix}'
@@ -531,7 +486,13 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'api'
           image: '${containerRegistry}/edubell-api:${apiImageTag}'
-          resources: { cpu: json('0.5'), memory: '1Gi' }
+          // Bumped from 0.5/1Gi (Document Engine rewrite): apps/api now does
+          // everything the deleted Python document-worker used to — Claude
+          // calls, PDF text/table parsing, perceptual hashing — in-process.
+          // Shares the replica's fixed 2.0 vCPU/4Gi Consumption-tier ceiling
+          // with the clamav sidecar below, same split the worker container
+          // used before it was merged into this one.
+          resources: { cpu: json('1.25'), memory: '2.5Gi' }
           env: concat([
             { name: 'NODE_ENV', value: nodeEnv }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
@@ -541,8 +502,36 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'QUEUE_PROVIDER', value: 'postgres' }
             { name: 'ADMIN_ALLOWED_EMAILS', value: adminAllowedEmails }
             { name: 'CORS_ALLOWED_ORIGINS', value: corsAllowedOrigins }
-            { name: 'AI_PROVIDER', value: 'null' } // no API feature calls AI; only the worker does
-          ], emailEnv, pushEnv, storageEnv, queueEnv)
+            { name: 'DOCUMENT_AI_PROVIDER', value: 'claude' }
+            { name: 'CLAUDE_API_KEY', secretRef: 'claude-api-key' }
+            { name: 'CLAUDE_MODEL', value: 'claude-haiku-5-5' }
+            { name: 'CLAUDE_ESCALATION_MODEL', value: 'claude-sonnet-5-5' }
+            // Real clamd (spec §20, Decision D3) — moved here from the
+            // now-deleted document-worker Container App's identical sidecar,
+            // since malware scanning itself moved to Node
+            // (ClamAvScannerService) in the Document Engine rewrite.
+            // Containers within one Container App share a network
+            // namespace, so "localhost" reaches the clamav container below
+            // with no service/DNS config needed — same proven-working
+            // defaults as docker-compose.yml's local clamav service.
+            { name: 'CLAMAV_HOST', value: 'localhost' }
+            { name: 'CLAMAV_PORT', value: '3310' }
+          ], emailEnv, pushEnv, storageEnv)
+        }
+        {
+          // No persistent volume for the virus DB yet — freshclam
+          // re-downloads it on every cold start (minReplicas: 0 means this
+          // happens somewhat often), which is a real cost/latency tradeoff
+          // accepted for now rather than solved; worth adding an Azure
+          // Files-backed volume later if cold-start time proves painful in
+          // practice.
+          name: 'clamav'
+          image: 'clamav/clamav:1.4-debian'
+          // A first attempt at 0.5/1Gi OOMKilled clamav itself (on the old
+          // document-worker Container App this sidecar lived on before) --
+          // its signature databases alone need roughly 800Mi-1Gi loaded, so
+          // 1Gi with zero scan-time headroom wasn't enough.
+          resources: { cpu: json('0.75'), memory: '1.5Gi' }
         }
       ]
       scale: {
@@ -553,130 +542,22 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             name: 'http-scale'
             http: { metadata: { concurrentRequests: '50' } }
           }
-        ]
-      }
-    }
-  }
-}
-
-resource workerApp 'Microsoft.App/containerApps@2024-03-01' = {
-  name: 'edubell-worker${resourceSuffix}'
-  location: location
-  identity: {
-    type: 'UserAssigned'
-    userAssignedIdentities: {
-      '${appIdentity.id}': {}
-    }
-  }
-  properties: {
-    managedEnvironmentId: containerAppsEnvId
-    configuration: {
-      ingress: null // internal queue consumer — spec §24: independently deployable/scalable, never publicly reachable
-      // Key Vault references via appIdentity — see apiApp's identical
-      // secrets block above for why this must be a user-assigned identity.
-      secrets: workerSecrets
-      registries: [
-        {
-          server: 'ghcr.io'
-          username: ghcrUsername
-          passwordSecretRef: 'ghcr-pat'
-        }
-      ]
-    }
-    template: {
-      containers: [
-        {
-          name: 'document-worker'
-          image: '${containerRegistry}/edubell-document-worker:${workerImageTag}'
-          // Bumped from 1.0/2Gi after a live OOMKilled crash loop (exit 137):
-          // the PII-redaction path rasterizes every page, runs PaddleOCR,
-          // draws redactions, then base64-encodes images for the vision
-          // call, all in one process -- 2Gi wasn't enough headroom for that
-          // combined with PaddleOCR/PaddlePaddle's own footprint. Consumption
-          // Container Apps cap *total* CPU+memory across every container in
-          // the replica at 2.0 vCPU/4Gi (confirmed live -- an earlier 2.0/4Gi
-          // attempt here failed deployment outright for exceeding it), so
-          // clamav below is shrunk to share that fixed ceiling rather than a
-          // number either container actually wants. A first split (1.5/3Gi
-          // here, 0.5/1Gi clamav) then OOMKilled clamav instead -- its
-          // signature databases alone need ~800Mi-1Gi loaded. Splitting
-          // clamav into its own Container App would remove this tradeoff
-          // entirely, but requires TCP ingress, which needs a Dedicated
-          // (always-billed, non-scale-to-zero) workload profile on this
-          // shared staging+production environment -- deferred as a bigger,
-          // costlier change than this incident fix warrants.
-          resources: { cpu: json('1.25'), memory: '2.5Gi' } // PaddleOCR/vision-fallback + PII-redaction headroom
-          env: concat([
-            { name: 'QUEUE_PROVIDER', value: 'postgres' }
-            // Where this container reaches apps/api's internal queue
-            // endpoints — apiApp's own resource, so this creates an
-            // implicit dependsOn (the worker deploys after the API). Bare
-            // host, no /api/v1 — matches apps/mobile/src/api/client.ts's
-            // identical apiBaseUrl convention; HttpPollingQueueClient
-            // appends the versioned prefix itself.
-            { name: 'API_BASE_URL', value: 'https://${apiApp.properties.configuration.ingress.fqdn}' }
-            { name: 'AI_PROVIDER', value: 'claude' }
-            { name: 'CLAUDE_API_KEY', secretRef: 'claude-api-key' }
-            { name: 'CLAUDE_MODEL', value: 'claude-haiku-5-5' }
-          ], storageEnv, queueEnv)
-        }
-        {
-          // Real clamd (spec §20, Decision D3) — was never wired here
-          // before; malware_scan.py's CLAMAV_HOST/PORT defaults
-          // (localhost:3310) already assumed a sidecar exactly like this,
-          // it just didn't exist yet, so every scan failed with
-          // "Connection refused" (confirmed live in staging). Containers
-          // within one Container App share a network namespace, so
-          // "localhost" here really does reach this container — no
-          // service/DNS config needed. Same image as docker-compose.yml's
-          // local clamav service, for the same proven-working defaults
-          // (listens on TCP 3310 out of the box).
-          //
-          // No persistent volume for the virus DB yet — freshclam
-          // re-downloads it on every cold start (minReplicas: 0 means this
-          // happens somewhat often), which is a real cost/latency tradeoff
-          // accepted for now rather than solved; worth adding an Azure
-          // Files-backed volume later if cold-start time proves painful in
-          // practice.
-          name: 'clamav'
-          image: 'clamav/clamav:1.4-debian'
-          // Shrunk from 1.0/2Gi to make room for document-worker's bump
-          // above within the replica's fixed 2.0 vCPU/4Gi total ceiling.
-          // A first attempt at 0.5/1Gi OOMKilled clamav itself -- its
-          // signature databases alone need roughly 800Mi-1Gi loaded, so
-          // 1Gi with zero scan-time headroom wasn't enough.
-          resources: { cpu: json('0.75'), memory: '1.5Gi' }
-        }
-      ]
-      scale: {
-        minReplicas: workerMinReplicas
-        maxReplicas: 3
-        rules: [
           {
             // Cost-reduction cutover off Azure Service Bus's azure-servicebus
-            // scaler — this is what wakes the worker back up from
-            // workerMinReplicas=0 when a document is uploaded, exactly like
-            // the servicebus-scale rule it replaces. KEDA's postgresql
-            // scaler (stable/documented upstream, not Azure-specific) counts
-            // pending work instead of Service Bus's own queue depth;
-            // `connection` mirrors azure-servicebus's identical
-            // `auth`/`triggerParameter` shape above, just pointed at
-            // database-url instead.
-            //
-            // Confirmed live (2026-10-29) the query must count BOTH
-            // worker-bound queues, not just document.scan.requested: a
-            // paste-text upload skips scanning entirely and goes straight to
-            // document.process.requested, so the original scan-only query
-            // saw zero pending work and never woke the worker up — staging
-            // got stuck permanently on workerMinReplicas=0 until this was
-            // widened (confirmed via ContainerAppSystemLogs_CL: a scale-down
-            // event, then no scale-up activity at all despite a real pending
-            // message).
+            // scaler, carried over from the deleted document-worker
+            // Container App — this is what wakes apps/api back up from
+            // apiMinReplicas=0 purely on pending extraction work (not just
+            // incoming HTTP traffic, which http-scale above already covers)
+            // once UploadExtractionListener started processing
+            // upload.process.requested in-process instead of a separate
+            // worker polling document.scan.requested/document.process.requested.
+            // KEDA's postgresql scaler (stable/documented upstream, not
+            // Azure-specific) counts pending work directly from Postgres.
             name: 'postgres-queue-scale'
             custom: {
               type: 'postgresql'
               metadata: {
-                query: 'SELECT COUNT(*) FROM queue_messages WHERE queue_name IN (\'document.scan.requested\', \'document.process.requested\') AND status = \'PENDING\''
+                query: 'SELECT COUNT(*) FROM queue_messages WHERE queue_name = \'upload.process.requested\' AND status = \'PENDING\''
                 targetQueryValue: '5'
               }
               auth: [

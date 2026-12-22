@@ -28,10 +28,6 @@ import { PUSH_PROVIDER } from "./push/push-provider.interface";
 import { ConsolePushNotificationProvider } from "./push/console-push.provider";
 import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 
-import { AI_PROVIDER } from "./ai/ai-provider.interface";
-import { NullAIProvider } from "./ai/null-ai.provider";
-import { ClaudeProvider } from "./ai/claude.provider";
-
 /// Proves the whole point of the provider-abstraction layer (spec §7):
 /// business code depends only on the interface token; which concrete class
 /// backs it is decided purely by the *_PROVIDER env switches, resolved once
@@ -60,7 +56,6 @@ describe("ProvidersModule", () => {
       OTP_PROVIDER: "mock",
       WHATSAPP_PROVIDER: "console",
       PUSH_PROVIDER: "console",
-      AI_PROVIDER: "null",
     });
 
     expect(moduleRef.get(STORAGE_PROVIDER)).toBeInstanceOf(LocalDiskStorageProvider);
@@ -68,7 +63,6 @@ describe("ProvidersModule", () => {
     expect(moduleRef.get(OTP_PROVIDER)).toBeInstanceOf(MockOTPProvider);
     expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConsoleWhatsAppProvider);
     expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(ConsolePushNotificationProvider);
-    expect(moduleRef.get(AI_PROVIDER)).toBeInstanceOf(NullAIProvider);
 
     await moduleRef.close();
   });
@@ -80,7 +74,6 @@ describe("ProvidersModule", () => {
       OTP_PROVIDER: "mock",
       WHATSAPP_PROVIDER: "console",
       PUSH_PROVIDER: "console",
-      AI_PROVIDER: "null",
       LOCAL_QUEUE_ROOT: os.tmpdir(),
     });
 
@@ -96,7 +89,6 @@ describe("ProvidersModule", () => {
       OTP_PROVIDER: "http",
       WHATSAPP_PROVIDER: "http",
       PUSH_PROVIDER: "fcm-apns",
-      AI_PROVIDER: "claude",
     });
 
     expect(moduleRef.get(STORAGE_PROVIDER)).toBeInstanceOf(CloudflareR2Provider);
@@ -104,7 +96,6 @@ describe("ProvidersModule", () => {
     expect(moduleRef.get(OTP_PROVIDER)).toBeInstanceOf(ConfigurableHttpOTPProvider);
     expect(moduleRef.get(WHATSAPP_PROVIDER)).toBeInstanceOf(ConfigurableHttpWhatsAppProvider);
     expect(moduleRef.get(PUSH_PROVIDER)).toBeInstanceOf(FcmApnsPushProvider);
-    expect(moduleRef.get(AI_PROVIDER)).toBeInstanceOf(ClaudeProvider);
 
     await moduleRef.close();
   });
@@ -116,7 +107,6 @@ describe("ProvidersModule", () => {
       OTP_PROVIDER: "mock",
       WHATSAPP_PROVIDER: "console",
       PUSH_PROVIDER: "console",
-      AI_PROVIDER: "null",
       LOCAL_STORAGE_ROOT: os.tmpdir(),
       NODE_ENV: "development",
     });
@@ -137,9 +127,6 @@ describe("ProvidersModule", () => {
     await expect(
       moduleRef.get(PUSH_PROVIDER).send({ deviceToken: "t", platform: "ios", title: "t", body: "b" }),
     ).resolves.toMatchObject({ success: true });
-    await expect(moduleRef.get(AI_PROVIDER).classify({ promptVersion: "v1", input: {} })).resolves.toMatchObject({
-      model: "null",
-    });
 
     await moduleRef.close();
   });

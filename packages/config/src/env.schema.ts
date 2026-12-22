@@ -63,20 +63,8 @@ const baseEnvSchema = z.object({
   // providers/queue/postgres-queue.provider.ts.
   QUEUE_PROVIDER: z.enum(["local", "local-fs", "postgres"]).default("local"),
   LOCAL_QUEUE_ROOT: z.string().default("./.local-queue"),
-  // Shared secret authenticating the Python worker's polling calls to
-  // apps/api's internal queue endpoints (internal-queue module) — the
-  // worker has no Postgres access at all (Decision D4), so it reaches the
-  // two worker-bound queues (document.scan.requested/document.process.requested)
-  // over HTTP instead of a direct DB connection.
-  INTERNAL_WORKER_SECRET: z.string().optional(),
-
-  // "fixture" returns one canned candidate event (mirrors OCR_PROVIDER=fixture)
-  // — lets a local run or CI test exercise the full extraction ->
-  // business-rules -> Event-creation path without a live Claude key.
-  AI_PROVIDER: z.enum(["claude", "null", "fixture"]).default("claude"),
   CLAUDE_API_KEY: z.string().optional(),
   CLAUDE_MODEL: z.string().default("claude-haiku-5-5"),
-  AI_PROMPT_SCHEMA_VERSION: z.string().default("v1"),
 
   // Document Engine (brief §3 D1/D3/D2, §6, §10) — the Node-side extraction
   // pipeline (apps/api/src/uploads), distinct from the above (legacy
@@ -96,24 +84,11 @@ const baseEnvSchema = z.object({
   AWS_BEDROCK_ACCESS_KEY_ID: z.string().optional(),
   AWS_BEDROCK_SECRET_ACCESS_KEY: z.string().optional(),
 
-  OCR_PROVIDER: z.enum(["paddleocr", "fixture"]).default("paddleocr"),
-  PADDLEOCR_LANG: z.string().default("en"),
-  // The master spec (§25) draws a HIGH/LOW OCR-confidence branch but gives no
-  // numeric cutoff ("Do NOT use a vision LLM for every uploaded document" is
-  // the only constraint) — 0.6 is this repo's own engineering default,
-  // tunable without a deploy via SystemConfig later if needed.
-  OCR_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.6),
   // Image normalization (spec §22: "Use configurable: maximum dimensions,
   // compression quality" — no values given). Only images are normalized;
   // PDFs pass through unchanged per §22 ("do not blindly recompress").
   NORMALIZE_MAX_DIMENSION_PX: z.coerce.number().default(4000),
   NORMALIZE_JPEG_QUALITY: z.coerce.number().min(1).max(100).default(85),
-
-  // Confidence-outcome routing (spec §32 names AUTO_ACCEPT/REVIEW_REQUIRED/
-  // FAILED as the three outcomes but gives no formula or thresholds — these
-  // two cut points are this repo's own engineering defaults.
-  CONFIDENCE_AUTO_ACCEPT_MIN: z.coerce.number().min(0).max(1).default(0.8),
-  CONFIDENCE_REVIEW_MIN: z.coerce.number().min(0).max(1).default(0.4),
 
   WHATSAPP_PROVIDER: z.enum(["console", "http"]).default("console"),
   WHATSAPP_HTTP_ENDPOINT: z.string().optional(),
@@ -215,13 +190,6 @@ const baseEnvSchema = z.object({
 /// whether a call site remembers its own NODE_ENV check (defense in depth
 /// alongside MockOTPProvider's/LocalTokenService's own guards).
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
-  if (env.CONFIDENCE_REVIEW_MIN > env.CONFIDENCE_AUTO_ACCEPT_MIN) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["CONFIDENCE_REVIEW_MIN"],
-      message: "CONFIDENCE_REVIEW_MIN must be <= CONFIDENCE_AUTO_ACCEPT_MIN.",
-    });
-  }
   if (env.NODE_ENV === "production") {
     if (env.AUTH_MODE === "local") {
       ctx.addIssue({

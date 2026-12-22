@@ -1,20 +1,23 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { SchedulerRegistry } from "@nestjs/schedule";
 import { CronJob } from "cron";
-import { EventStatus, NotificationChannel, NotificationJobStatus } from "@edubell/shared-types";
+import { FamilyItemReviewStatus, NotificationChannel, NotificationJobStatus } from "@edubell/shared-types";
 import { AppConfigService } from "../config/app-config.service";
 import { PrismaService } from "../database/prisma.service";
 import { EMAIL_PROVIDER, type EmailProvider } from "../providers/email/email-provider.interface";
 import { PUSH_PROVIDER, type PushNotificationProvider } from "../providers/push/push-provider.interface";
 import { WHATSAPP_PROVIDER, type WhatsAppProvider } from "../providers/whatsapp/whatsapp-provider.interface";
 import { buildWeeklySummaryMessage } from "./weekly-summary-builder";
+import { effectiveDueAt } from "./due-at";
 
-interface EventRow {
+interface FamilyItemRow {
   id: string;
-  childId: string;
+  accountId: string;
+  childId: string | null;
+  itemType: string;
   title: string;
-  startDateTime: Date | null;
-  deadline: Date | null;
+  dateStart: Date | null;
+  time: string | null;
 }
 
 const REMINDER_CRON_NAME = "reminder-scan";
@@ -62,19 +65,19 @@ export class NotificationsService implements OnModuleInit {
 
   // ── Async Inbox feature — "your document is ready to review" nudge ────
 
-  /// Called once by BusinessRulesService the moment a document first lands
-  /// on REVIEW_REQUIRED with at least one surviving candidate — the whole
-  /// point of the async Inbox flow (spec: upload and walk away) is that the
+  /// Called once by UploadExtractionListener the moment an upload first
+  /// lands on REVIEW_REQUIRED with at least one surviving item — the whole
+  /// point of the async Inbox flow (upload and walk away) is that the
   /// parent doesn't have to remember to check back, so this is the one
   /// thing that tells them to. Reuses the same general PUSH-channel
-  /// preference toggle (eventType: null) as reminders, rather than adding a
-  /// separate preference dimension for one more notification kind.
-  async notifyDocumentReadyForReview(accountId: string, documentId: string, pendingCount: number): Promise<void> {
+  /// preference toggle as reminders, rather than adding a separate
+  /// preference dimension for one more notification kind.
+  async notifyDocumentReadyForReview(accountId: string, uploadId: string, pendingCount: number): Promise<void> {
     const account = await this.prisma.account.findUnique({ where: { id: accountId } });
     if (!account || account.deletedAt || !account.pushToken || !account.pushPlatform) return;
 
     const preference = await this.prisma.notificationPreference.findFirst({
-      where: { accountId, channel: NotificationChannel.PUSH, eventType: null },
+      where: { accountId, channel: NotificationChannel.PUSH },
     });
     if (preference && !preference.enabled) return;
 
@@ -83,15 +86,15 @@ export class NotificationsService implements OnModuleInit {
       platform: account.pushPlatform as "ios" | "android",
       title: "New events to review",
       body: `${pendingCount} event${pendingCount === 1 ? "" : "s"} found — tap to review.`,
-      data: { documentId },
+      data: { uploadId },
     });
 
     await this.prisma.notificationJob.create({
       data: {
         accountId,
         channel: NotificationChannel.PUSH,
-        relatedEventId: null,
-        payloadSnapshot: { documentId, pendingCount },
+        relatedFamilyItemId: null,
+        payloadSnapshot: { uploadId, pendingCount },
         status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
         providerMessageId: result.providerMessageId ?? null,
         scheduledFor: new Date(),
@@ -102,86 +105,88 @@ export class NotificationsService implements OnModuleInit {
   }
 
   async scanAllAccountsForReminders(): Promise<{ sent: number; skipped: number }> {
-    return this.processReminders(await this.findDueEvents());
+    return this.processReminders(await this.findDueFamilyItems());
   }
 
   /// Account-scoped, synchronous variant of the cron scan — lets a parent
-  /// (or a manual test) trigger reminder delivery for just their own events
+  /// (or a manual test) trigger reminder delivery for just their own items
   /// without waiting for REMINDER_SCAN_CRON to tick, mirroring the existing
   /// weekly-summary send-now endpoint.
   async sendRemindersForAccount(accountId: string): Promise<{ sent: number; skipped: number }> {
-    const children = await this.prisma.child.findMany({ where: { accountId, deletedAt: null } });
-    const childIds = children.map((c) => c.id);
-    return this.processReminders(await this.findDueEvents(childIds));
+    return this.processReminders(await this.findDueFamilyItems([accountId]));
   }
 
-  private async findDueEvents(childIds?: string[]): Promise<EventRow[]> {
+  private async findDueFamilyItems(accountIds?: string[]): Promise<FamilyItemRow[]> {
     const now = new Date();
     const leadHours = this.config.get("REMINDER_LEAD_TIME_HOURS");
     const windowEnd = new Date(now.getTime() + leadHours * 60 * 60 * 1000);
-    const scope = { status: EventStatus.ACTIVE, deletedAt: null, ...(childIds ? { childId: { in: childIds } } : {}) };
+    // dateStart is a bare calendar date (brief §11 has no per-item
+    // datetime) — widen the DB-level filter to the whole lead-time window's
+    // calendar-day span, then narrow precisely using effectiveDueAt() below
+    // (which fills in a time-of-day from `time` or a default).
+    const windowStartDate = new Date(now);
+    windowStartDate.setHours(0, 0, 0, 0);
 
-    const byStart = await this.prisma.event.findMany({ where: { ...scope, startDateTime: { gt: now, lt: windowEnd } } });
-    const byDeadline = await this.prisma.event.findMany({ where: { ...scope, deadline: { gt: now, lt: windowEnd } } });
+    const items = await this.prisma.familyItem.findMany({
+      where: {
+        reviewStatus: FamilyItemReviewStatus.CONFIRMED,
+        deletedAt: null,
+        dateStart: { gte: windowStartDate, lte: windowEnd },
+        ...(accountIds ? { accountId: { in: accountIds } } : {}),
+      },
+    });
 
-    // childId is null only for an AI-extracted event still awaiting parent
-    // assignment (never status ACTIVE, which this scope always requires
-    // above), so this narrowing filter is defensive, not expected to drop
-    // anything in practice.
-    const merged = new Map<string, EventRow>();
-    for (const event of [...byStart, ...byDeadline]) {
-      if (event.childId !== null) merged.set(event.id, event as EventRow);
-    }
-    return [...merged.values()];
+    return (items as FamilyItemRow[]).filter((item) => {
+      const dueAt = effectiveDueAt(item);
+      return dueAt !== null && dueAt > now && dueAt < windowEnd;
+    });
   }
 
-  /// One reminder attempt per event, ever (MVP scope discipline — no retry/
+  /// One reminder attempt per item, ever (MVP scope discipline — no retry/
   /// backoff policy) — a NotificationJob already existing for
-  /// (relatedEventId, PUSH), success or failure, is what makes this
+  /// (relatedFamilyItemId, PUSH), success or failure, is what makes this
   /// idempotent across overlapping cron runs (spec §54).
-  private async processReminders(events: EventRow[]): Promise<{ sent: number; skipped: number }> {
+  private async processReminders(items: FamilyItemRow[]): Promise<{ sent: number; skipped: number }> {
     let sent = 0;
     let skipped = 0;
 
-    for (const event of events) {
+    for (const item of items) {
       const alreadyNotified = await this.prisma.notificationJob.findFirst({
-        where: { relatedEventId: event.id, channel: NotificationChannel.PUSH },
+        where: { relatedFamilyItemId: item.id, channel: NotificationChannel.PUSH },
       });
       if (alreadyNotified) {
         skipped += 1;
         continue;
       }
 
-      const child = await this.prisma.child.findUnique({ where: { id: event.childId } });
-      const account = child ? await this.prisma.account.findUnique({ where: { id: child.accountId } }) : null;
+      const account = await this.prisma.account.findUnique({ where: { id: item.accountId } });
       if (!account || account.deletedAt || !account.pushToken || !account.pushPlatform) {
         skipped += 1;
         continue;
       }
 
       const preference = await this.prisma.notificationPreference.findFirst({
-        where: { accountId: account.id, channel: NotificationChannel.PUSH, eventType: null },
+        where: { accountId: account.id, channel: NotificationChannel.PUSH },
       });
       if (preference && !preference.enabled) {
         skipped += 1;
         continue;
       }
 
-      const when = event.startDateTime ?? event.deadline;
       const result = await this.pushProvider.send({
         deviceToken: account.pushToken,
         platform: account.pushPlatform as "ios" | "android",
-        title: event.title,
-        body: when ? (event.startDateTime ? "Coming up soon" : "Due soon") : "Coming up soon",
-        data: { eventId: event.id },
+        title: item.title,
+        body: item.itemType === "deadline" ? "Due soon" : "Coming up soon",
+        data: { familyItemId: item.id },
       });
 
       await this.prisma.notificationJob.create({
         data: {
           accountId: account.id,
           channel: NotificationChannel.PUSH,
-          relatedEventId: event.id,
-          payloadSnapshot: { title: event.title, eventId: event.id },
+          relatedFamilyItemId: item.id,
+          payloadSnapshot: { title: item.title, familyItemId: item.id },
           status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
           providerMessageId: result.providerMessageId ?? null,
           scheduledFor: new Date(),
@@ -227,25 +232,20 @@ export class NotificationsService implements OnModuleInit {
     if (alreadySent) return { sent: false, reason: "already sent this week" };
 
     const children = await this.prisma.child.findMany({ where: { accountId, deletedAt: null } });
-    const childIds = children.map((c) => c.id);
     const now = new Date();
     const weekEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const events = childIds.length
-      ? await this.prisma.event.findMany({ where: { childId: { in: childIds }, status: EventStatus.ACTIVE, deletedAt: null } })
-      : [];
-    // ACTIVE events always have a real childId (see findDueEvents' comment
-    // above) — the `childId: { in: childIds }` filter above already
-    // excludes anything else, this narrows the type to match.
-    const upcoming = (events as EventRow[]).filter((event) => {
-      const when = event.startDateTime ?? event.deadline;
-      return when !== null && when >= now && when <= weekEnd;
+    const items = await this.prisma.familyItem.findMany({
+      where: { accountId, reviewStatus: FamilyItemReviewStatus.CONFIRMED, deletedAt: null },
     });
+    const upcoming = (items as FamilyItemRow[])
+      .map((item) => ({ childId: item.childId, itemType: item.itemType, title: item.title, dueAt: effectiveDueAt(item) }))
+      .filter((item) => item.dueAt !== null && item.dueAt >= now && item.dueAt <= weekEnd);
 
     const text = buildWeeklySummaryMessage(children, upcoming);
     const sentChannels: NotificationChannel[] = [];
 
     const whatsAppPreference = await this.prisma.notificationPreference.findFirst({
-      where: { accountId, channel: NotificationChannel.WHATSAPP, eventType: null },
+      where: { accountId, channel: NotificationChannel.WHATSAPP },
     });
     if (!whatsAppPreference || whatsAppPreference.weeklySummaryOptIn) {
       const result = await this.whatsAppProvider.sendMessage({ to: account.phoneNumber, text });
@@ -255,7 +255,7 @@ export class NotificationsService implements OnModuleInit {
 
     if (account.email) {
       const emailPreference = await this.prisma.notificationPreference.findFirst({
-        where: { accountId, channel: NotificationChannel.EMAIL, eventType: null },
+        where: { accountId, channel: NotificationChannel.EMAIL },
       });
       if (!emailPreference || emailPreference.weeklySummaryOptIn) {
         const result = await this.emailProvider.sendMessage({ to: account.email, subject: "EduBell Weekly Summary", text });
@@ -272,15 +272,15 @@ export class NotificationsService implements OnModuleInit {
     accountId: string,
     channel: NotificationChannel,
     text: string,
-    eventCount: number,
+    itemCount: number,
     providerMessageId: string | undefined,
   ): Promise<void> {
     await this.prisma.notificationJob.create({
       data: {
         accountId,
         channel,
-        relatedEventId: null,
-        payloadSnapshot: { text, eventCount },
+        relatedFamilyItemId: null,
+        payloadSnapshot: { text, itemCount },
         status: NotificationJobStatus.SENT,
         providerMessageId: providerMessageId ?? null,
         scheduledFor: new Date(),

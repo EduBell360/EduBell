@@ -67,27 +67,44 @@ async function seedChild(prisma: FakePrismaService, accountId: string) {
   });
 }
 
-async function seedEvent(prisma: FakePrismaService, childId: string, overrides: Partial<Record<string, unknown>> = {}) {
-  return prisma.event.create({
+// Matches due-at.ts's TIME_PATTERN (24-hour "H:MM" parses fine with no
+// meridiem — hours are used as-is).
+function timeOfDay(date: Date): string {
+  return `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function dateOnly(date: Date): Date {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+async function seedFamilyItem(prisma: FakePrismaService, accountId: string, childId: string | null, overrides: Partial<Record<string, unknown>> = {}) {
+  return prisma.familyItem.create({
     data: {
+      accountId,
       childId,
+      uploadId: null,
+      canonicalItemId: null,
+      itemType: "event",
       title: "Maths Exam",
-      eventType: "EXAM",
-      startDateTime: null,
-      endDateTime: null,
-      deadline: null,
-      description: null,
-      location: null,
-      sourceDocumentId: null,
-      sourcePageNumber: null,
-      extractionConfidence: null,
-      confidenceOutcome: null,
-      createdBy: "PARENT",
-      inputSource: "MANUAL_ENTRY",
-      origin: "PARENT",
-      processingMethod: "MANUAL",
-      updatedBy: "PARENT",
-      status: "ACTIVE",
+      titleEn: null,
+      schoolSectionLabel: null,
+      grades: [],
+      sections: [],
+      dateStart: null,
+      dateEnd: null,
+      time: null,
+      requirements: [],
+      parentAction: null,
+      details: null,
+      sourceQuote: "source quote",
+      confidence: 0.95,
+      possiblyCutOff: false,
+      reviewStatus: "CONFIRMED",
+      rejectionReason: null,
+      possibleDuplicateOfId: null,
+      mergedIntoId: null,
       deletedAt: null,
       ...overrides,
     } as never,
@@ -95,12 +112,12 @@ async function seedEvent(prisma: FakePrismaService, childId: string, overrides: 
 }
 
 describe("NotificationsService — push reminders (Part 26)", () => {
-  it("sends a reminder for an event starting within the lead-time window", async () => {
+  it("sends a reminder for an item due within the lead-time window", async () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
     const soon = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2h from now
-    await seedEvent(prisma, child.id, { startDateTime: soon });
+    await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     const result = await service.sendRemindersForAccount(account.id);
 
@@ -112,12 +129,12 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     expect(job.channel).toBe("PUSH");
   });
 
-  it("does not remind for an event outside the lead-time window", async () => {
+  it("does not remind for an item outside the lead-time window", async () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
     const farFuture = new Date(Date.now() + 30 * 60 * 60 * 1000); // 30h > 24h default lead time
-    await seedEvent(prisma, child.id, { startDateTime: farFuture });
+    await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(farFuture), time: timeOfDay(farFuture) });
 
     const result = await service.sendRemindersForAccount(account.id);
 
@@ -129,7 +146,8 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma, { pushToken: null, pushPlatform: null });
     const child = await seedChild(prisma, account.id);
-    await seedEvent(prisma, child.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     const result = await service.sendRemindersForAccount(account.id);
 
@@ -141,9 +159,10 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
-    await seedEvent(prisma, child.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
     await prisma.notificationPreference.create({
-      data: { accountId: account.id, channel: "PUSH", eventType: null, enabled: false, frequency: null, weeklySummaryOptIn: true },
+      data: { accountId: account.id, channel: "PUSH", enabled: false, frequency: null, weeklySummaryOptIn: true },
     });
 
     const result = await service.sendRemindersForAccount(account.id);
@@ -152,11 +171,12 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     expect(pushSent).toHaveLength(0);
   });
 
-  it("is idempotent — never reminds the same event twice (Part 22-style dedup)", async () => {
+  it("is idempotent — never reminds the same item twice (Part 22-style dedup)", async () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
-    await seedEvent(prisma, child.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     await service.sendRemindersForAccount(account.id);
     const second = await service.sendRemindersForAccount(account.id);
@@ -165,11 +185,12 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     expect(pushSent).toHaveLength(1);
   });
 
-  it("reminds based on deadline as well as startDateTime", async () => {
+  it("reminds based on itemType=deadline as well as itemType=event", async () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
-    await seedEvent(prisma, child.id, { deadline: new Date(Date.now() + 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { itemType: "deadline", dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     const result = await service.sendRemindersForAccount(account.id);
 
@@ -177,14 +198,15 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     expect(pushSent).toHaveLength(1);
   });
 
-  it("scanAllAccountsForReminders reaches events across every account, not just one", async () => {
+  it("scanAllAccountsForReminders reaches items across every account, not just one", async () => {
     const { service, prisma, pushSent } = buildService();
     const accountA = await seedAccount(prisma);
     const accountB = await seedAccount(prisma);
     const childA = await seedChild(prisma, accountA.id);
     const childB = await seedChild(prisma, accountB.id);
-    await seedEvent(prisma, childA.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
-    await seedEvent(prisma, childB.id, { startDateTime: new Date(Date.now() + 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 60 * 60 * 1000);
+    await seedFamilyItem(prisma, accountA.id, childA.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
+    await seedFamilyItem(prisma, accountB.id, childB.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     const result = await service.scanAllAccountsForReminders();
 
@@ -198,24 +220,24 @@ describe("NotificationsService — document ready for review nudge (async Inbox 
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
 
-    await service.notifyDocumentReadyForReview(account.id, "doc-1", 3);
+    await service.notifyDocumentReadyForReview(account.id, "upload-1", 3);
 
     expect(pushSent).toHaveLength(1);
     expect(pushSent[0].deviceToken).toBe("expo-token-1");
     expect(pushSent[0].title).toBe("New events to review");
     expect(pushSent[0].body).toBe("3 events found — tap to review.");
-    expect(pushSent[0].data).toEqual({ documentId: "doc-1" });
+    expect(pushSent[0].data).toEqual({ uploadId: "upload-1" });
     const [job] = prisma.notificationJob._all();
     expect(job.channel).toBe("PUSH");
     expect(job.status).toBe("SENT");
-    expect(job.relatedEventId).toBeNull();
+    expect(job.relatedFamilyItemId).toBeNull();
   });
 
   it("uses the singular form for exactly one pending event", async () => {
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
 
-    await service.notifyDocumentReadyForReview(account.id, "doc-1", 1);
+    await service.notifyDocumentReadyForReview(account.id, "upload-1", 1);
 
     expect(pushSent[0].body).toBe("1 event found — tap to review.");
   });
@@ -224,7 +246,7 @@ describe("NotificationsService — document ready for review nudge (async Inbox 
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma, { pushToken: null, pushPlatform: null });
 
-    await service.notifyDocumentReadyForReview(account.id, "doc-1", 2);
+    await service.notifyDocumentReadyForReview(account.id, "upload-1", 2);
 
     expect(pushSent).toHaveLength(0);
     expect(prisma.notificationJob._all()).toHaveLength(0);
@@ -234,10 +256,10 @@ describe("NotificationsService — document ready for review nudge (async Inbox 
     const { service, prisma, pushSent } = buildService();
     const account = await seedAccount(prisma);
     await prisma.notificationPreference.create({
-      data: { accountId: account.id, channel: "PUSH", eventType: null, enabled: false, frequency: null, weeklySummaryOptIn: true },
+      data: { accountId: account.id, channel: "PUSH", enabled: false, frequency: null, weeklySummaryOptIn: true },
     });
 
-    await service.notifyDocumentReadyForReview(account.id, "doc-1", 2);
+    await service.notifyDocumentReadyForReview(account.id, "upload-1", 2);
 
     expect(pushSent).toHaveLength(0);
   });
@@ -248,7 +270,8 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     const { service, prisma, whatsAppSent } = buildService();
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
-    await seedEvent(prisma, child.id, { title: "Maths Exam", startDateTime: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { title: "Maths Exam", dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     const result = await service.sendWeeklySummary(account.id);
 
@@ -277,7 +300,7 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     const { service, prisma, whatsAppSent } = buildService();
     const account = await seedAccount(prisma);
     await prisma.notificationPreference.create({
-      data: { accountId: account.id, channel: "WHATSAPP", eventType: null, enabled: true, frequency: null, weeklySummaryOptIn: false },
+      data: { accountId: account.id, channel: "WHATSAPP", enabled: true, frequency: null, weeklySummaryOptIn: false },
     });
 
     const result = await service.sendWeeklySummary(account.id);
@@ -291,7 +314,8 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     const account = await seedAccount(prisma);
     const child = await seedChild(prisma, account.id);
     await seedChild(prisma, account.id); // second child, no events
-    await seedEvent(prisma, child.id, { title: "Science Fair", startDateTime: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { title: "Science Fair", dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     await service.sendWeeklySummary(account.id);
 
@@ -302,7 +326,8 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     const { service, prisma, whatsAppSent, emailSent } = buildService();
     const account = await seedAccount(prisma, { email: "priya@example.com" });
     const child = await seedChild(prisma, account.id);
-    await seedEvent(prisma, child.id, { title: "Maths Exam", startDateTime: new Date(Date.now() + 24 * 60 * 60 * 1000) });
+    const soon = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await seedFamilyItem(prisma, account.id, child.id, { title: "Maths Exam", dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
     const result = await service.sendWeeklySummary(account.id);
 
@@ -333,7 +358,7 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     const account = await seedAccount(prisma, { email: "priya@example.com" });
     await seedChild(prisma, account.id);
     await prisma.notificationPreference.create({
-      data: { accountId: account.id, channel: "EMAIL", eventType: null, enabled: true, frequency: null, weeklySummaryOptIn: false },
+      data: { accountId: account.id, channel: "EMAIL", enabled: true, frequency: null, weeklySummaryOptIn: false },
     });
 
     const result = await service.sendWeeklySummary(account.id);
