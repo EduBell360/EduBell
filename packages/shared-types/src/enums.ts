@@ -125,3 +125,39 @@ export enum ConsentStatus {
   GRANTED = "GRANTED",
   WITHDRAWN = "WITHDRAWN",
 }
+
+// ── Document Engine (brief §12) ────────────────────────────────────────
+
+export enum UploadStatus {
+  QUEUED = "QUEUED",
+  SCANNING = "SCANNING",
+  REJECTED = "REJECTED",
+  READY_FOR_PROCESSING = "READY_FOR_PROCESSING",
+  PROCESSING = "PROCESSING",
+  REVIEW_REQUIRED = "REVIEW_REQUIRED",
+  COMPLETED = "COMPLETED",
+  FAILED = "FAILED",
+}
+
+export enum FamilyItemReviewStatus {
+  PENDING_REVIEW = "PENDING_REVIEW",
+  CONFIRMED = "CONFIRMED",
+  REJECTED = "REJECTED",
+}
+
+export enum ReviewQuestionType {
+  CHILD = "CHILD",
+  DATE = "DATE",
+  SECTION_LABEL = "SECTION_LABEL",
+}
+
+export enum ReviewQuestionStatus {
+  OPEN = "OPEN",
+  ANSWERED = "ANSWERED",
+}
+
+export enum LanguageStatus {
+  ENABLED = "ENABLED",
+  BETA = "BETA",
+  BLOCKED = "BLOCKED",
+}

@@ -37,6 +37,7 @@ import { AdminTrustSafetyModule } from "./admin/trust-safety/admin-trust-safety.
 import { AdminConfigModule } from "./admin/config/admin-config.module";
 import { SupportModule } from "./support/support.module";
 import { InternalQueueModule } from "./internal-queue/internal-queue.module";
+import { UploadsModule } from "./uploads/uploads.module";
 
 @Module({
   imports: [
@@ -84,6 +85,7 @@ import { InternalQueueModule } from "./internal-queue/internal-queue.module";
     AdminConfigModule,
     SupportModule,
     InternalQueueModule,
+    UploadsModule,
   ],
   providers: [
     { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },

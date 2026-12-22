@@ -29,4 +29,10 @@ export const QUEUE_NAMES = {
   DOCUMENT_SCAN_COMPLETED: "document.scan.completed",
   DOCUMENT_PROCESS_REQUESTED: "document.process.requested",
   DOCUMENT_PROCESS_COMPLETED: "document.process.completed",
+  // Document Engine (brief §5 stages 4-7) — entirely in-process: malware
+  // scan, Claude extraction and family_items storage all happen in Node
+  // (apps/api/src/uploads), so unlike the queue names above there is no
+  // worker-bound HTTP-polling leg for this one; UploadExtractionListener
+  // subscribes to it in-process via the same QueueProvider.
+  UPLOAD_PROCESS_REQUESTED: "upload.process.requested",
 } as const;

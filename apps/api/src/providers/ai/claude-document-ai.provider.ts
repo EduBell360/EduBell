@@ -118,7 +118,7 @@ export class ClaudeDocumentAiProvider implements DocumentAIProvider {
 
   async extract(request: DocumentExtractionRequest): Promise<DocumentExtractionResponse> {
     const client = this.getClient();
-    const model = this.config.get("CLAUDE_MODEL");
+    const model = request.escalate ? this.config.get("CLAUDE_ESCALATION_MODEL") : this.config.get("CLAUDE_MODEL");
 
     const content: Anthropic.Messages.ContentBlockParam[] = [];
     for (const image of request.images ?? []) {

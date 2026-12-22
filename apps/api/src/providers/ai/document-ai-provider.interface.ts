@@ -16,6 +16,10 @@ export interface DocumentExtractionRequest {
     knownChildren: string[];
     language?: string;
   };
+  /// Brief §6: the one-time Sonnet 5.5 re-read, never a second Haiku call.
+  /// Implementations pick their configured escalation model (e.g.
+  /// CLAUDE_ESCALATION_MODEL) instead of the default when this is true.
+  escalate?: boolean;
 }
 
 /// Per-call run metadata — deliberately shaped to match what Phase 1's

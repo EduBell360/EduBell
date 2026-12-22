@@ -1,0 +1,53 @@
+import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
+import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
+import { UploadsService } from "./uploads.service";
+import { RequestUploadDto } from "./dto/request-upload.dto";
+import { RequestUploadResponseDto } from "./dto/request-upload-response.dto";
+import { CreateTextUploadDto } from "./dto/create-text-upload.dto";
+import { UploadResponseDto } from "./dto/upload-response.dto";
+
+/// Document Engine (brief §5 stages 1-3): direct-to-blob SAS-URL upload,
+/// replacing the legacy DocumentsController's multipart-buffer-in-API
+/// upload() for every new document going forward. The legacy /documents
+/// endpoints stay untouched and fully functional until the removal pass.
+@ApiTags("uploads")
+@ApiBearerAuth()
+@Controller({ path: "uploads", version: "1" })
+export class UploadsController {
+  constructor(private readonly uploadsService: UploadsService) {}
+
+  @Get()
+  @ApiOkResponse({ type: UploadResponseDto, isArray: true })
+  findAll(@CurrentAccount() account: AccountContext): Promise<UploadResponseDto[]> {
+    return this.uploadsService.findAllForAccount(account.id);
+  }
+
+  @Get(":id")
+  @ApiOkResponse({ type: UploadResponseDto })
+  findOne(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<UploadResponseDto> {
+    return this.uploadsService.findOneForAccount(account.id, id);
+  }
+
+  @Post("request")
+  @ApiOkResponse({ type: RequestUploadResponseDto })
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  requestUpload(@CurrentAccount() account: AccountContext, @Body() dto: RequestUploadDto): Promise<RequestUploadResponseDto> {
+    return this.uploadsService.requestUpload(account.id, dto);
+  }
+
+  @Post(":id/confirm")
+  @ApiOkResponse({ type: UploadResponseDto })
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  confirmUpload(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<UploadResponseDto> {
+    return this.uploadsService.confirmUpload(account.id, id);
+  }
+
+  @Post("text")
+  @ApiOkResponse({ type: UploadResponseDto })
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  uploadText(@CurrentAccount() account: AccountContext, @Body() dto: CreateTextUploadDto): Promise<UploadResponseDto> {
+    return this.uploadsService.uploadText(account.id, dto.text);
+  }
+}

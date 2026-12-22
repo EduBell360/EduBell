@@ -9,6 +9,9 @@ import { DocumentScanCompletionListener } from "./document-scan-completion.liste
   imports: [ProvidersModule],
   controllers: [DocumentsController],
   providers: [DocumentsService, DocumentValidationService, DocumentScanCompletionListener],
-  exports: [DocumentsService],
+  // DocumentValidationService is exported so the new Document Engine
+  // pipeline (apps/api/src/uploads) can reuse it unchanged — it validates
+  // raw bytes, not the Document model, so it's equally correct for Upload.
+  exports: [DocumentsService, DocumentValidationService],
 })
 export class DocumentsModule {}
