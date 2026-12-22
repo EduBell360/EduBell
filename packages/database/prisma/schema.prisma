@@ -177,6 +177,8 @@ model Account {
   notificationPreferences  NotificationPreference[]
   notificationJobs         NotificationJob[]
   consentRecords           ConsentRecord[]
+  uploads                  Upload[]
+  familyItems              FamilyItem[]
 
   // Admin console indexes (Phase 0 of the admin build): status filtering
   // and createdAt-ordered listing are the admin Users screen's two most
@@ -215,7 +217,9 @@ model School {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  children Child[]
+  children           Child[]
+  canonicalDocuments CanonicalDocument[]
+  sectionMap         SchoolSectionMap[]
 
   @@map("schools")
 }
@@ -229,6 +233,11 @@ model Child {
   lastName    String?     @map("last_name")
   dateOfBirth DateTime?   @map("date_of_birth") @db.Date
   grade       String?
+  // Document Engine brief §12 lists "section" alongside grade for audience
+  // matching (per-item audience.sections, §11/§18) — distinct from grade,
+  // free-text like schoolName below (no school-provided section directory
+  // exists to validate against).
+  section     String?
   schoolId    String?     @map("school_id") @db.Uuid
   // Free-text school name (spec: "plain text for now") — deliberately
   // distinct from schoolId's FK into the School reference table, since a
@@ -240,9 +249,11 @@ model Child {
   updatedAt   DateTime    @updatedAt @map("updated_at")
   deletedAt   DateTime?   @map("deleted_at")
 
-  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  school  School? @relation(fields: [schoolId], references: [id])
-  events  Event[]
+  account         Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  school          School?      @relation(fields: [schoolId], references: [id])
+  events          Event[]
+  uploadChildHints Upload[]
+  familyItems     FamilyItem[]
 
   @@index([accountId])
   @@index([schoolId])
@@ -585,4 +596,335 @@ model QueueMessage {
   // endpoints) filters on exactly these three columns together.
   @@index([queueName, status, availableAt])
   @@map("queue_messages")
+}
+
+// ── Document Engine (brief §12 — replaces the old Document/Event-based
+// document pipeline; see packages/database/README or the brief itself for
+// the full pipeline this backs) ───────────────────────────────────────────
+//
+// The brief's §12 table only gives purpose + access per table, not column
+// types — every field below is derived from the already-built extraction
+// schema (apps/api/src/providers/ai/document-extraction-schema.ts, brief
+// §11) and from field names implied elsewhere in the brief (hash fields for
+// §8 dedup layers, the 5-minute grouping link for D15, label->classes for
+// D19). "Family only" / "Backend only" access (brief §12 footnote) means
+// NestJS service-layer accountId-scoped queries, not DB-level RLS, matching
+// every existing table in this repo.
+
+enum UploadStatus {
+  QUEUED
+  SCANNING
+  REJECTED
+  READY_FOR_PROCESSING
+  PROCESSING
+  REVIEW_REQUIRED
+  COMPLETED
+  FAILED
+}
+
+enum FamilyItemReviewStatus {
+  PENDING_REVIEW
+  CONFIRMED
+  REJECTED
+}
+
+enum ReviewQuestionType {
+  CHILD
+  DATE
+  SECTION_LABEL
+}
+
+enum ReviewQuestionStatus {
+  OPEN
+  ANSWERED
+}
+
+enum LanguageStatus {
+  ENABLED
+  BETA
+  BLOCKED
+}
+
+/// "uploads" (brief §12): one row per upload. Family only.
+model Upload {
+  id                   String       @id @default(uuid()) @db.Uuid
+  accountId            String       @map("account_id") @db.Uuid
+  originalFilename     String?      @map("original_filename")
+  mimeType             String?      @map("mime_type")
+  sizeBytes            BigInt?      @map("size_bytes")
+  // L1 exact-match dedup (brief §8) — SHA-256, computed on-device per brief
+  // §5 stage 1 and re-verified server-side.
+  contentHash          String       @map("content_hash")
+  // Pasted-text path (brief §5 stage 1/4) — no file behind it, every
+  // storageKey* stays null for these rows, mirroring Document.rawText today.
+  rawText              String?      @map("raw_text")
+  storageKeyQuarantine String?      @map("storage_key_quarantine")
+  storageKeyProcessing String?      @map("storage_key_processing")
+  pageCount            Int?         @map("page_count")
+  status               UploadStatus @default(QUEUED)
+  rejectionReason      String?      @map("rejection_reason")
+  // D15: screenshots from the same family within 5 minutes are grouped into
+  // one circular automatically. The first upload in a group is its own
+  // groupId; later uploads within the window share it.
+  groupId              String       @default(uuid()) @map("group_id") @db.Uuid
+  // D24: optional child picker on the upload screen — never sent to Claude,
+  // only used to pre-fill the child-matching step.
+  childIdHint          String?      @map("child_id_hint") @db.Uuid
+  canonicalDocumentId  String?      @map("canonical_document_id") @db.Uuid
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+  deletedAt            DateTime?    @map("deleted_at")
+
+  account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  childHint         Child?             @relation(fields: [childIdHint], references: [id])
+  canonicalDocument CanonicalDocument? @relation(fields: [canonicalDocumentId], references: [id])
+  extractionRuns    ExtractionRun[]
+  familyItems       FamilyItem[]
+
+  @@index([accountId])
+  @@index([status])
+  @@index([groupId])
+  // L1 dedup is family-scoped first (brief §8 stage 3) — the same exact
+  // bytes re-uploaded by the same family is a no-op, matching Document's
+  // existing per-account dedup precedent.
+  @@unique([accountId, contentHash])
+  @@map("uploads")
+}
+
+/// "canonical_documents" (brief §12): one per unique school document —
+/// fingerprints, school, scope, transcript. Backend only; no family
+/// identifiers (brief §9/§14) — deliberately has no accountId anywhere.
+model CanonicalDocument {
+  id               String   @id @default(uuid()) @db.Uuid
+  schoolId         String?  @map("school_id") @db.Uuid
+  contentHash      String   @map("content_hash")
+  // L2 (brief §8) — perceptual hash per page; L3 — SimHash over normalised
+  // text. Both nullable: populated only once Phase 2's matching lands;
+  // Phase 1 writes contentHash (L1) unconditionally.
+  perceptualHash   String?  @map("perceptual_hash")
+  textFingerprint  String?  @map("text_fingerprint")
+  transcript       String
+  docType          String   @map("doc_type")
+  audienceScope    String   @map("audience_scope")
+  docConfidence    Decimal  @map("doc_confidence") @db.Decimal(4, 3)
+  possiblyCutOff   Boolean  @default(false) @map("possibly_cut_off")
+  // D10: strict eligibility rules (brief §9) gate whether this document's
+  // items may be copied to another family without a fresh Claude call.
+  eligibleForReuse Boolean  @default(false) @map("eligible_for_reuse")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  school         School?         @relation(fields: [schoolId], references: [id])
+  uploads        Upload[]
+  extractionRuns ExtractionRun[]
+  items          CanonicalItem[]
+
+  @@index([schoolId])
+  @@index([contentHash])
+  @@index([perceptualHash])
+  @@index([textFingerprint])
+  @@map("canonical_documents")
+}
+
+/// "extraction_runs" (brief §12): model, prompt version, tokens, latency,
+/// result JSON. Backend only. Field shape matches
+/// DocumentExtractionRunMetadata (document-ai-provider.interface.ts)
+/// exactly — built that way in Phase 0 specifically so it would drop in
+/// here without a reshape.
+model ExtractionRun {
+  id                   String   @id @default(uuid()) @db.Uuid
+  uploadId             String?  @map("upload_id") @db.Uuid
+  canonicalDocumentId  String?  @map("canonical_document_id") @db.Uuid
+  model                String
+  promptVersion        String   @map("prompt_version")
+  inputTokens          Int      @map("input_tokens")
+  outputTokens         Int      @map("output_tokens")
+  cachedTokens         Int      @default(0) @map("cached_tokens")
+  latencyMs            Int      @map("latency_ms")
+  // true for the one-time Sonnet 5.5 re-read (brief §6) — never a second
+  // Haiku call.
+  escalated            Boolean  @default(false)
+  resultJson           Json     @map("result_json")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  upload            Upload?            @relation(fields: [uploadId], references: [id])
+  canonicalDocument CanonicalDocument? @relation(fields: [canonicalDocumentId], references: [id])
+
+  @@index([uploadId])
+  @@index([canonicalDocumentId])
+  @@map("extraction_runs")
+}
+
+/// "canonical_items" (brief §12): items from a canonical document. Backend
+/// only. Column shape mirrors the §11 extraction item schema
+/// (document-extraction-schema.ts's ExtractionItemSchema) field for field.
+model CanonicalItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  canonicalDocumentId String   @map("canonical_document_id") @db.Uuid
+  itemType            String   @map("item_type")
+  title               String
+  titleEn             String?  @map("title_en")
+  // D18/D19: audience is set per item, copied verbatim by Claude, never
+  // resolved into grades/sections by the model itself.
+  schoolSectionLabel  String?  @map("school_section_label")
+  grades              String[]
+  sections            String[]
+  dateStart           DateTime? @map("date_start") @db.Date
+  dateEnd             DateTime? @map("date_end") @db.Date
+  time                String?
+  requirements        String[]
+  parentAction        String?  @map("parent_action")
+  details             String?
+  sourceQuote         String   @map("source_quote")
+  confidence          Decimal  @db.Decimal(4, 3)
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  canonicalDocument CanonicalDocument @relation(fields: [canonicalDocumentId], references: [id], onDelete: Cascade)
+  familyItems       FamilyItem[]
+
+  @@index([canonicalDocumentId])
+  @@map("canonical_items")
+}
+
+/// "family_items" (brief §12): each family's copy — review status, edits,
+/// details, child link. Family only. This is the brief's replacement for
+/// the old Event/EventType model (brief §2/§11) — item_type replaces
+/// eventType, review lifecycle replaces EventStatus.PENDING_REVIEW/ACTIVE.
+model FamilyItem {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  accountId              String                 @map("account_id") @db.Uuid
+  uploadId               String?                @map("upload_id") @db.Uuid
+  // Set when copied from a shared canonical item (D10 cross-family reuse,
+  // brief §9) instead of a fresh per-family Claude call.
+  canonicalItemId        String?                @map("canonical_item_id") @db.Uuid
+  // Nullable: the deterministic child-matcher couldn't confidently assign
+  // one (brief: "never guess") — surfaced as a CHILD review question
+  // instead of being dropped, mirroring Event.childId's existing precedent.
+  childId                String?                @map("child_id") @db.Uuid
+  itemType               String                 @map("item_type")
+  title                  String
+  titleEn                String?                @map("title_en")
+  schoolSectionLabel     String?                @map("school_section_label")
+  grades                 String[]
+  sections               String[]
+  dateStart              DateTime?              @map("date_start") @db.Date
+  dateEnd                DateTime?              @map("date_end") @db.Date
+  time                   String?
+  requirements           String[]
+  parentAction           String?                @map("parent_action")
+  details                String?
+  sourceQuote            String                 @map("source_quote")
+  confidence             Decimal                @db.Decimal(4, 3)
+  // D17: cut-off fragments surface as greyed, unticked suggestions — no
+  // warning, no re-upload request.
+  possiblyCutOff         Boolean                @default(false) @map("possibly_cut_off")
+  reviewStatus           FamilyItemReviewStatus  @default(PENDING_REVIEW) @map("review_status")
+  rejectionReason        String?                @map("rejection_reason")
+  // Event-level duplicate/follow-up merge suggestion (brief §8, §23) — a
+  // self-relation flag, never a silent merge; mergedIntoId is set only once
+  // the parent explicitly confirms the merge in review.
+  possibleDuplicateOfId  String?                @map("possible_duplicate_of_id") @db.Uuid
+  mergedIntoId           String?                @map("merged_into_id") @db.Uuid
+  createdAt              DateTime               @default(now()) @map("created_at")
+  updatedAt              DateTime               @updatedAt @map("updated_at")
+  deletedAt              DateTime?              @map("deleted_at")
+
+  account             Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  upload              Upload?          @relation(fields: [uploadId], references: [id])
+  canonicalItem       CanonicalItem?   @relation(fields: [canonicalItemId], references: [id])
+  child               Child?           @relation(fields: [childId], references: [id])
+  possibleDuplicateOf FamilyItem?      @relation("FamilyItemDuplicate", fields: [possibleDuplicateOfId], references: [id])
+  duplicateCandidates FamilyItem[]     @relation("FamilyItemDuplicate")
+  reviewQuestions     ReviewQuestion[]
+  reviewFeedback      ReviewFeedback[]
+
+  @@index([accountId])
+  @@index([uploadId])
+  @@index([childId])
+  @@index([reviewStatus])
+  @@index([dateStart])
+  @@map("family_items")
+}
+
+/// "school_section_map" (brief §12, D19): per-school label->classes
+/// covered; answer counts; default after 3 matching answers. Backend; no
+/// family data.
+model SchoolSectionMap {
+  id                  String   @id @default(uuid()) @db.Uuid
+  schoolId            String   @map("school_id") @db.Uuid
+  // Copied verbatim from Claude's output (D19) — e.g. "Junior School".
+  label               String
+  resolvedGrades      String[] @map("resolved_grades")
+  resolvedSections    String[] @map("resolved_sections")
+  matchingAnswerCount Int      @default(0) @map("matching_answer_count")
+  isDefault           Boolean  @default(false) @map("is_default")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, label])
+  @@map("school_section_map")
+}
+
+/// "language_registry" (brief §12, D7): per-language status. Backend and
+/// admin.
+model LanguageRegistry {
+  code      String         @id
+  label     String
+  status    LanguageStatus @default(BLOCKED)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  @@map("language_registry")
+}
+
+/// "prompt_versions" (brief §12): versioned prompts and schemas. Backend
+/// and admin. `version` matches EXTRACTION_PROMPT_VERSION
+/// (prompts/extraction-prompt.ts, e.g. "doc-engine-v1").
+model PromptVersion {
+  version      String   @id
+  systemPrompt String   @map("system_prompt")
+  schemaJson   Json     @map("schema_json")
+  isActive     Boolean  @default(false) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("prompt_versions")
+}
+
+/// "review_feedback" (brief §12): parent edits as before/after diffs, with
+/// prompt version. Backend only — mirrors EventChangeHistory's append-only
+/// precedent for the new model.
+model ReviewFeedback {
+  id            String   @id @default(uuid()) @db.Uuid
+  familyItemId  String   @map("family_item_id") @db.Uuid
+  fieldName     String   @map("field_name")
+  oldValue      String?  @map("old_value")
+  newValue      String?  @map("new_value")
+  promptVersion String?  @map("prompt_version")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  familyItem FamilyItem @relation(fields: [familyItemId], references: [id], onDelete: Cascade)
+
+  @@index([familyItemId])
+  @@map("review_feedback")
+}
+
+/// "review_questions" (brief §12, D26): open parent questions (child, date,
+/// section label) blocking items; nudge timestamp. Family only.
+model ReviewQuestion {
+  id           String               @id @default(uuid()) @db.Uuid
+  familyItemId String               @map("family_item_id") @db.Uuid
+  questionType ReviewQuestionType   @map("question_type")
+  status       ReviewQuestionStatus @default(OPEN)
+  answer       Json?
+  nudgedAt     DateTime?            @map("nudged_at")
+  answeredAt   DateTime?            @map("answered_at")
+  createdAt    DateTime             @default(now()) @map("created_at")
+
+  familyItem FamilyItem @relation(fields: [familyItemId], references: [id], onDelete: Cascade)
+
+  @@index([familyItemId])
+  @@index([status])
+  @@map("review_questions")
 }
