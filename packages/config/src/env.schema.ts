@@ -78,6 +78,24 @@ const baseEnvSchema = z.object({
   CLAUDE_MODEL: z.string().default("claude-haiku-5-5"),
   AI_PROMPT_SCHEMA_VERSION: z.string().default("v1"),
 
+  // Document Engine (brief §3 D1/D3/D2, §6, §10) — the Node-side extraction
+  // pipeline (apps/api/src/uploads), distinct from the above (legacy
+  // apps/document-worker path, removed once this is proven out).
+  // DOCUMENT_AI_PROVIDER mirrors AI_PROVIDER's shape one level up: "claude"
+  // calls Anthropic directly; "bedrock" is D2's switchable AWS Bedrock India
+  // fallback behind the same DocumentAIProvider interface, chosen by config
+  // alone, no code changes.
+  DOCUMENT_AI_PROVIDER: z.enum(["claude", "bedrock"]).default("claude"),
+  // Sonnet 5.5 — the one-time escalation model (brief §6), never the default.
+  CLAUDE_ESCALATION_MODEL: z.string().default("claude-sonnet-5-5"),
+  // Brief §6: escalate once to Sonnet when doc/item confidence falls below
+  // this, or the model itself flags needs_escalation_reason, or any item
+  // failed the §11 schema (validation failure).
+  EXTRACTION_CONFIDENCE_ESCALATION_MIN: z.coerce.number().min(0).max(1).default(0.9),
+  AWS_BEDROCK_REGION: z.enum(["ap-south-1", "ap-south-2"]).default("ap-south-1"),
+  AWS_BEDROCK_ACCESS_KEY_ID: z.string().optional(),
+  AWS_BEDROCK_SECRET_ACCESS_KEY: z.string().optional(),
+
   OCR_PROVIDER: z.enum(["paddleocr", "fixture"]).default("paddleocr"),
   PADDLEOCR_LANG: z.string().default("en"),
   // The master spec (§25) draws a HIGH/LOW OCR-confidence branch but gives no
@@ -145,12 +163,30 @@ const baseEnvSchema = z.object({
   // every other *_PROVIDER=mock/local escape hatch in this schema.
   CORS_ALLOWED_ORIGINS: z.string().optional(),
 
-  UPLOAD_MAX_FILE_SIZE_BYTES: z.coerce.number().default(15_728_640),
-  UPLOAD_MAX_PDF_PAGES: z.coerce.number().default(30),
+  // Brief §4: 20MB/file, 10 pages/PDF — supersedes this repo's earlier
+  // 15MB/30-page engineering defaults ("where they differ, this brief
+  // wins"). Shared by both the legacy Document pipeline and the new Upload
+  // pipeline until the legacy one is removed.
+  UPLOAD_MAX_FILE_SIZE_BYTES: z.coerce.number().default(20_971_520),
+  UPLOAD_MAX_PDF_PAGES: z.coerce.number().default(10),
   UPLOAD_MAX_IMAGE_DIMENSION_PX: z.coerce.number().default(8000),
   UPLOAD_ALLOWED_MIME_TYPES: z
     .string()
     .default("application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp"),
+  // Brief §4: 30 uploads per family per day.
+  UPLOAD_DAILY_QUOTA_PER_FAMILY: z.coerce.number().default(30),
+  // Brief §5 stage 2: "~10 min" short-lived write-only SAS URL.
+  UPLOAD_SAS_URL_TTL_SECONDS: z.coerce.number().default(600),
+  // D15: screenshots from the same family within this window are grouped
+  // into one circular automatically.
+  UPLOAD_GROUPING_WINDOW_SECONDS: z.coerce.number().default(300),
+  // Brief §4: raw upload retention default (nightly purge job, brief §5
+  // stage 8/§14) — kept on Upload, not the legacy Document model.
+  RAW_RETENTION_DAYS: z.coerce.number().default(30),
+  // Brief §5 stage 6 / §14: requeue with backoff while attempts remain,
+  // then poison queue + alert. Supersedes postgres-queue.provider.ts's
+  // previous hardcoded 5.
+  QUEUE_MAX_DELIVERY_COUNT: z.coerce.number().default(3),
 
   // Contact Us / support form (apps/api/src/support) — a much narrower
   // upload than general document upload (image/screenshot only, no PDF/page

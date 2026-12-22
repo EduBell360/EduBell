@@ -735,6 +735,10 @@ model ExtractionRun {
   id                   String   @id @default(uuid()) @db.Uuid
   uploadId             String?  @map("upload_id") @db.Uuid
   canonicalDocumentId  String?  @map("canonical_document_id") @db.Uuid
+  // L5 result cache key (brief §8): content hash + prompt version + model.
+  // Denormalized from Upload.contentHash so a cache lookup doesn't need a
+  // join before the very call it's trying to avoid.
+  contentHash          String   @map("content_hash")
   model                String
   promptVersion        String   @map("prompt_version")
   inputTokens          Int      @map("input_tokens")
@@ -752,6 +756,9 @@ model ExtractionRun {
 
   @@index([uploadId])
   @@index([canonicalDocumentId])
+  // L5 cache lookup (brief §8): reuse the most recent non-escalated run for
+  // the same bytes + prompt + model instead of calling Claude again.
+  @@index([contentHash, promptVersion, model])
   @@map("extraction_runs")
 }
 
