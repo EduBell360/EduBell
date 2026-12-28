@@ -61,6 +61,7 @@ export function futureDateString(daysFromNow: number): string {
 export function buildExtractionItem(overrides: Partial<ExtractionItem> = {}): ExtractionItem {
   return {
     item_type: "event",
+    category: null,
     title: "Test Item",
     title_en: null,
     audience: { school_section_label: null, grades: [], sections: [] },

@@ -16,6 +16,11 @@ export class UploadResponseDto {
   @ApiPropertyOptional({ nullable: true })
   rejectionReason!: string | null;
 
+  /// Re-exposed from the Upload row — see packages/shared-types' Upload
+  /// interface doc comment for why this was initially omitted.
+  @ApiPropertyOptional({ nullable: true })
+  originalFilename!: string | null;
+
   @ApiProperty()
   createdAt!: Date;
 }

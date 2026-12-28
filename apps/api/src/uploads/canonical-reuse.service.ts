@@ -9,6 +9,7 @@ import { hammingDistanceHex } from "./hash-distance";
 interface CanonicalItemRow {
   id: string;
   itemType: string;
+  category: string | null;
   title: string;
   titleEn: string | null;
   schoolSectionLabel: string | null;
@@ -161,6 +162,7 @@ export class CanonicalReuseService {
         data: {
           canonicalDocumentId: created.id,
           itemType: item.item_type,
+          category: item.category,
           title: item.title,
           titleEn: item.title_en,
           schoolSectionLabel: item.audience.school_section_label,

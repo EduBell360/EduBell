@@ -1684,3 +1684,68 @@ error thrown by a queue handler (now logged, never swallowed), and several e2e
 fixtures used hardcoded calendar dates that D20's new "old notice" check
 correctly started rejecting once real time caught up to them (now computed
 relative to the run's own clock).
+
+**2026-12-23 — EduBell-Mobile re-pointed at the Document Engine, plus four
+small additive backend endpoints** (`Vidhi_dev`, backend side; EduBell-Mobile
+side on a new `vidhi-dev-document-engine-rewrite` branch, not yet pushed):
+with the legacy Document/Event pipeline gone (see 2026-12-22 above),
+EduBell-Mobile was still built entirely against it and broken against the
+real API. Comparing every mobile screen against the new `FamilyItem`/`Upload`
+shapes found four gaps the UI genuinely couldn't be preserved through without
+new backend surface — each one resolved by adding a small, additive field or
+endpoint rather than changing the UI, per explicit product decision ("UI/UX
+should not change"):
+- `category` (nullable, mirrors the old 15-value `EventType` 1:1) added to
+  `FamilyItem`/`CanonicalItem` — `itemType`'s 5 coarse values can't drive the
+  mobile app's existing per-category icon/color system on their own.
+- `POST /family-items` — direct manual creation (`uploadId: null`,
+  `reviewStatus: CONFIRMED` immediately), for the Add Event screen's typed-in
+  form, which has no `Upload` behind it.
+- `DELETE /family-items/:id` — a true hard-delete-shaped action for Event
+  Details' existing no-reason "this can't be undone" confirm alert; a
+  timestamped soft delete (`deletedAt`) under the hood, consistent with this
+  codebase's standing soft-delete convention, but behaves exactly like a hard
+  delete from the API/UI's point of view.
+- `POST /uploads/:id/retry` — re-enqueues the same already-uploaded file for
+  the Processing Status screen's "Reprocess Document" button, since
+  re-uploading identical bytes just returns the existing dedup'd `Upload`
+  rather than doing any new work.
+
+Two more small additive fields closed gaps found along the way:
+`UploadResponseDto.originalFilename` (already stored, just not returned
+before) and `FamilyItem.location` (`EventForm.tsx`'s location input had no
+backend field to bind to). `packages/shared-types` also gained a
+`ReviewQuestion` interface mirroring `ReviewQuestionResponseDto` — it had a
+real DTO since the 2026-12-22 rebuild but no hand-authored mirror, an
+oversight from that pass.
+
+On the mobile side: every screen/component referencing the old
+`AcademicEvent`/`AcademicDocument`/`EventType`/`DocumentStatus` model (25
+files) now reads/writes `FamilyItem`/`Upload`/`FamilyItemCategory`/
+`UploadStatus` instead, with date/type-display logic centralized in two
+small utils (`event-sort.ts`, `datetime.ts`) so most components only needed a
+type-name swap. `GET /family-items` returns every `reviewStatus` (unlike the
+old `/events`, which excluded pending/rejected rows server-side), so
+calendar/list/history/home screens now filter client-side via a new
+`confirmedOnly()` helper. The Review screen's single implicit "unassigned
+child" case was extended to all three brief D26 review-question types
+(CHILD/DATE/SECTION_LABEL) — DATE reuses the existing date/time picker,
+SECTION_LABEL is new UI (a grade multi-select + free-text sections field);
+answering a question never auto-confirms the item server-side, so the
+screen chains its own confirm() call after each answer, same as the old
+single-case "Assign & Confirm" button always implied. The Inbox screen's
+per-row "N events to review"/"N events added" count line — sourced from
+`AcademicDocument.pendingReviewCount`/`activeEventsCount`, which don't exist
+on `Upload` — is now computed client-side with one `/family-items?uploadId=X`
+fetch per terminal upload row. The review screen also gained its first UI
+for `possibleDuplicateOfId` (a "Merge" prompt) and `isSharedFromCanonical` (a
+"Report" prompt), both previously backend-only.
+
+Verified: `pnpm -r build`, `pnpm --filter api test` (290/290), and
+`pnpm --filter api test:e2e` all pass on the backend side (extended with 3
+new cases for manual-create/delete/retry); on the mobile side, `pnpm install`
++ `pnpm -r build` (typecheck) and `eslint` both pass clean across the whole
+EduBell-Mobile monorepo, and `expo export --platform ios` bundles all 1545
+modules with no resolution errors. Not yet done: a manual device/simulator
+walkthrough against a live local API, and pushing the mobile branch for
+review.

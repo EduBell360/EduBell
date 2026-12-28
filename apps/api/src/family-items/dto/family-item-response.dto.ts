@@ -15,6 +15,9 @@ export class FamilyItemResponseDto {
   @ApiProperty()
   itemType!: string;
 
+  @ApiPropertyOptional({ nullable: true })
+  category!: string | null;
+
   @ApiProperty()
   title!: string;
 
@@ -38,6 +41,9 @@ export class FamilyItemResponseDto {
 
   @ApiPropertyOptional({ nullable: true })
   time!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  location!: string | null;
 
   @ApiProperty({ type: [String] })
   requirements!: string[];

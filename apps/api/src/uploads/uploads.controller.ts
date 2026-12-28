@@ -44,6 +44,13 @@ export class UploadsController {
     return this.uploadsService.confirmUpload(account.id, id);
   }
 
+  @Post(":id/retry")
+  @ApiOkResponse({ type: UploadResponseDto })
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  retry(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<UploadResponseDto> {
+    return this.uploadsService.retry(account.id, id);
+  }
+
   @Post(":id/split")
   @ApiOkResponse({ type: UploadResponseDto })
   split(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<UploadResponseDto> {

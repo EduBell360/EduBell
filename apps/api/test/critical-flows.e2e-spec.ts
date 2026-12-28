@@ -478,6 +478,62 @@ describe("Critical end-to-end flows (Document Engine)", () => {
     });
   });
 
+  // ── Manual entry, hard delete, retry (additive, EduBell-Mobile parity) ─
+  describe("Manual family item creation", () => {
+    it("creates a confirmed item directly, with no Upload behind it", async () => {
+      const created = await request(app.getHttpServer())
+        .post("/api/v1/family-items")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ childId: amitId, itemType: "event", category: "SPORTS", title: "Inter-house Football Match", dateStart: futureDateString(10), location: "School Ground" })
+        .expect(201);
+      expect(created.body.uploadId).toBeNull();
+      expect(created.body.reviewStatus).toBe("CONFIRMED");
+      expect(created.body.category).toBe("SPORTS");
+      expect(created.body.location).toBe("School Ground");
+    });
+  });
+
+  describe("Hard delete a family item", () => {
+    it("deletes an item; it no longer appears in any list or lookup", async () => {
+      const created = await request(app.getHttpServer())
+        .post("/api/v1/family-items")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ childId: amitId, itemType: "deadline", title: "Library Book Return" })
+        .expect(201);
+
+      await request(app.getHttpServer()).delete(`/api/v1/family-items/${created.body.id}`).set("Authorization", `Bearer ${parentToken}`).expect(204);
+
+      await request(app.getHttpServer()).get(`/api/v1/family-items/${created.body.id}`).set("Authorization", `Bearer ${parentToken}`).expect(404);
+    });
+  });
+
+  describe("Retry a failed upload", () => {
+    it("re-enqueues a FAILED upload for processing without a new file", async () => {
+      // No queueAiExtraction() call — the test AI provider throws, driving
+      // this upload to FAILED, exactly like a real transient extraction
+      // failure (see UploadExtractionListener's catch block).
+      const upload = await request(app.getHttpServer())
+        .post("/api/v1/uploads/text")
+        .set("Authorization", `Bearer ${parentToken}`)
+        .send({ text: "A circular with no canned AI response queued for it yet." })
+        .expect(201);
+      const uploadId = upload.body.uploadId ?? upload.body.id;
+      await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return got.body.status === "FAILED" ? got.body : undefined;
+      });
+
+      testApp.queueAiExtraction(buildExtractionResponse({ items: [buildExtractionItem({ title: "Retried Item" })] }));
+      const retried = await request(app.getHttpServer()).post(`/api/v1/uploads/${uploadId}/retry`).set("Authorization", `Bearer ${parentToken}`).expect(201);
+      expect(retried.body.status).toBe("PROCESSING");
+
+      await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set("Authorization", `Bearer ${parentToken}`);
+        return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
+      });
+    });
+  });
+
   // ── 16-17: Notification preferences, WhatsApp summary ────────────────
   describe("Notifications (#16-17)", () => {
     it("reads default notification preferences and updates them", async () => {

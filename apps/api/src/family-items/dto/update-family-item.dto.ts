@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { IsArray, IsISO8601, IsOptional, IsString, IsUUID } from "class-validator";
+import { IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID } from "class-validator";
+import { CATEGORIES } from "../../providers/ai/document-extraction-schema";
 
 /// Brief §5 stage 7 "edit" action — a parent can correct a wrong/garbled
 /// extracted field before confirming, same spirit as the legacy
@@ -16,6 +17,11 @@ export class UpdateFamilyItemDto {
   @IsString()
   titleEn?: string | null;
 
+  @ApiPropertyOptional({ enum: CATEGORIES, nullable: true })
+  @IsOptional()
+  @IsIn([...CATEGORIES, null])
+  category?: string | null;
+
   @ApiPropertyOptional({ nullable: true, description: "ISO 8601 date" })
   @IsOptional()
   @IsISO8601()
@@ -30,6 +36,11 @@ export class UpdateFamilyItemDto {
   @IsOptional()
   @IsString()
   time?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  location?: string | null;
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()

@@ -1,4 +1,14 @@
-import { AccountStatus, ChildStatus, FamilyItemReviewStatus, NotificationChannel, NotificationJobStatus, UploadStatus } from "./enums";
+import {
+  AccountStatus,
+  ChildStatus,
+  FamilyItemCategory,
+  FamilyItemReviewStatus,
+  NotificationChannel,
+  NotificationJobStatus,
+  ReviewQuestionStatus,
+  ReviewQuestionType,
+  UploadStatus,
+} from "./enums";
 
 /// API-facing shapes (DTO-level, not Prisma entities — see Decision D2).
 /// These are intentionally hand-authored rather than generated in Part 1;
@@ -50,6 +60,9 @@ export interface FamilyItem {
   uploadId: string | null;
   childId: string | null;
   itemType: "event" | "deadline" | "requirement" | "parent_action" | "holiday";
+  /// Additive fine-grained category on top of itemType — see
+  /// FamilyItemCategory's own doc comment.
+  category: FamilyItemCategory | null;
   title: string;
   titleEn: string | null;
   schoolSectionLabel: string | null;
@@ -58,6 +71,7 @@ export interface FamilyItem {
   dateStart: string | null;
   dateEnd: string | null;
   time: string | null;
+  location: string | null;
   requirements: string[];
   parentAction: string | null;
   details: string | null;
@@ -74,6 +88,19 @@ export interface FamilyItem {
   createdAt: string;
 }
 
+/// Mirrors apps/api/src/family-items/dto/review-question-response.dto.ts
+/// exactly (brief §16/D26) — one open question blocking a FamilyItem's
+/// confirm (hasOpenQuestions on the item above), never settable by the
+/// client directly.
+export interface ReviewQuestion {
+  id: string;
+  familyItemId: string;
+  questionType: ReviewQuestionType;
+  status: ReviewQuestionStatus;
+  nudgedAt: string | null;
+  createdAt: string;
+}
+
 /// Mirrors apps/api/src/uploads/dto/upload-response.dto.ts exactly (brief
 /// §5 stages 2-3) — the Document Engine replacement for the old
 /// AcademicDocument. No accountId/mimeType/sizeBytes/storage keys, since
@@ -83,6 +110,11 @@ export interface Upload {
   status: UploadStatus;
   groupId: string;
   rejectionReason: string | null;
+  /// Re-exposed from the Upload row (already stored, just not previously
+  /// returned — see Business Rule 14's "no raw entities" doc comment on
+  /// UploadResponseDto for why this was omitted initially) so mobile's
+  /// status/uploaded/inbox screens can show which file an upload was.
+  originalFilename: string | null;
   createdAt: string;
 }
 

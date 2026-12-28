@@ -30,6 +30,7 @@ interface UploadProcessRequestedPayload {
 interface CanonicalItemLike {
   id: string;
   itemType: string;
+  category: string | null;
   title: string;
   titleEn: string | null;
   schoolSectionLabel: string | null;
@@ -319,6 +320,7 @@ export class UploadExtractionListener implements OnModuleInit {
           canonicalItemId,
           childId,
           itemType: item.item_type,
+          category: item.category,
           title: item.title,
           titleEn: item.title_en,
           schoolSectionLabel: item.audience.school_section_label,
@@ -407,6 +409,7 @@ export class UploadExtractionListener implements OnModuleInit {
 function canonicalItemToExtractionItem(item: CanonicalItemLike): ExtractionItem {
   return {
     item_type: item.itemType as ExtractionItem["item_type"],
+    category: item.category as ExtractionItem["category"],
     title: item.title,
     title_en: item.titleEn,
     audience: { school_section_label: item.schoolSectionLabel, grades: item.grades, sections: item.sections },

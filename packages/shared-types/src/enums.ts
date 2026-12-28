@@ -72,3 +72,25 @@ export enum LanguageStatus {
   BETA = "BETA",
   BLOCKED = "BLOCKED",
 }
+
+/// Fine-grained category, additive on top of FamilyItem.itemType's 5 coarse
+/// values — mirrors the old (pre-Document-Engine) EventType 1:1 so
+/// EduBell-Mobile's existing per-category icon/color system
+/// (event-type-meta.ts) keeps working unchanged against the new model.
+export enum FamilyItemCategory {
+  EXAM = "EXAM",
+  OLYMPIAD = "OLYMPIAD",
+  COMPETITIVE_EXAM = "COMPETITIVE_EXAM",
+  ASSIGNMENT = "ASSIGNMENT",
+  HOMEWORK = "HOMEWORK",
+  PROJECT = "PROJECT",
+  COMPETITION = "COMPETITION",
+  PTM = "PTM",
+  SCHOOL_EVENT = "SCHOOL_EVENT",
+  SPORTS = "SPORTS",
+  FIELD_TRIP = "FIELD_TRIP",
+  DEADLINE = "DEADLINE",
+  HOLIDAY = "HOLIDAY",
+  STUDY_ACTIVITY = "STUDY_ACTIVITY",
+  OTHER_ACADEMIC = "OTHER_ACADEMIC",
+}

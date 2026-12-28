@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
-import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
 import { FamilyItemsService } from "./family-items.service";
 import { ReviewQuestionsService } from "./review-questions.service";
+import { CreateFamilyItemDto } from "./dto/create-family-item.dto";
 import { UpdateFamilyItemDto } from "./dto/update-family-item.dto";
 import { RejectFamilyItemDto } from "./dto/reject-family-item.dto";
 import { MergeFamilyItemDto } from "./dto/merge-family-item.dto";
@@ -34,6 +35,14 @@ export class FamilyItemsController {
     return this.familyItemsService.findOneForAccount(account.id, id);
   }
 
+  /// EduBell-Mobile's manual "Add Event" form — the one creation path with
+  /// no Upload behind it (every other family_item originates from one).
+  @Post("family-items")
+  @ApiOkResponse({ type: FamilyItemResponseDto })
+  create(@CurrentAccount() account: AccountContext, @Body() dto: CreateFamilyItemDto): Promise<FamilyItemResponseDto> {
+    return this.familyItemsService.create(account.id, dto);
+  }
+
   @Patch("family-items/:id")
   @ApiOkResponse({ type: FamilyItemResponseDto })
   update(
@@ -42,6 +51,17 @@ export class FamilyItemsController {
     @Body() dto: UpdateFamilyItemDto,
   ): Promise<FamilyItemResponseDto> {
     return this.familyItemsService.update(account.id, id, dto);
+  }
+
+  /// Hard delete from the parent's point of view — EduBell-Mobile's
+  /// existing destructive "this can't be undone" confirm-alert UX,
+  /// unchanged; see FamilyItemsService.remove()'s doc comment for why
+  /// this is a timestamped soft-delete under the hood.
+  @Delete("family-items/:id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  remove(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<void> {
+    return this.familyItemsService.remove(account.id, id);
   }
 
   @Post("family-items/:id/confirm")

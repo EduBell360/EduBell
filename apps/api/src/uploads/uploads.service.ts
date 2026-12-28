@@ -20,6 +20,7 @@ interface UploadRow {
   groupId: string;
   createdAt: Date;
   contentHash: string;
+  rawText: string | null;
   storageKeyQuarantine: string | null;
   storageKeyProcessing: string | null;
   deletedAt: Date | null;
@@ -291,12 +292,44 @@ export class UploadsService {
     return upload;
   }
 
+  /// EduBell-Mobile's Processing Status screen — the old /documents/:id/
+  /// reprocess equivalent, for an Upload stuck in FAILED. Re-enqueues the
+  /// same bytes rather than requiring a fresh upload, reusing the exact
+  /// enqueue call confirmUpload() makes once a file is validated; only
+  /// valid once storageKeyProcessing still exists (retention's nightly
+  /// purge eventually clears it — see RetentionService — past which point
+  /// there's nothing left to re-read and the parent must re-upload).
+  async retry(accountId: string, uploadId: string): Promise<UploadResponseDto> {
+    const upload = await this.findOwned(accountId, uploadId);
+    if (upload.status !== UploadStatus.FAILED) {
+      throw new BadRequestException("Only a failed upload can be retried.");
+    }
+    // Mirrors buildExtractionRequest()'s own source-of-truth check — a
+    // paste-text upload has rawText and no storage keys at all, a file
+    // upload has storageKeyProcessing and no rawText; either is enough to
+    // reprocess without a fresh upload. Neither survives RetentionService's
+    // nightly purge of a FAILED upload's raw bytes past RAW_RETENTION_DAYS.
+    if (!upload.rawText && !upload.storageKeyProcessing) {
+      throw new BadRequestException("This upload's content is no longer available — please re-upload it.");
+    }
+
+    const retried = await this.prisma.upload.update({
+      where: { id: upload.id },
+      data: { status: UploadStatus.PROCESSING, rejectionReason: null },
+    });
+
+    await this.queue.enqueue(QUEUE_NAMES.UPLOAD_PROCESS_REQUESTED, { uploadId: upload.id, accountId });
+
+    return this.toResponseDto(retried);
+  }
+
   private toResponseDto(upload: UploadRow): UploadResponseDto {
     return {
       id: upload.id,
       status: upload.status as UploadResponseDto["status"],
       groupId: upload.groupId,
       rejectionReason: upload.rejectionReason,
+      originalFilename: upload.originalFilename,
       createdAt: upload.createdAt,
     };
   }

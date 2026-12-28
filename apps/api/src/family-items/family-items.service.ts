@@ -4,6 +4,7 @@ import { PrismaService } from "../database/prisma.service";
 import { EXTRACTION_PROMPT_VERSION } from "../providers/ai/prompts/extraction-prompt";
 import { CanonicalReuseService } from "../uploads/canonical-reuse.service";
 import type { UpdateFamilyItemDto } from "./dto/update-family-item.dto";
+import type { CreateFamilyItemDto } from "./dto/create-family-item.dto";
 import type { FamilyItemResponseDto } from "./dto/family-item-response.dto";
 
 interface FamilyItemRow {
@@ -13,6 +14,7 @@ interface FamilyItemRow {
   canonicalItemId: string | null;
   childId: string | null;
   itemType: string;
+  category: string | null;
   title: string;
   titleEn: string | null;
   schoolSectionLabel: string | null;
@@ -21,6 +23,7 @@ interface FamilyItemRow {
   dateStart: Date | null;
   dateEnd: Date | null;
   time: string | null;
+  location: string | null;
   requirements: string[];
   parentAction: string | null;
   details: string | null;
@@ -35,7 +38,7 @@ interface FamilyItemRow {
   deletedAt: Date | null;
 }
 
-const DIFFABLE_FIELDS = ["title", "titleEn", "dateStart", "dateEnd", "time", "parentAction", "details", "childId"] as const;
+const DIFFABLE_FIELDS = ["title", "titleEn", "category", "dateStart", "dateEnd", "time", "location", "parentAction", "details", "childId"] as const;
 
 /// Brief §5 stage 7 review screen: confirm / edit / reject / merge — the
 /// family_items analogue of EventsService, following the same shape
@@ -62,6 +65,54 @@ export class FamilyItemsService {
     return (await this.attachOpenQuestionFlags([item]))[0];
   }
 
+  /// Manual entry (EduBell-Mobile's typed-in "Add Event" form, no Upload
+  /// behind it) — created already CONFIRMED, same as the old manual-entry
+  /// flow it replaces: a parent typing their own event in doesn't need a
+  /// review step. sourceQuote/confidence have no real document to point at,
+  /// so they're set to fixed "parent-authored" values rather than left null
+  /// (both are non-nullable columns, same as every extraction-origin row).
+  async create(accountId: string, dto: CreateFamilyItemDto): Promise<FamilyItemResponseDto> {
+    if (dto.childId) {
+      await this.assertChildOwnedByAccount(accountId, dto.childId);
+    }
+
+    const item = await this.prisma.familyItem.create({
+      data: {
+        accountId,
+        uploadId: null,
+        childId: dto.childId ?? null,
+        itemType: dto.itemType,
+        category: dto.category ?? null,
+        title: dto.title,
+        grades: [],
+        sections: [],
+        dateStart: dto.dateStart ? new Date(dto.dateStart) : null,
+        dateEnd: dto.dateEnd ? new Date(dto.dateEnd) : null,
+        time: dto.time ?? null,
+        location: dto.location ?? null,
+        requirements: [],
+        details: dto.details ?? null,
+        sourceQuote: "Entered manually by parent.",
+        confidence: 1,
+        reviewStatus: FamilyItemReviewStatus.CONFIRMED,
+      },
+    });
+
+    return this.findOneForAccount(accountId, item.id);
+  }
+
+  /// Hard delete, from the parent's point of view (EduBell-Mobile's
+  /// existing "this can't be undone" confirm-alert, unchanged — no reason
+  /// prompt). Implemented as a timestamped soft-delete under the hood, same
+  /// convention as Child/Event/Document/Account elsewhere in this codebase,
+  /// so review history/audit trail survives — but excluded from every
+  /// find/list query (findOwned, findAllForAccount) exactly like a real
+  /// delete from the API's point of view.
+  async remove(accountId: string, id: string): Promise<void> {
+    await this.findOwned(accountId, id);
+    await this.prisma.familyItem.update({ where: { id }, data: { deletedAt: new Date() } });
+  }
+
   /// Brief D26: an item with an unanswered review question stays in review
   /// — confirming it is blocked until the question is answered.
   async confirm(accountId: string, id: string): Promise<FamilyItemResponseDto> {
@@ -84,7 +135,7 @@ export class FamilyItemsService {
     }
 
     const data: Record<string, unknown> = {};
-    for (const field of ["title", "titleEn", "time", "parentAction", "details"] as const) {
+    for (const field of ["title", "titleEn", "category", "time", "location", "parentAction", "details"] as const) {
       if (dto[field] !== undefined) data[field] = dto[field];
     }
     if (dto.dateStart !== undefined) data.dateStart = dto.dateStart ? new Date(dto.dateStart) : null;
@@ -187,6 +238,7 @@ export class FamilyItemsService {
       uploadId: item.uploadId,
       childId: item.childId,
       itemType: item.itemType,
+      category: item.category,
       title: item.title,
       titleEn: item.titleEn,
       schoolSectionLabel: item.schoolSectionLabel,
@@ -195,6 +247,7 @@ export class FamilyItemsService {
       dateStart: item.dateStart,
       dateEnd: item.dateEnd,
       time: item.time,
+      location: item.location,
       requirements: item.requirements,
       parentAction: item.parentAction,
       details: item.details,

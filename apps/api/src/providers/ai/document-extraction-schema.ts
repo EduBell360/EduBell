@@ -33,6 +33,30 @@ export const DOC_TYPES = [
 /// folded into a matching item's `details` or dropped — never its own item.
 export const ITEM_TYPES = ["event", "deadline", "requirement", "parent_action", "holiday"] as const;
 
+/// Additive fine-grained category, orthogonal to item_type — mirrors
+/// packages/shared-types' FamilyItemCategory 1:1 (the old, pre-Document-Engine
+/// EventType taxonomy), kept so EduBell-Mobile's existing per-category
+/// icon/color system works unchanged against the new model. Nullable: "never
+/// guess" applies here too — an item whose category isn't clearly one of
+/// these stays null rather than being forced into the closest guess.
+export const CATEGORIES = [
+  "EXAM",
+  "OLYMPIAD",
+  "COMPETITIVE_EXAM",
+  "ASSIGNMENT",
+  "HOMEWORK",
+  "PROJECT",
+  "COMPETITION",
+  "PTM",
+  "SCHOOL_EVENT",
+  "SPORTS",
+  "FIELD_TRIP",
+  "DEADLINE",
+  "HOLIDAY",
+  "STUDY_ACTIVITY",
+  "OTHER_ACADEMIC",
+] as const;
+
 export const AudienceScopeSchema = z.enum(["school_wide", "class", "child_specific", "unknown"]);
 
 /// D18: audience is per item, not per document — this shape is reused on
@@ -47,6 +71,11 @@ export const ItemAudienceSchema = z.object({
 
 export const ExtractionItemSchema = z.object({
   item_type: z.enum(ITEM_TYPES),
+  // .default(null): the provider tool schemas require the model to always
+  // emit this, but .nullable().default(null) keeps older fixtures/tests
+  // that predate this field (and the L5-cached/canonical-copied item path)
+  // parsing cleanly without it.
+  category: z.enum(CATEGORIES).nullable().default(null),
   title: z.string(),
   title_en: z.string().nullable(),
   audience: ItemAudienceSchema,
@@ -79,6 +108,7 @@ export const DocumentExtractionResultSchema = z.object({
 
 export type DocType = (typeof DOC_TYPES)[number];
 export type ItemType = (typeof ITEM_TYPES)[number];
+export type Category = (typeof CATEGORIES)[number];
 export type AudienceScope = z.infer<typeof AudienceScopeSchema>;
 export type ItemAudience = z.infer<typeof ItemAudienceSchema>;
 export type ExtractionItem = z.infer<typeof ExtractionItemSchema>;

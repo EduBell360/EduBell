@@ -533,6 +533,7 @@ model CanonicalItem {
   id                  String   @id @default(uuid()) @db.Uuid
   canonicalDocumentId String   @map("canonical_document_id") @db.Uuid
   itemType            String   @map("item_type")
+  category            String?
   title               String
   titleEn             String?  @map("title_en")
   // D18/D19: audience is set per item, copied verbatim by Claude, never
@@ -573,6 +574,10 @@ model FamilyItem {
   // instead of being dropped, mirroring Event.childId's existing precedent.
   childId                String?                @map("child_id") @db.Uuid
   itemType               String                 @map("item_type")
+  // Additive fine-grained category on top of itemType's 5 coarse values —
+  // mirrors the old (pre-Document-Engine) EventType 1:1, see
+  // FamilyItemCategory's doc comment in packages/shared-types.
+  category               String?
   title                  String
   titleEn                String?                @map("title_en")
   schoolSectionLabel     String?                @map("school_section_label")
@@ -581,6 +586,7 @@ model FamilyItem {
   dateStart              DateTime?              @map("date_start") @db.Date
   dateEnd                DateTime?              @map("date_end") @db.Date
   time                   String?
+  location               String?
   requirements           String[]
   parentAction           String?                @map("parent_action")
   details                String?
