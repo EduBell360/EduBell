@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import request from "supertest";
 import type { INestApplication } from "@nestjs/common";
+import { PrismaService } from "../src/database/prisma.service";
 import { createTestApp, putViaSignedUrl, uniqueEmail, uniquePhoneNumber, type TestApp } from "./utils/test-app";
 import { registerAndLogin, verifyAlreadyRequestedOtp } from "./utils/auth-helpers";
 import { waitFor } from "./utils/wait-for";
@@ -564,7 +565,14 @@ describe("Critical end-to-end flows (Document Engine)", () => {
     });
 
     it("200s an allow-listed admin session, returning only de-identified counts", async () => {
-      // Matches ADMIN_ALLOWED_EMAILS set in jest-e2e-setup.ts.
+      // Matches ADMIN_ALLOWED_EMAILS set in jest-e2e-setup.ts — a fixed
+      // literal (AdminGuard's allowlist is just a flat env var, not
+      // pattern-matched), so unlike every other identifier in this file it
+      // can't be made unique per run. Clear out a same-email account left
+      // over from a prior run against this same persistent dev Postgres
+      // before registering, so repeat `test:e2e` runs don't collide on
+      // Account's unique email constraint.
+      await app.get(PrismaService).account.deleteMany({ where: { email: "e2e-admin@example.com" } });
       const { accessToken: adminToken } = await registerAndLogin(app, testApp.otpCodes, uniquePhoneNumber(), "e2e-admin@example.com");
 
       const dashboard = await request(app.getHttpServer()).get("/api/v1/admin/dashboard").set("Authorization", `Bearer ${adminToken}`).expect(200);

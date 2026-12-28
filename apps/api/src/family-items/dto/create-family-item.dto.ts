@@ -5,9 +5,10 @@ import { CATEGORIES, ITEM_TYPES } from "../../providers/ai/document-extraction-s
 /// Manual entry (EduBell-Mobile's "enter the event details yourself" form)
 /// has no Upload behind it — every field a parent could type is accepted
 /// directly here rather than going through the extraction pipeline.
-/// createdBy/inputSource/origin/processingMethod are set by the service,
-/// never by the client (Business Rule 14 / the provenance quartet
-/// convention), same as every other FamilyItem creation path.
+/// FamilyItem has no provenance quartet (that belonged to the deleted
+/// legacy Event model); the service marks a manually-created row by setting
+/// uploadId: null, same ownership/validation discipline (never trust a
+/// client-supplied accountId) as every other FamilyItem creation path.
 export class CreateFamilyItemDto {
   @ApiPropertyOptional({ format: "uuid", nullable: true })
   @IsOptional()
