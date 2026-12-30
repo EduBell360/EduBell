@@ -26,7 +26,8 @@ export class AdminNotificationChannelMetricsDto {
 /// Known, accepted gap (flagged, not solved this pass): NotificationJob has
 /// no field distinguishing a WhatsApp weekly-summary job from any other
 /// WhatsApp job (schema.prisma's NotificationJob carries only
-/// channel/status/payloadSnapshot/relatedEventId — no notification "type").
+/// channel/status/payloadSnapshot/relatedFamilyItemId — no notification
+/// "type").
 /// Today every WHATSAPP row happens to originate from
 /// NotificationsService.sendWeeklySummary (the only WhatsApp send path in
 /// the codebase), so the `WHATSAPP` entry in `channels` is *de facto* the
@@ -45,9 +46,9 @@ export class AdminNotificationMetricsDto {
 
 /// Derived from NotificationJob.payloadSnapshot without ever exposing the
 /// raw JSON blob — see NotificationsService's two write sites: push-reminder
-/// jobs store `{title, eventId}` (an `eventTitle` is extractable), while
-/// weekly-summary jobs (WHATSAPP/EMAIL) store `{text, eventCount}` (no
-/// single event title to extract, so `eventTitle` is omitted for those).
+/// jobs store `{title, familyItemId}` (an `eventTitle` is extractable),
+/// while weekly-summary jobs (WHATSAPP/EMAIL) store `{text, itemCount}` (no
+/// single item title to extract, so `eventTitle` is omitted for those).
 export class AdminNotificationPayloadSummaryDto {
   @ApiPropertyOptional({ nullable: true })
   eventTitle?: string;
@@ -109,10 +110,11 @@ export class AdminNotificationJobSearchQueryDto extends PaginationQueryDto {
   scheduledTo?: string;
 }
 
-/// One row per (channel, eventType) combination observed on
-/// NotificationPreference, plus how many accounts have it enabled vs
-/// disabled. `eventType` is `null` for the channel-level "all event types"
-/// preference row (see NotificationPreference's own `eventType EventType?`).
+/// One row per channel observed on NotificationPreference, plus how many
+/// accounts have it enabled vs disabled. `eventType` is always `null` now —
+/// the per-event-type preference column was dropped from the schema (it was
+/// never actually used by any call site) — kept here only for API-compat
+/// with EduBell-Admin.
 export class AdminNotificationPreferenceBreakdownDto {
   @ApiProperty({ enum: NotificationChannel })
   channel!: NotificationChannel;
@@ -128,8 +130,8 @@ export class AdminNotificationPreferenceBreakdownDto {
 }
 
 /// Aggregate-only (spec §44-45) — never a per-account list. Counts every
-/// NotificationPreference row grouped by (channel, eventType, enabled), plus
-/// a separate weeklySummaryOptIn true/false tally across all preference rows.
+/// NotificationPreference row grouped by (channel, enabled), plus a separate
+/// weeklySummaryOptIn true/false tally across all preference rows.
 export class AdminNotificationPreferenceAggregateDto {
   @ApiProperty({ type: [AdminNotificationPreferenceBreakdownDto] })
   breakdown!: AdminNotificationPreferenceBreakdownDto[];

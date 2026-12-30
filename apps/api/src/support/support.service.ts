@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "../config/app-config.service";
 import type { AccountContext } from "../common/decorators/current-account.decorator";
-import { detectFileType } from "../documents/magic-byte-detector";
+import { detectFileType } from "../file-validation/magic-byte-detector";
 import { EMAIL_PROVIDER, type EmailAttachment, type EmailProvider } from "../providers/email/email-provider.interface";
 import { SupportRequestCategory, type CreateSupportRequestDto } from "./dto/create-support-request.dto";
 

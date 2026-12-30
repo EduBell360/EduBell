@@ -5,16 +5,16 @@ import { AnalyticsService } from "../../analytics/analytics.service";
 import {
   AggregateMetricsDto,
   AggregateMetricsResponseDto,
-  EventsByGradeMetricsDto,
+  ItemsByGradeMetricsDto,
   UsagePerUserMetricsDto,
 } from "../../analytics/dto/aggregate-metrics.dto";
 
 /// Analytics (Phase 4, Module 7) — a thin wrapper over AnalyticsService, the
 /// same "controller just calls the service" shape AdminController.
 /// getDashboard() already uses for the pre-existing aggregate endpoint. No
-/// new service needed: registrations/events-by-type reuse
+/// new service needed: registrations/items-by-type reuse
 /// `computeCurrentMetrics()`'s existing slices, trends reuses
-/// `getAggregateMetrics(days)` as-is, and events-by-grade/usage-per-user
+/// `getAggregateMetrics(days)` as-is, and items-by-grade/usage-per-user
 /// call this phase's two new AnalyticsService methods. Every route resolves
 /// its own AdminGuard explicitly (never inherited), and none of these are
 /// audited — routine, aggregate-only browsing (matching every other
@@ -38,18 +38,21 @@ export class AdminAnalyticsController {
     return this.analyticsService.computeCurrentMetrics();
   }
 
-  /// Reuses AggregateMetricsDto.eventsByType — same rationale as
-  /// getRegistrations() above.
-  @Get("events-by-type")
+  /// Reuses AggregateMetricsDto.itemsByType — same rationale as
+  /// getRegistrations() above. Renamed from events-by-type (brief §2/§17
+  /// removal: the old Event model and its EventType enum no longer exist —
+  /// EduBell-Admin's Analytics screen needs a matching update for this
+  /// rename).
+  @Get("items-by-type")
   @ApiOkResponse({ type: AggregateMetricsDto })
-  getEventsByType(): Promise<AggregateMetricsDto> {
+  getItemsByType(): Promise<AggregateMetricsDto> {
     return this.analyticsService.computeCurrentMetrics();
   }
 
-  @Get("events-by-grade")
-  @ApiOkResponse({ type: EventsByGradeMetricsDto })
-  getEventsByGrade(): Promise<EventsByGradeMetricsDto> {
-    return this.analyticsService.computeEventsByGradeMetrics();
+  @Get("items-by-grade")
+  @ApiOkResponse({ type: ItemsByGradeMetricsDto })
+  getItemsByGrade(): Promise<ItemsByGradeMetricsDto> {
+    return this.analyticsService.computeItemsByGradeMetrics();
   }
 
   @Get("usage-per-user")

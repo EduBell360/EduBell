@@ -1,8 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { AccountStatus } from "@edubell/shared-types";
 import type { Paginated, PaginationQueryDto } from "../dto/pagination.dto";
-import { AdminDocumentsService } from "../documents/admin-documents.service";
-import type { AdminDocumentSummaryDto } from "../documents/dto/admin-document.dto";
+import { AdminUploadsService } from "../uploads/admin-uploads.service";
+import type { AdminUploadSummaryDto } from "../uploads/dto/admin-upload.dto";
 import { AdminUsersService, type AdminCaller } from "../users/admin-users.service";
 import type { AdminAccountDetailDto, AdminAccountSummaryDto, SuspendAccountDto } from "../users/dto/admin-account.dto";
 import { AdminAuditLogReaderService } from "../audit/admin-audit-log-reader.service";
@@ -21,17 +21,16 @@ const RATE_LIMIT_EXCEEDED_ACTION = "RATE_LIMIT_EXCEEDED";
 @Injectable()
 export class AdminTrustSafetyService {
   constructor(
-    private readonly adminDocumentsService: AdminDocumentsService,
+    private readonly adminUploadsService: AdminUploadsService,
     private readonly adminAuditLogReaderService: AdminAuditLogReaderService,
     private readonly adminUsersService: AdminUsersService,
   ) {}
 
-  /// Delegates to AdminDocumentsService.findSuspiciousUploads, which
-  /// hardcodes status IN (REJECTED, QUARANTINED) — the same
-  /// paginatedSummaries query logic as findReviewQueue, just a different
-  /// fixed status list.
-  getSuspiciousUploads(query: PaginationQueryDto): Promise<Paginated<AdminDocumentSummaryDto>> {
-    return this.adminDocumentsService.findSuspiciousUploads(query);
+  /// Delegates to AdminUploadsService.findSuspiciousUploads, which
+  /// hardcodes status IN (REJECTED) — the same paginatedSummaries query
+  /// logic as findReviewQueue, just a different fixed status list.
+  getSuspiciousUploads(query: PaginationQueryDto): Promise<Paginated<AdminUploadSummaryDto>> {
+    return this.adminUploadsService.findSuspiciousUploads(query);
   }
 
   /// Delegates to AdminAuditLogReaderService.findAll with `action` fixed to

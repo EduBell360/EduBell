@@ -63,39 +63,54 @@ const baseEnvSchema = z.object({
   // providers/queue/postgres-queue.provider.ts.
   QUEUE_PROVIDER: z.enum(["local", "local-fs", "postgres"]).default("local"),
   LOCAL_QUEUE_ROOT: z.string().default("./.local-queue"),
-  // Shared secret authenticating the Python worker's polling calls to
-  // apps/api's internal queue endpoints (internal-queue module) — the
-  // worker has no Postgres access at all (Decision D4), so it reaches the
-  // two worker-bound queues (document.scan.requested/document.process.requested)
-  // over HTTP instead of a direct DB connection.
-  INTERNAL_WORKER_SECRET: z.string().optional(),
-
-  // "fixture" returns one canned candidate event (mirrors OCR_PROVIDER=fixture)
-  // — lets a local run or CI test exercise the full extraction ->
-  // business-rules -> Event-creation path without a live Claude key.
-  AI_PROVIDER: z.enum(["claude", "null", "fixture"]).default("claude"),
   CLAUDE_API_KEY: z.string().optional(),
   CLAUDE_MODEL: z.string().default("claude-haiku-5-5"),
-  AI_PROMPT_SCHEMA_VERSION: z.string().default("v1"),
 
-  OCR_PROVIDER: z.enum(["paddleocr", "fixture"]).default("paddleocr"),
-  PADDLEOCR_LANG: z.string().default("en"),
-  // The master spec (§25) draws a HIGH/LOW OCR-confidence branch but gives no
-  // numeric cutoff ("Do NOT use a vision LLM for every uploaded document" is
-  // the only constraint) — 0.6 is this repo's own engineering default,
-  // tunable without a deploy via SystemConfig later if needed.
-  OCR_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.6),
+  // Document Engine (brief §3 D1/D3/D2, §6, §10) — the Node-side extraction
+  // pipeline (apps/api/src/uploads), distinct from the above (legacy
+  // apps/document-worker path, removed once this is proven out).
+  // DOCUMENT_AI_PROVIDER mirrors AI_PROVIDER's shape one level up: "claude"
+  // calls Anthropic directly; "bedrock" is D2's switchable AWS Bedrock India
+  // fallback behind the same DocumentAIProvider interface, chosen by config
+  // alone, no code changes.
+  DOCUMENT_AI_PROVIDER: z.enum(["claude", "bedrock"]).default("claude"),
+  // Sonnet 5.5 — the one-time escalation model (brief §6), never the default.
+  CLAUDE_ESCALATION_MODEL: z.string().default("claude-sonnet-5-5"),
+  // Brief §6: escalate once to Sonnet when doc/item confidence falls below
+  // this, or the model itself flags needs_escalation_reason, or any item
+  // failed the §11 schema (validation failure).
+  EXTRACTION_CONFIDENCE_ESCALATION_MIN: z.coerce.number().min(0).max(1).default(0.9),
+  AWS_BEDROCK_REGION: z.enum(["ap-south-1", "ap-south-2"]).default("ap-south-1"),
+  AWS_BEDROCK_ACCESS_KEY_ID: z.string().optional(),
+  AWS_BEDROCK_SECRET_ACCESS_KEY: z.string().optional(),
+  // D2 fallback (brief §10) — AWS Bedrock's India geographic cross-Region
+  // inference profile IDs (format `in.anthropic.<model>`), not the base
+  // Anthropic model IDs CLAUDE_MODEL/CLAUDE_ESCALATION_MODEL use. Verified
+  // against AWS's own announcement at build time (Dec 2026): India
+  // in-country inference currently offers Claude Haiku 4.5 and Sonnet 5, not
+  // the 5.5 generation D3 names for the primary Anthropic-API path — flagged
+  // here rather than invented, since the brief says "verify current
+  // availability" and the two generations genuinely differ today.
+  BEDROCK_MODEL_ID: z.string().default("in.anthropic.claude-haiku-4-5-20251001-v1:0"),
+  BEDROCK_ESCALATION_MODEL_ID: z.string().default("in.anthropic.claude-sonnet-5"),
+
+  // Document Engine dedup (brief §8) — L2 perceptual-hash and L3
+  // text-fingerprint near-duplicate thresholds. Brief Q2: "to be tuned on
+  // beta data" — these are this repo's own starting defaults (dHash is a
+  // 64-bit fingerprint; 10 is a commonly-cited "still the same image"
+  // ceiling. SimHash is also 64-bit; 6 is a tighter ceiling since text
+  // fingerprints are less noisy than image ones).
+  PERCEPTUAL_HASH_MAX_HAMMING_DISTANCE: z.coerce.number().default(10),
+  TEXT_FINGERPRINT_MAX_HAMMING_DISTANCE: z.coerce.number().default(6),
+  // Brief §8 event-level dedup — Jaccard word-overlap floor for "title
+  // similarity"; also this repo's own starting default (same Q2 caveat).
+  DUPLICATE_TITLE_SIMILARITY_MIN: z.coerce.number().min(0).max(1).default(0.6),
+
   // Image normalization (spec §22: "Use configurable: maximum dimensions,
   // compression quality" — no values given). Only images are normalized;
   // PDFs pass through unchanged per §22 ("do not blindly recompress").
   NORMALIZE_MAX_DIMENSION_PX: z.coerce.number().default(4000),
   NORMALIZE_JPEG_QUALITY: z.coerce.number().min(1).max(100).default(85),
-
-  // Confidence-outcome routing (spec §32 names AUTO_ACCEPT/REVIEW_REQUIRED/
-  // FAILED as the three outcomes but gives no formula or thresholds — these
-  // two cut points are this repo's own engineering defaults.
-  CONFIDENCE_AUTO_ACCEPT_MIN: z.coerce.number().min(0).max(1).default(0.8),
-  CONFIDENCE_REVIEW_MIN: z.coerce.number().min(0).max(1).default(0.4),
 
   WHATSAPP_PROVIDER: z.enum(["console", "http"]).default("console"),
   WHATSAPP_HTTP_ENDPOINT: z.string().optional(),
@@ -145,12 +160,40 @@ const baseEnvSchema = z.object({
   // every other *_PROVIDER=mock/local escape hatch in this schema.
   CORS_ALLOWED_ORIGINS: z.string().optional(),
 
-  UPLOAD_MAX_FILE_SIZE_BYTES: z.coerce.number().default(15_728_640),
-  UPLOAD_MAX_PDF_PAGES: z.coerce.number().default(30),
+  // Brief §4: 20MB/file, 10 pages/PDF — supersedes this repo's earlier
+  // 15MB/30-page engineering defaults ("where they differ, this brief
+  // wins"). Shared by both the legacy Document pipeline and the new Upload
+  // pipeline until the legacy one is removed.
+  UPLOAD_MAX_FILE_SIZE_BYTES: z.coerce.number().default(20_971_520),
+  UPLOAD_MAX_PDF_PAGES: z.coerce.number().default(10),
   UPLOAD_MAX_IMAGE_DIMENSION_PX: z.coerce.number().default(8000),
   UPLOAD_ALLOWED_MIME_TYPES: z
     .string()
     .default("application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp"),
+  // Brief §4: 30 uploads per family per day.
+  UPLOAD_DAILY_QUOTA_PER_FAMILY: z.coerce.number().default(30),
+  // Brief §5 stage 2: "~10 min" short-lived write-only SAS URL.
+  UPLOAD_SAS_URL_TTL_SECONDS: z.coerce.number().default(600),
+  // D15: screenshots from the same family within this window are grouped
+  // into one circular automatically.
+  UPLOAD_GROUPING_WINDOW_SECONDS: z.coerce.number().default(300),
+  // Brief §4: raw upload retention default (nightly purge job, brief §5
+  // stage 8/§14) — kept on Upload, not the legacy Document model.
+  RAW_RETENTION_DAYS: z.coerce.number().default(30),
+  // Brief §5 stage 6 / §14: requeue with backoff while attempts remain,
+  // then poison queue + alert. Supersedes postgres-queue.provider.ts's
+  // previous hardcoded 5.
+  QUEUE_MAX_DELIVERY_COUNT: z.coerce.number().default(3),
+  // Brief §5 stage 8 nightly cleanup job (RetentionService) — purges raw
+  // blob bytes older than RAW_RETENTION_DAYS; keeps the Upload row, hash and
+  // any family_items it produced.
+  RAW_RETENTION_PURGE_CRON: z.string().default("0 3 * * *"),
+  // Brief §14 observability — queue age, Sonnet escalation rate, dedup-hit
+  // drop, edit/reject rate, Claude error rate. No paging vendor exists in
+  // this repo (same gap postgres-queue.provider.ts's POISON_QUEUE marker
+  // already documents) — PipelineHealthService logs a distinctly-markered
+  // ERROR line per breached threshold instead, on this cadence.
+  PIPELINE_HEALTH_CHECK_CRON: z.string().default("*/5 * * * *"),
 
   // Contact Us / support form (apps/api/src/support) — a much narrower
   // upload than general document upload (image/screenshot only, no PDF/page
@@ -179,13 +222,6 @@ const baseEnvSchema = z.object({
 /// whether a call site remembers its own NODE_ENV check (defense in depth
 /// alongside MockOTPProvider's/LocalTokenService's own guards).
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
-  if (env.CONFIDENCE_REVIEW_MIN > env.CONFIDENCE_AUTO_ACCEPT_MIN) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["CONFIDENCE_REVIEW_MIN"],
-      message: "CONFIDENCE_REVIEW_MIN must be <= CONFIDENCE_AUTO_ACCEPT_MIN.",
-    });
-  }
   if (env.NODE_ENV === "production") {
     if (env.AUTH_MODE === "local") {
       ctx.addIssue({

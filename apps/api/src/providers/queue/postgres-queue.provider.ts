@@ -1,15 +1,11 @@
 import { Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import { AppConfigService } from "../../config/app-config.service";
 import { PrismaService } from "../../database/prisma.service";
 import type { EnqueueOptions, QueueMessage, QueueProvider } from "./queue-provider.interface";
 
 type Handler<T = unknown> = (message: QueueMessage<T>) => Promise<void>;
 
 const POLL_INTERVAL_MS = 500;
-// Matches the maxDeliveryCount=5 every queue was already configured with on
-// Azure Service Bus (infrastructure/azure/main.bicep, pre-cutover) — kept
-// identical rather than picked fresh, so this replacement doesn't silently
-// change how many times a bad message gets retried before dead-lettering.
-const MAX_DELIVERY_COUNT = 5;
 // Matches Service Bus's own lockDuration ('PT1M') — how long a claimed
 // message stays invisible to other pollers before it's considered
 // abandoned (e.g. the process crashed mid-handler) and eligible to be
@@ -54,7 +50,10 @@ export class PostgresQueueProvider implements QueueProvider, OnModuleDestroy {
   private readonly pollTimers = new Map<string, NodeJS.Timeout>();
   private stopped = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
 
   async enqueue<T>(queueName: string, payload: T, options?: EnqueueOptions): Promise<void> {
     // deduplicationKey forwarded nowhere — matches AzureServiceBusProvider's
@@ -147,7 +146,7 @@ export class PostgresQueueProvider implements QueueProvider, OnModuleDestroy {
         where: { queueName, status: "PROCESSING", lockedUntil: { lt: now } },
         orderBy: { availableAt: "asc" },
       }));
-    if (!candidate || candidate.attemptCount >= MAX_DELIVERY_COUNT) return null;
+    if (!candidate || candidate.attemptCount >= this.config.get("QUEUE_MAX_DELIVERY_COUNT")) return null;
 
     const claim = await this.prisma.queueMessage.updateMany({
       where: { id: candidate.id, status: candidate.status, attemptCount: candidate.attemptCount },
@@ -174,19 +173,29 @@ export class PostgresQueueProvider implements QueueProvider, OnModuleDestroy {
   }
 
   /// Releases the message for retry, or dead-letters it (status: "FAILED",
-  /// no longer claimable) once maxDeliveryCount is exhausted — mirrors
-  /// Service Bus's abandon-until-maxDeliveryCount-then-dead-letter behavior.
-  /// Looks up the current attemptCount itself rather than taking it as a
-  /// parameter — apps/internal-queue's HTTP endpoint calls this too, and a
+  /// no longer claimable) once maxDeliveryCount is exhausted (brief §14:
+  /// "poison queue after 3 attempts, with alert") — mirrors Service Bus's
+  /// abandon-until-maxDeliveryCount-then-dead-letter behavior. Looks up the
+  /// current attemptCount itself rather than taking it as a parameter —
+  /// apps/internal-queue's HTTP endpoint calls this too, and a
   /// caller-supplied attempt count would mean trusting the (already
   /// semi-trusted, but never fully) worker's own bookkeeping over the DB's.
   async fail(messageId: string): Promise<void> {
     const row = await this.prisma.queueMessage.findFirst({ where: { id: messageId } });
     if (!row) return;
-    await this.prisma.queueMessage.updateMany({
-      where: { id: messageId },
-      data: row.attemptCount >= MAX_DELIVERY_COUNT ? { status: "FAILED" } : { status: "PENDING", lockedUntil: null },
-    });
+    const maxDeliveryCount = this.config.get("QUEUE_MAX_DELIVERY_COUNT");
+    if (row.attemptCount >= maxDeliveryCount) {
+      // No paging/alerting vendor exists anywhere in this repo today — a
+      // distinctly-markered ERROR log is the honest, buildable "alert" this
+      // codebase can actually raise; wiring a real on-call integration is an
+      // infra decision, not something to invent here.
+      this.logger.error(
+        `POISON_QUEUE: message ${messageId} on "${row.queueName}" exhausted ${maxDeliveryCount} delivery attempts — dead-lettered.`,
+      );
+      await this.prisma.queueMessage.updateMany({ where: { id: messageId }, data: { status: "FAILED" } });
+    } else {
+      await this.prisma.queueMessage.updateMany({ where: { id: messageId }, data: { status: "PENDING", lockedUntil: null } });
+    }
   }
 
   /// No-op — matches every other provider in this app (LocalInProcessQueueProvider,

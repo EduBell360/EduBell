@@ -12,8 +12,6 @@ import * as dotenv from "dotenv";
 // vendor network call ever happens.
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 
-process.env.AI_PROVIDER = "null"; // never call Claude from a test
-process.env.OCR_PROVIDER = "fixture"; // never run PaddleOCR from a test
 process.env.QUEUE_PROVIDER = "local"; // in-process, so a test can publish directly to it
 process.env.STORAGE_PROVIDER = "local";
 process.env.OTP_PROVIDER = "mock";

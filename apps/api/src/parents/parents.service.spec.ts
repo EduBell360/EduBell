@@ -1,7 +1,7 @@
 import { NotFoundException } from "@nestjs/common";
 import { FakePrismaService } from "../database/test-prisma.helper";
 import { ChildrenService } from "../children/children.service";
-import type { DocumentsService } from "../documents/documents.service";
+import type { UploadsService } from "../uploads/uploads.service";
 import { AuditLogService } from "../audit/audit-log.service";
 import { ParentsService } from "./parents.service";
 
@@ -9,14 +9,14 @@ function buildService() {
   const prisma = new FakePrismaService();
   // ChildrenService has no external deps beyond PrismaService, so it's
   // cheap to construct for real here and get genuine cross-service
-  // behavior; DocumentsService needs a storage/queue provider it has no
+  // behavior; UploadsService needs a storage/queue provider it has no
   // reason to exercise in this file, so it's stubbed to just the one
   // method ParentsService actually calls.
   const children = new ChildrenService(prisma as never);
-  const documents = { removeAllForAccount: jest.fn().mockResolvedValue(0) } as unknown as DocumentsService;
+  const uploads = { removeAllForAccount: jest.fn().mockResolvedValue(0) } as unknown as UploadsService;
   const auditLog = new AuditLogService(prisma as never);
-  const service = new ParentsService(prisma as never, children, documents, auditLog);
-  return { service, prisma, documents, auditLog };
+  const service = new ParentsService(prisma as never, children, uploads, auditLog);
+  return { service, prisma, uploads, auditLog };
 }
 
 async function seedAccount(prisma: FakePrismaService, overrides: Partial<Record<string, unknown>> = {}) {
@@ -122,13 +122,13 @@ describe("ParentsService", () => {
       expect(children.every((c) => c.status === "ARCHIVED" && c.deletedAt !== null)).toBe(true);
     });
 
-    it("delegates document cleanup to DocumentsService.removeAllForAccount", async () => {
-      const { service, prisma, documents } = buildService();
+    it("delegates upload cleanup to UploadsService.removeAllForAccount", async () => {
+      const { service, prisma, uploads } = buildService();
       const account = await seedAccount(prisma);
 
       await service.deleteSelf(account.id);
 
-      expect(documents.removeAllForAccount).toHaveBeenCalledWith(account.id);
+      expect(uploads.removeAllForAccount).toHaveBeenCalledWith(account.id);
     });
 
     it("writes an ACCOUNT_DELETED audit log row", async () => {

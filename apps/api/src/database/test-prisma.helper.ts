@@ -308,80 +308,92 @@ export interface FakeChild {
   deletedAt: Date | null;
 }
 
-export interface FakeEvent {
+export interface FakeUpload {
   id: string;
   accountId: string;
-  childId: string | null;
-  title: string;
-  eventType: string;
-  startDateTime: Date | null;
-  endDateTime: Date | null;
-  deadline: Date | null;
-  description: string | null;
-  location: string | null;
-  sourceDocumentId: string | null;
-  sourcePageNumber: number | null;
-  extractionConfidence: number | null;
-  confidenceOutcome: string | null;
-  confidenceReasons: unknown;
-  createdBy: string;
-  inputSource: string;
-  origin: string;
-  processingMethod: string;
-  updatedBy: string;
-  status: string;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt: Date | null;
-}
-
-export interface FakeEventChangeHistory {
-  id: string;
-  eventId: string;
-  changedBy: string;
-  changeType: string;
-  fieldName: string | null;
-  oldValue: string | null;
-  newValue: string | null;
-  changedAt: Date;
-}
-
-export interface FakeDocument {
-  id: string;
-  accountId: string;
-  originalFilename: string;
-  mimeType: string;
-  sizeBytes: bigint;
+  originalFilename: string | null;
+  mimeType: string | null;
+  sizeBytes: bigint | null;
   contentHash: string;
-  // Optional (unlike the other fields here) to match real Prisma's
-  // generated create-input type for a nullable column with no default —
-  // it's never required, so existing document-creation call sites in
-  // tests that predate the paste-text feature don't need to pass it.
-  rawText?: string | null;
+  rawText: string | null;
   storageKeyQuarantine: string | null;
   storageKeyProcessing: string | null;
-  storageKeyCanonical: string | null;
+  pageCount: number | null;
   status: string;
   rejectionReason: string | null;
-  pageCount: number | null;
+  groupId: string;
+  childIdHint: string | null;
+  schoolId: string | null;
+  canonicalDocumentId: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
 }
 
-export interface FakeDocumentProcessingJob {
+export interface FakeFamilyItem {
   id: string;
-  documentId: string;
-  stage: string;
-  attemptCount: number;
+  accountId: string;
+  uploadId: string | null;
+  canonicalItemId: string | null;
+  childId: string | null;
+  itemType: string;
+  title: string;
+  titleEn: string | null;
+  schoolSectionLabel: string | null;
+  grades: string[];
+  sections: string[];
+  dateStart: Date | null;
+  dateEnd: Date | null;
+  time: string | null;
+  requirements: string[];
+  parentAction: string | null;
+  details: string | null;
+  sourceQuote: string;
+  confidence: number;
+  possiblyCutOff: boolean;
+  reviewStatus: string;
+  rejectionReason: string | null;
+  possibleDuplicateOfId: string | null;
+  mergedIntoId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  deletedAt: Date | null;
+}
+
+export interface FakeExtractionRun {
+  id: string;
+  uploadId: string | null;
+  canonicalDocumentId: string | null;
+  contentHash: string;
+  model: string;
+  promptVersion: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  latencyMs: number;
+  escalated: boolean;
+  resultJson: unknown;
+  createdAt: Date;
+}
+
+export interface FakeReviewQuestion {
+  id: string;
+  familyItemId: string;
+  questionType: string;
   status: string;
-  errorMessage: string | null;
-  ocrConfidence: number | null;
-  aiModel: string | null;
-  aiPromptVersion: string | null;
-  aiSchemaVersion: string | null;
-  startedAt: Date | null;
-  completedAt: Date | null;
+  answer: unknown;
+  nudgedAt: Date | null;
+  answeredAt: Date | null;
+  createdAt: Date;
+}
+
+export interface FakeReviewFeedback {
+  id: string;
+  familyItemId: string;
+  fieldName: string;
+  oldValue: string | null;
+  newValue: string | null;
+  promptVersion: string | null;
   createdAt: Date;
 }
 
@@ -389,7 +401,6 @@ export interface FakeNotificationPreference {
   id: string;
   accountId: string;
   channel: string;
-  eventType: string | null;
   enabled: boolean;
   frequency: string | null;
   weeklySummaryOptIn: boolean;
@@ -401,7 +412,7 @@ export interface FakeNotificationJob {
   id: string;
   accountId: string;
   channel: string;
-  relatedEventId: string | null;
+  relatedFamilyItemId: string | null;
   payloadSnapshot: unknown;
   status: string;
   providerMessageId: string | null;
@@ -467,15 +478,16 @@ export class FakePrismaService {
   accountMember = new FakeModel<FakeAccountMember>();
   school = new FakeModel<FakeSchool>();
   child = new FakeModel<FakeChild>();
-  event = new FakeModel<FakeEvent>();
+  upload = new FakeModel<FakeUpload>();
+  familyItem = new FakeModel<FakeFamilyItem>();
+  extractionRun = new FakeModel<FakeExtractionRun>();
+  reviewQuestion = new FakeModel<FakeReviewQuestion>();
+  reviewFeedback = new FakeModel<FakeReviewFeedback>();
   notificationPreference = new FakeModel<FakeNotificationPreference>();
   notificationJob = new FakeModel<FakeNotificationJob>();
   consentRecord = new FakeModel<FakeConsentRecord>();
   auditLog = new FakeModel<FakeAuditLog>();
   analyticsDailySnapshot = new FakeModel<FakeAnalyticsDailySnapshot>();
-  eventChangeHistory = new FakeModel<FakeEventChangeHistory>();
-  document = new FakeModel<FakeDocument>();
-  documentProcessingJob = new FakeModel<FakeDocumentProcessingJob>();
   systemConfig = new FakeModel<FakeSystemConfig>();
   queueMessage = new FakeModel<FakeQueueMessage>();
 }

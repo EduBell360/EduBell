@@ -1,22 +1,33 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 
-/// A compact fold of the AI Quality module's own read side (Phase 3,
-/// Module 5) into the shared aggregate blob — "fold into the read-model,
-/// don't fork it" — so AnalyticsDailySnapshot's daily cron picks up AI-
-/// quality trend history for free. Deliberately just the funnel counts +
-/// overall parent-correction rate, not the full example list (that stays
-/// live-only, served by AdminAiQualityService.getParentCorrectionRate).
-export class AiQualitySnapshotDto {
-  @ApiProperty({
-    description: "Per-stage completed/failed/skipped counts, keyed by DocumentProcessingJob.stage.",
-    example: { OCR: { completed: 100, failed: 2, skipped: 0 } },
-  })
-  funnel!: Record<string, { completed: number; failed: number; skipped: number }>;
-
-  /// count(Event where createdBy=SYSTEM AND updatedBy=PARENT) / count(Event
-  /// where createdBy=SYSTEM), or 0 when the denominator is 0.
+/// Document Engine (brief §14) extraction-quality signals — replaces the
+/// old AI Quality module's per-stage job funnel (SCAN/OCR/AI_EXTRACT/
+/// CHILD_MATCH/BUSINESS_RULES), which has no equivalent in the new
+/// pipeline: one Claude call per document, at most one Sonnet escalation,
+/// no multi-stage job queue. `escalationRate`/`editRate` map directly onto
+/// two of brief §14's named observability targets ("Sonnet escalation
+/// above 8%", "edit/reject rate above 20% in a day").
+export class ExtractionQualitySnapshotDto {
   @ApiProperty()
-  parentCorrectionRate!: number;
+  totalRuns!: number;
+
+  @ApiProperty()
+  escalatedRuns!: number;
+
+  /// escalatedRuns / totalRuns, or 0 when totalRuns is 0.
+  @ApiProperty()
+  escalationRate!: number;
+
+  @ApiProperty()
+  reviewedItemsCount!: number;
+
+  @ApiProperty()
+  editedOrRejectedItemsCount!: number;
+
+  /// editedOrRejectedItemsCount / reviewedItemsCount, or 0 when the
+  /// denominator is 0.
+  @ApiProperty()
+  editRate!: number;
 }
 
 /// Folds Notifications' own per-channel breakdown (Phase 4, Module 6) into
@@ -52,14 +63,11 @@ export class AggregateMetricsDto {
   @ApiProperty({ example: { total: 210, active: 205 } })
   children!: { total: number; active: number };
 
-  @ApiProperty({ description: "Document counts grouped by DocumentStatus." })
-  documentsByStatus!: Record<string, number>;
+  @ApiProperty({ description: "Upload counts grouped by UploadStatus." })
+  uploadsByStatus!: Record<string, number>;
 
-  @ApiProperty({ description: "Event counts grouped by EventType." })
-  eventsByType!: Record<string, number>;
-
-  @ApiProperty({ description: "Event counts grouped by ConfidenceOutcome." })
-  eventsByConfidenceOutcome!: Record<string, number>;
+  @ApiProperty({ description: "FamilyItem counts grouped by itemType (event|deadline|requirement|parent_action|holiday)." })
+  itemsByType!: Record<string, number>;
 
   @ApiProperty({
     example: {
@@ -70,8 +78,8 @@ export class AggregateMetricsDto {
   })
   notifications!: { sentLast7Days: number; failedLast7Days: number; byChannel: NotificationChannelSnapshotDto[] };
 
-  @ApiProperty({ type: AiQualitySnapshotDto })
-  aiQuality!: AiQualitySnapshotDto;
+  @ApiProperty({ type: ExtractionQualitySnapshotDto })
+  extractionQuality!: ExtractionQualitySnapshotDto;
 
   @ApiProperty()
   generatedAt!: Date;
@@ -95,23 +103,23 @@ export class AggregateMetricsResponseDto {
 
 /// Phase 4, Module 7 — new Analytics slices. `grade` is `null` for children
 /// with no grade recorded yet (Child.grade is optional) — still counted
-/// rather than dropped, so the totals always reconcile with the events
-/// table's true row count.
-export class EventsByGradeEntryDto {
+/// rather than dropped, so the totals always reconcile with family_items'
+/// true row count.
+export class ItemsByGradeEntryDto {
   @ApiPropertyOptional({ nullable: true, example: "5" })
   grade!: string | null;
 
   @ApiProperty()
-  eventCount!: number;
+  itemCount!: number;
 }
 
 /// Computed via a raw `$queryRaw` grouped count (AnalyticsService.
-/// computeEventsByGradeMetrics) rather than pulling every child+event row
+/// computeItemsByGradeMetrics) rather than pulling every child+item row
 /// into Node — see that method's doc comment for why, at "millions of
 /// users" scale.
-export class EventsByGradeMetricsDto {
-  @ApiProperty({ type: [EventsByGradeEntryDto] })
-  grades!: EventsByGradeEntryDto[];
+export class ItemsByGradeMetricsDto {
+  @ApiProperty({ type: [ItemsByGradeEntryDto] })
+  grades!: ItemsByGradeEntryDto[];
 
   @ApiProperty()
   generatedAt!: Date;
@@ -125,10 +133,10 @@ export class EventsByGradeMetricsDto {
 /// ship — averages are the plan's primary ask.
 export class UsagePerUserMetricsDto {
   @ApiProperty()
-  avgDocumentsPerAccount!: number;
+  avgUploadsPerAccount!: number;
 
   @ApiProperty()
-  avgEventsPerAccount!: number;
+  avgItemsPerAccount!: number;
 
   @ApiProperty({ description: "Denominator used for both averages — count of non-deleted accounts." })
   accountCount!: number;

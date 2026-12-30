@@ -7,10 +7,9 @@ import type { AdminSystemConfigEntryDto, UpdateSystemConfigDto } from "./dto/adm
 
 /// Configuration (Phase 6, Module 10 — explicitly lower priority, kept
 /// lightweight per the plan). CRUD surface over the already-existing but
-/// previously unused SystemConfig table. Deliberately does NOT wire any
-/// business-rule call site (e.g. confidence-scoring.ts's
-/// CONFIDENCE_AUTO_ACCEPT_MIN/CONFIDENCE_REVIEW_MIN) to read from here —
-/// that's out of scope for this pass per the plan.
+/// previously unused SystemConfig table. Deliberately does not wire any
+/// Document Engine call site to read from here yet — that's out of scope
+/// for this pass per the plan.
 @Injectable()
 export class AdminConfigService {
   constructor(

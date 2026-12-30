@@ -39,17 +39,18 @@ env:
   REGISTRY: ghcr.io/edubell360
 
 jobs:
-  # Phase 8: detect which image(s) actually need rebuilding. A change under
-  # apps/api/** or any shared package apps/api depends on (packages/**,
-  # pnpm-lock.yaml/pnpm-workspace.yaml) rebuilds the API image; only
-  # apps/document-worker/** rebuilds the worker image (the Python worker
-  # doesn't depend on the TS packages) — before this, every push to main
-  # rebuilt and repushed *both* images regardless of what changed.
+  # Phase 8: detect whether the API image actually needs rebuilding. A change
+  # under apps/api/** or any shared package apps/api depends on (packages/**,
+  # pnpm-lock.yaml/pnpm-workspace.yaml) rebuilds the image — before this,
+  # every push to main rebuilt and repushed it regardless of what changed.
+  # The Python document-worker image build was removed in the Document Engine
+  # rewrite's removal pass — apps/document-worker was deleted outright (its
+  # OCR/Claude-calling pipeline has a real Node-side replacement in
+  # apps/api/src/uploads), so there is no second image to build/push/deploy.
   changes:
     runs-on: ubuntu-latest
     outputs:
       api: ${{ steps.filter.outputs.api }}
-      worker: ${{ steps.filter.outputs.worker }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -61,8 +62,6 @@ jobs:
               - 'packages/**'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
-            worker:
-              - 'apps/document-worker/**'
 
   build-push-api:
     needs: changes
@@ -112,46 +111,8 @@ jobs:
           cache-from: type=registry,ref=${{ env.REGISTRY }}/edubell-api:buildcache
           cache-to: type=registry,ref=${{ env.REGISTRY }}/edubell-api:buildcache,mode=max
 
-  build-push-worker:
-    needs: changes
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image-tag: ${{ steps.tag.outputs.value }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: tag
-        run: |
-          if [ "${{ needs.changes.outputs.worker }}" = "true" ]; then
-            echo "value=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=latest" >> "$GITHUB_OUTPUT"
-          fi
-      - if: needs.changes.outputs.worker == 'true'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - if: needs.changes.outputs.worker == 'true'
-        uses: docker/setup-buildx-action@v3
-      - if: needs.changes.outputs.worker == 'true'
-        name: Build & push document-worker image
-        uses: docker/build-push-action@v6
-        with:
-          context: apps/document-worker
-          file: apps/document-worker/Dockerfile
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/edubell-document-worker:${{ steps.tag.outputs.value }}
-            ${{ env.REGISTRY }}/edubell-document-worker:latest
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/edubell-document-worker:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/edubell-document-worker:buildcache,mode=max
-
   deploy-staging:
-    needs: [build-push-api, build-push-worker]
+    needs: [build-push-api]
     runs-on: ubuntu-latest
     environment: staging
     steps:
@@ -166,16 +127,6 @@ jobs:
       # "never mix credentials between environments" (staging's and
       # production's `secrets.*` here resolve to entirely separate values,
       # scoped by each job's own `environment:`).
-      #
-      # workerMinReplicas back to 0 (2026-10-29): briefly bumped to 1 on
-      # 2026-09-23 after the KEDA postgresql scale-from-zero rule failed to
-      # wake the worker up for a paste-text upload — root-caused to the
-      # scaler's query only counting document.scan.requested, which
-      # paste-text skips entirely (goes straight to document.process.requested).
-      # Fixed at the query level (main.bicep's postgres-queue-scale rule now
-      # counts both queues), so scale-to-zero is safe again — the always-on
-      # workaround was costing real money for no reason once the actual bug
-      # was found.
       #
       # NOTE: `parameters: >` below is a YAML folded block SCALAR, not a
       # sequence of commented lines — a `#` inside it is literal string
@@ -192,7 +143,6 @@ jobs:
           parameters: >
             environmentName=staging
             apiImageTag=${{ needs.build-push-api.outputs.image-tag }}
-            workerImageTag=${{ needs.build-push-worker.outputs.image-tag }}
             ghcrUsername=${{ secrets.GHCR_USERNAME }}
             ghcrPat=${{ secrets.GHCR_PAT }}
             databaseUrl=${{ secrets.DATABASE_URL }}
@@ -210,12 +160,10 @@ jobs:
             r2SecretAccessKey=${{ secrets.R2_SECRET_ACCESS_KEY }}
             r2BucketName=${{ secrets.R2_BUCKET_NAME }}
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
-            internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=0
-            workerMinReplicas=0
 
   deploy-production:
-    needs: [build-push-api, build-push-worker, deploy-staging]
+    needs: [build-push-api, deploy-staging]
     # Manual opt-in only — see the workflow-level comment at the top of this
     # file for why a plain push must never reach this job on its own.
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_production == true
@@ -238,7 +186,6 @@ jobs:
           parameters: >
             environmentName=production
             apiImageTag=${{ needs.build-push-api.outputs.image-tag }}
-            workerImageTag=${{ needs.build-push-worker.outputs.image-tag }}
             ghcrUsername=${{ secrets.GHCR_USERNAME }}
             ghcrPat=${{ secrets.GHCR_PAT }}
             databaseUrl=${{ secrets.DATABASE_URL }}
@@ -256,6 +203,4 @@ jobs:
             r2SecretAccessKey=${{ secrets.R2_SECRET_ACCESS_KEY }}
             r2BucketName=${{ secrets.R2_BUCKET_NAME }}
             r2Endpoint=${{ secrets.R2_ENDPOINT }}
-            internalWorkerSecret=${{ secrets.INTERNAL_WORKER_SECRET }}
             apiMinReplicas=1
-            workerMinReplicas=1

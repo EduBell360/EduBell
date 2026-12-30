@@ -1,3 +1,4 @@
+import { fakeAppConfigService } from "../../config/test-config.helper";
 import { FakePrismaService } from "../../database/test-prisma.helper";
 import { PostgresQueueProvider } from "./postgres-queue.provider";
 import type { QueueMessage } from "./queue-provider.interface";
@@ -21,7 +22,9 @@ describe("PostgresQueueProvider", () => {
 
   beforeEach(() => {
     prisma = new FakePrismaService();
-    provider = new PostgresQueueProvider(prisma as never);
+    // Document Engine brief §14: poison queue after 3 attempts, not the
+    // old hardcoded 5 — this test now asserts against that real default.
+    provider = new PostgresQueueProvider(prisma as never, fakeAppConfigService({ QUEUE_MAX_DELIVERY_COUNT: 3 }));
   });
 
   afterEach(() => {
@@ -78,15 +81,15 @@ describe("PostgresQueueProvider", () => {
 
     await provider.enqueue("always.fails", { x: 1 });
 
-    await waitFor(() => callCount === 5, 5000);
-    // A couple more ticks shouldn't push it past 5 — it's dead-lettered.
+    await waitFor(() => callCount === 3, 5000);
+    // A couple more ticks shouldn't push it past 3 — it's dead-lettered.
     await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(callCount).toBe(5);
+    expect(callCount).toBe(3);
 
     const rows = prisma.queueMessage._all();
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("FAILED");
-    expect(rows[0].attemptCount).toBe(5);
+    expect(rows[0].attemptCount).toBe(3);
   });
 
   it("delivers to every subscriber of the same queue", async () => {

@@ -16,6 +16,12 @@ interface ConsentRow {
   withdrawnAt: Date | null;
 }
 
+/// Brief §14 consent hook: the one consentType the Document Engine pipeline
+/// itself checks before sending an upload's content to a third-party AI
+/// vendor (Claude or, D2, Bedrock) — every other consentType stays the
+/// opaque, caller-supplied string this module has always treated it as.
+export const DOCUMENT_AI_PROCESSING_CONSENT_TYPE = "ai_document_processing";
+
 /// Technical foundation for consent tracking (spec §47) — every method scoped
 /// to the server-resolved accountId (Business Rule 14, spec §48), same
 /// pattern as every other feature module. This does not encode or interpret
@@ -96,6 +102,24 @@ export class ConsentService {
     });
 
     return this.toResponseDto(withdrawn);
+  }
+
+  /// Brief §14: "wire the existing ConsentRecord model into the upload/
+  /// account flows" — UploadExtractionListener's gate before any upload's
+  /// content reaches a third-party AI provider. The in-app consent notice
+  /// itself is phone-side UI (out of reach from this backend-only build
+  /// pass, see EduBell-Mobile) and every existing account predates this
+  /// check, so "no record at all" is treated as the default implicit
+  /// consent an in-app notice shown at signup would represent — blocking
+  /// only once a record for this consentType exists and its most recent
+  /// status is explicitly WITHDRAWN is the one concretely-stated,
+  /// real behaviour here: "stored consent records, withdrawal option".
+  async hasActiveConsent(accountId: string, consentType: string): Promise<boolean> {
+    const latest = await this.prisma.consentRecord.findFirst({
+      where: { accountId, consentType },
+      orderBy: { grantedAt: "desc" },
+    });
+    return latest?.status !== ConsentStatus.WITHDRAWN;
   }
 
   private toResponseDto(record: ConsentRow): ConsentRecordResponseDto {

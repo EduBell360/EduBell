@@ -8,10 +8,13 @@ export interface WeeklySummaryChild {
 }
 
 export interface WeeklySummaryEvent {
-  childId: string;
+  // D18: empty audience = whole family — a null childId here is a real,
+  // intentional "applies to every child", not an unresolved/unmatched item
+  // (those stay in review and never reach this CONFIRMED-only query).
+  childId: string | null;
+  itemType: string;
   title: string;
-  startDateTime: Date | null;
-  deadline: Date | null;
+  dueAt: Date | null;
 }
 
 const IST_DATE_FORMAT = new Intl.DateTimeFormat("en-IN", {
@@ -31,15 +34,14 @@ export function buildWeeklySummaryMessage(children: WeeklySummaryChild[], events
   for (const child of children) {
     lines.push(`${child.firstName}:`);
     const childEvents = events
-      .filter((e) => e.childId === child.id)
-      .sort((a, b) => (a.startDateTime ?? a.deadline)!.getTime() - (b.startDateTime ?? b.deadline)!.getTime());
+      .filter((e) => e.childId === child.id || e.childId === null)
+      .sort((a, b) => a.dueAt!.getTime() - b.dueAt!.getTime());
 
     if (childEvents.length === 0) {
       lines.push("  No upcoming events this week.");
     } else {
       for (const event of childEvents) {
-        const when = event.startDateTime ?? event.deadline;
-        const label = event.startDateTime ? formatWhen(when!) : `Due ${formatWhen(when!)}`;
+        const label = event.itemType === "deadline" ? `Due ${formatWhen(event.dueAt!)}` : formatWhen(event.dueAt!);
         lines.push(`  • ${event.title} — ${label}`);
       }
     }

@@ -1,8 +1,8 @@
-import { AccountStatus, DocumentStatus } from "@edubell/shared-types";
+import { AccountStatus, UploadStatus } from "@edubell/shared-types";
 import { FakePrismaService } from "../../database/test-prisma.helper";
 import type { AuditLogService } from "../../audit/audit-log.service";
 import type { StorageProvider } from "../../providers/storage/storage-provider.interface";
-import { AdminDocumentsService } from "../documents/admin-documents.service";
+import { AdminUploadsService } from "../uploads/admin-uploads.service";
 import { AdminUsersService } from "../users/admin-users.service";
 import { AdminAuditLogReaderService } from "../audit/admin-audit-log-reader.service";
 import { AdminTrustSafetyService } from "./admin-trust-safety.service";
@@ -19,19 +19,19 @@ function buildService(prisma = new FakePrismaService()) {
     exists: jest.fn(),
     getObject: jest.fn(),
   };
-  const adminDocumentsService = new AdminDocumentsService(
+  const adminUploadsService = new AdminUploadsService(
     prisma as never,
     auditLog as unknown as AuditLogService,
     storage as unknown as StorageProvider,
   );
   const adminAuditLogReaderService = new AdminAuditLogReaderService(prisma as never);
   const adminUsersService = new AdminUsersService(prisma as never, auditLog as unknown as AuditLogService);
-  const service = new AdminTrustSafetyService(adminDocumentsService, adminAuditLogReaderService, adminUsersService);
-  return { service, prisma, auditLog, adminDocumentsService, adminAuditLogReaderService, adminUsersService };
+  const service = new AdminTrustSafetyService(adminUploadsService, adminAuditLogReaderService, adminUsersService);
+  return { service, prisma, auditLog, adminUploadsService, adminAuditLogReaderService, adminUsersService };
 }
 
-function createDocument(prisma: FakePrismaService, overrides: Record<string, unknown> = {}) {
-  return prisma.document.create({
+function createUpload(prisma: FakePrismaService, overrides: Record<string, unknown> = {}) {
+  return prisma.upload.create({
     data: {
       accountId: "acct-1",
       originalFilename: "circular.pdf",
@@ -39,8 +39,7 @@ function createDocument(prisma: FakePrismaService, overrides: Record<string, unk
       sizeBytes: BigInt(1000),
       contentHash: `hash-${Math.random()}`,
       storageKeyQuarantine: null,
-      storageKeyProcessing: null,
-      storageKeyCanonical: "canonical/1",
+      storageKeyProcessing: "processing/1",
       status: "COMPLETED",
       rejectionReason: null,
       pageCount: 2,
@@ -80,18 +79,17 @@ function createAuditLogRow(prisma: FakePrismaService, overrides: Record<string, 
 
 describe("AdminTrustSafetyService", () => {
   describe("getSuspiciousUploads", () => {
-    it("only returns documents with status REJECTED or QUARANTINED, even alongside other statuses", async () => {
+    it("only returns uploads with status REJECTED, even alongside other statuses", async () => {
       const prisma = new FakePrismaService();
-      await createDocument(prisma, { status: "COMPLETED" });
-      await createDocument(prisma, { status: "REVIEW_REQUIRED" });
-      const rejected = await createDocument(prisma, { status: DocumentStatus.REJECTED });
-      const quarantined = await createDocument(prisma, { status: DocumentStatus.QUARANTINED });
+      await createUpload(prisma, { status: "COMPLETED" });
+      await createUpload(prisma, { status: "REVIEW_REQUIRED" });
+      const rejected = await createUpload(prisma, { status: UploadStatus.REJECTED });
       const { service } = buildService(prisma);
 
       const result = await service.getSuspiciousUploads({});
 
-      expect(result.total).toBe(2);
-      expect(result.items.map((item) => item.id).sort()).toEqual([rejected.id, quarantined.id].sort());
+      expect(result.total).toBe(1);
+      expect(result.items.map((item) => item.id)).toEqual([rejected.id]);
     });
   });
 

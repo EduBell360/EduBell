@@ -10,10 +10,7 @@ export interface EnqueueOptions {
   delaySeconds?: number;
 }
 
-/// Business logic depends on this interface only (spec §7). NestJS enqueues
-/// document-processing jobs here; the Python worker consumes the equivalent
-/// topics via its own native client (Decision D4 — no shared code across
-/// runtimes, contract mirrored instead).
+/// Business logic depends on this interface only (spec §7).
 export interface QueueProvider {
   enqueue<T>(queueName: string, payload: T, options?: EnqueueOptions): Promise<void>;
   subscribe<T>(queueName: string, handler: (message: QueueMessage<T>) => Promise<void>): void;
@@ -23,10 +20,13 @@ export interface QueueProvider {
 
 export const QUEUE_PROVIDER = Symbol("QUEUE_PROVIDER");
 
-/// Queue/topic names used across the pipeline (spec §23, Decision D4).
+/// Queue/topic names used across the pipeline. Document Engine (brief §5
+/// stages 4-7) runs entirely in-process: malware scan, Claude extraction and
+/// family_items storage all happen in Node (apps/api/src/uploads) —
+/// UploadExtractionListener subscribes to this topic in-process via the
+/// same QueueProvider, with no worker-bound HTTP-polling leg (the old
+/// Python worker's document.scan.*/document.process.* topics were removed
+/// outright alongside it, brief §2/§17).
 export const QUEUE_NAMES = {
-  DOCUMENT_SCAN_REQUESTED: "document.scan.requested",
-  DOCUMENT_SCAN_COMPLETED: "document.scan.completed",
-  DOCUMENT_PROCESS_REQUESTED: "document.process.requested",
-  DOCUMENT_PROCESS_COMPLETED: "document.process.completed",
+  UPLOAD_PROCESS_REQUESTED: "upload.process.requested",
 } as const;

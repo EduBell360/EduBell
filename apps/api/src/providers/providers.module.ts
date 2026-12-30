@@ -29,9 +29,9 @@ import { PUSH_PROVIDER } from "./push/push-provider.interface";
 import { ConsolePushNotificationProvider } from "./push/console-push.provider";
 import { FcmApnsPushProvider } from "./push/fcm-apns.provider";
 
-import { AI_PROVIDER } from "./ai/ai-provider.interface";
-import { NullAIProvider } from "./ai/null-ai.provider";
-import { ClaudeProvider } from "./ai/claude.provider";
+import { DOCUMENT_AI_PROVIDER } from "./ai/document-ai-provider.interface";
+import { ClaudeDocumentAiProvider } from "./ai/claude-document-ai.provider";
+import { BedrockDocumentAiProvider } from "./ai/bedrock-document-ai.provider";
 
 /// Single place where every *_PROVIDER env switch resolves to a concrete class.
 /// Feature modules inject the interface tokens (STORAGE_PROVIDER, etc.) and
@@ -129,37 +129,26 @@ import { ClaudeProvider } from "./ai/claude.provider";
       inject: [AppConfigService, ConsolePushNotificationProvider, FcmApnsPushProvider],
     },
 
-    NullAIProvider,
-    ClaudeProvider,
+    // Document Engine extraction provider (brief §10, D2) — the Node-side
+    // Claude (default) / AWS Bedrock India (fallback) provider behind every
+    // upload's extraction call, selected purely by DOCUMENT_AI_PROVIDER.
+    ClaudeDocumentAiProvider,
+    BedrockDocumentAiProvider,
     {
-      provide: AI_PROVIDER,
-      useFactory: (
-        config: AppConfigService,
-        nullProvider: NullAIProvider,
-        claude: ClaudeProvider,
-      ) => {
-        const setting = config.get("AI_PROVIDER");
-        if (setting === "null") return nullProvider;
-        return claude;
-      },
-      inject: [AppConfigService, NullAIProvider, ClaudeProvider],
+      provide: DOCUMENT_AI_PROVIDER,
+      useFactory: (config: AppConfigService, claude: ClaudeDocumentAiProvider, bedrock: BedrockDocumentAiProvider) =>
+        config.get("DOCUMENT_AI_PROVIDER") === "bedrock" ? bedrock : claude,
+      inject: [AppConfigService, ClaudeDocumentAiProvider, BedrockDocumentAiProvider],
     },
   ],
-  // PostgresQueueProvider is exported by concrete class, not just its
-  // QUEUE_PROVIDER token — apps/internal-queue's HTTP endpoints inject it
-  // directly (claimNext/complete/fail are its own methods, beyond the
-  // QueueProvider interface), since the worker-bound queues are always
-  // Postgres-backed regardless of which QueueProvider the API itself is
-  // configured to use for its in-process subscriptions.
   exports: [
     STORAGE_PROVIDER,
     QUEUE_PROVIDER,
-    PostgresQueueProvider,
     OTP_PROVIDER,
     WHATSAPP_PROVIDER,
     EMAIL_PROVIDER,
     PUSH_PROVIDER,
-    AI_PROVIDER,
+    DOCUMENT_AI_PROVIDER,
   ],
 })
 export class ProvidersModule {}

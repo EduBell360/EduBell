@@ -4,7 +4,7 @@ import { AdminGuard } from "../guards/admin.guard";
 import { AdminRoleDirectoryService } from "../admin-role-directory.service";
 import { CurrentAccount, type AccountContext } from "../../common/decorators/current-account.decorator";
 import { PaginatedDto, type Paginated, PaginationQueryDto } from "../dto/pagination.dto";
-import { AdminDocumentSummaryDto } from "../documents/dto/admin-document.dto";
+import { AdminUploadSummaryDto } from "../uploads/dto/admin-upload.dto";
 import { AdminAccountDetailDto, AdminAccountSummaryDto, SuspendAccountDto } from "../users/dto/admin-account.dto";
 import { AdminAuditLogEntryDto } from "../audit/dto/admin-audit-log-entry.dto";
 import { AdminTrustSafetyService } from "./admin-trust-safety.service";
@@ -25,8 +25,8 @@ export class AdminTrustSafetyController {
   ) {}
 
   @Get("suspicious-uploads")
-  @ApiOkResponse({ type: PaginatedDto(AdminDocumentSummaryDto) })
-  getSuspiciousUploads(@Query() query: PaginationQueryDto): Promise<Paginated<AdminDocumentSummaryDto>> {
+  @ApiOkResponse({ type: PaginatedDto(AdminUploadSummaryDto) })
+  getSuspiciousUploads(@Query() query: PaginationQueryDto): Promise<Paginated<AdminUploadSummaryDto>> {
     return this.adminTrustSafetyService.getSuspiciousUploads(query);
   }
 

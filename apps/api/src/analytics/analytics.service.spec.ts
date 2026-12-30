@@ -37,31 +37,29 @@ describe("AnalyticsService", () => {
       expect(metrics.children.active).toBe(1);
     });
 
-    it("buckets documents by status and events by type/confidenceOutcome, zero-filling every enum value", async () => {
+    it("buckets uploads by status and family items by itemType, zero-filling every value", async () => {
       const { service, prisma } = buildService();
-      await prisma.document.create({
-        data: { accountId: "acc-1", originalFilename: "f.pdf", mimeType: "application/pdf", sizeBytes: 1n, contentHash: "h", storageKeyQuarantine: null, storageKeyProcessing: null, storageKeyCanonical: null, status: "COMPLETED", rejectionReason: null, pageCount: 1, deletedAt: null } as never,
+      await prisma.upload.create({
+        data: { accountId: "acc-1", originalFilename: "f.pdf", mimeType: "application/pdf", sizeBytes: 1n, contentHash: "h", rawText: null, storageKeyQuarantine: null, storageKeyProcessing: null, pageCount: 1, status: "COMPLETED", rejectionReason: null, groupId: "g1", childIdHint: null, schoolId: null, canonicalDocumentId: null, deletedAt: null } as never,
       });
-      await prisma.event.create({
-        data: { childId: "child-1", title: "Exam", eventType: "EXAM", startDateTime: null, endDateTime: null, deadline: null, description: null, location: null, sourceDocumentId: null, sourcePageNumber: null, extractionConfidence: null, confidenceOutcome: "AUTO_ACCEPT", confidenceReasons: [], createdBy: "PARENT", inputSource: "MANUAL_ENTRY", origin: "UNKNOWN", processingMethod: "RULE", updatedBy: "PARENT", status: "ACTIVE", deletedAt: null } as never,
+      await prisma.familyItem.create({
+        data: { accountId: "acc-1", childId: null, uploadId: null, itemType: "event", title: "Exam", dateStart: null, dateEnd: null, time: null, reviewStatus: "CONFIRMED", deletedAt: null } as never,
       });
 
       const metrics = await service.computeCurrentMetrics();
 
-      expect(metrics.documentsByStatus.COMPLETED).toBe(1);
-      expect(metrics.documentsByStatus.UPLOADED).toBe(0); // zero-filled, not omitted
-      expect(metrics.eventsByType.EXAM).toBe(1);
-      expect(metrics.eventsByType.HOMEWORK).toBe(0);
-      expect(metrics.eventsByConfidenceOutcome.AUTO_ACCEPT).toBe(1);
-      expect(metrics.eventsByConfidenceOutcome.FAILED).toBe(0);
+      expect(metrics.uploadsByStatus.COMPLETED).toBe(1);
+      expect(metrics.uploadsByStatus.QUEUED).toBe(0); // zero-filled, not omitted
+      expect(metrics.itemsByType.event).toBe(1);
+      expect(metrics.itemsByType.deadline).toBe(0);
     });
 
     it("counts notifications sent/failed within the last 7 days only", async () => {
       const { service, prisma } = buildService();
       const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
-      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedEventId: null, payloadSnapshot: {}, status: "SENT", providerMessageId: null, scheduledFor: new Date(), sentAt: new Date(), errorMessage: null, createdAt: new Date() } as never });
-      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedEventId: null, payloadSnapshot: {}, status: "SENT", providerMessageId: null, scheduledFor: new Date(), sentAt: new Date(), errorMessage: null, createdAt: eightDaysAgo } as never });
-      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "WHATSAPP", relatedEventId: null, payloadSnapshot: {}, status: "FAILED", providerMessageId: null, scheduledFor: new Date(), sentAt: null, errorMessage: "x", createdAt: new Date() } as never });
+      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedFamilyItemId: null, payloadSnapshot: {}, status: "SENT", providerMessageId: null, scheduledFor: new Date(), sentAt: new Date(), errorMessage: null, createdAt: new Date() } as never });
+      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedFamilyItemId: null, payloadSnapshot: {}, status: "SENT", providerMessageId: null, scheduledFor: new Date(), sentAt: new Date(), errorMessage: null, createdAt: eightDaysAgo } as never });
+      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "WHATSAPP", relatedFamilyItemId: null, payloadSnapshot: {}, status: "FAILED", providerMessageId: null, scheduledFor: new Date(), sentAt: null, errorMessage: "x", createdAt: new Date() } as never });
 
       const metrics = await service.computeCurrentMetrics();
 
@@ -71,9 +69,9 @@ describe("AnalyticsService", () => {
 
     it("folds a per-channel sent/failed/scheduled/skipped breakdown into notifications.byChannel, zero-filling every NotificationChannel (Phase 4, Module 6)", async () => {
       const { service, prisma } = buildService();
-      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedEventId: null, payloadSnapshot: {}, status: "SENT", providerMessageId: null, scheduledFor: new Date(), sentAt: new Date(), errorMessage: null } as never });
-      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedEventId: null, payloadSnapshot: {}, status: "FAILED", providerMessageId: null, scheduledFor: new Date(), sentAt: null, errorMessage: "x" } as never });
-      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "WHATSAPP", relatedEventId: null, payloadSnapshot: {}, status: "SCHEDULED", providerMessageId: null, scheduledFor: new Date(), sentAt: null, errorMessage: null } as never });
+      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedFamilyItemId: null, payloadSnapshot: {}, status: "SENT", providerMessageId: null, scheduledFor: new Date(), sentAt: new Date(), errorMessage: null } as never });
+      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "PUSH", relatedFamilyItemId: null, payloadSnapshot: {}, status: "FAILED", providerMessageId: null, scheduledFor: new Date(), sentAt: null, errorMessage: "x" } as never });
+      await prisma.notificationJob.create({ data: { accountId: "acc-1", channel: "WHATSAPP", relatedFamilyItemId: null, payloadSnapshot: {}, status: "SCHEDULED", providerMessageId: null, scheduledFor: new Date(), sentAt: null, errorMessage: null } as never });
       // no EMAIL rows at all
 
       const metrics = await service.computeCurrentMetrics();
@@ -89,43 +87,43 @@ describe("AnalyticsService", () => {
     });
   });
 
-  describe("computeEventsByGradeMetrics", () => {
+  describe("computeItemsByGradeMetrics", () => {
     it("returns the raw-SQL grouped count as-is, isolated behind $queryRaw (Phase 4, Module 7)", async () => {
       const { service, prisma } = buildService();
       const queryRaw = jest.fn().mockResolvedValue([
-        { grade: "5", eventCount: 12 },
-        { grade: "6", eventCount: 7 },
-        { grade: null, eventCount: 2 },
+        { grade: "5", itemCount: 12 },
+        { grade: "6", itemCount: 7 },
+        { grade: null, itemCount: 2 },
       ]);
       Object.assign(prisma, { $queryRaw: queryRaw });
 
-      const result = await service.computeEventsByGradeMetrics();
+      const result = await service.computeItemsByGradeMetrics();
 
       expect(queryRaw).toHaveBeenCalledTimes(1);
       expect(result.grades).toEqual([
-        { grade: "5", eventCount: 12 },
-        { grade: "6", eventCount: 7 },
-        { grade: null, eventCount: 2 },
+        { grade: "5", itemCount: 12 },
+        { grade: "6", itemCount: 7 },
+        { grade: null, itemCount: 2 },
       ]);
       expect(result.generatedAt).toBeInstanceOf(Date);
     });
   });
 
   describe("computeUsagePerUserMetrics", () => {
-    it("averages documents/events across non-deleted accounts and never returns a per-account list", async () => {
+    it("averages uploads/items across non-deleted accounts and never returns a per-account list", async () => {
       const { service, prisma } = buildService();
       await prisma.account.create({ data: { auth0UserId: "a", phoneNumber: "+91111", email: "a@x.com", displayName: null, status: "ACTIVE", deletedAt: null } as never });
       await prisma.account.create({ data: { auth0UserId: "b", phoneNumber: "+91222", email: "b@x.com", displayName: null, status: "ACTIVE", deletedAt: null } as never });
       await prisma.account.create({ data: { auth0UserId: "c", phoneNumber: "+91333", email: "c@x.com", displayName: null, status: "DELETED", deletedAt: new Date() } as never });
-      await prisma.document.create({ data: { accountId: "acc-1", originalFilename: "f1.pdf", mimeType: "application/pdf", sizeBytes: 1n, contentHash: "h1", storageKeyQuarantine: null, storageKeyProcessing: null, storageKeyCanonical: null, status: "COMPLETED", rejectionReason: null, pageCount: 1, deletedAt: null } as never });
-      await prisma.document.create({ data: { accountId: "acc-1", originalFilename: "f2.pdf", mimeType: "application/pdf", sizeBytes: 1n, contentHash: "h2", storageKeyQuarantine: null, storageKeyProcessing: null, storageKeyCanonical: null, status: "COMPLETED", rejectionReason: null, pageCount: 1, deletedAt: null } as never });
-      await prisma.event.create({ data: { childId: "child-1", title: "Exam", eventType: "EXAM", startDateTime: null, endDateTime: null, deadline: null, description: null, location: null, sourceDocumentId: null, sourcePageNumber: null, extractionConfidence: null, confidenceOutcome: null, confidenceReasons: [], createdBy: "PARENT", inputSource: "MANUAL_ENTRY", origin: "UNKNOWN", processingMethod: "RULE", updatedBy: "PARENT", status: "ACTIVE", deletedAt: null } as never });
+      await prisma.upload.create({ data: { accountId: "acc-1", originalFilename: "f1.pdf", mimeType: "application/pdf", sizeBytes: 1n, contentHash: "h1", rawText: null, storageKeyQuarantine: null, storageKeyProcessing: null, pageCount: 1, status: "COMPLETED", rejectionReason: null, groupId: "g1", childIdHint: null, schoolId: null, canonicalDocumentId: null, deletedAt: null } as never });
+      await prisma.upload.create({ data: { accountId: "acc-1", originalFilename: "f2.pdf", mimeType: "application/pdf", sizeBytes: 1n, contentHash: "h2", rawText: null, storageKeyQuarantine: null, storageKeyProcessing: null, pageCount: 1, status: "COMPLETED", rejectionReason: null, groupId: "g2", childIdHint: null, schoolId: null, canonicalDocumentId: null, deletedAt: null } as never });
+      await prisma.familyItem.create({ data: { accountId: "acc-1", childId: null, uploadId: null, itemType: "event", title: "Exam", dateStart: null, dateEnd: null, time: null, reviewStatus: "CONFIRMED", deletedAt: null } as never });
 
       const result = await service.computeUsagePerUserMetrics();
 
       expect(result.accountCount).toBe(2); // DELETED account excluded
-      expect(result.avgDocumentsPerAccount).toBe(1); // 2 documents / 2 accounts
-      expect(result.avgEventsPerAccount).toBe(0.5); // 1 event / 2 accounts
+      expect(result.avgUploadsPerAccount).toBe(1); // 2 uploads / 2 accounts
+      expect(result.avgItemsPerAccount).toBe(0.5); // 1 item / 2 accounts
       expect(JSON.stringify(result)).not.toMatch(/acc-1|acc-2/);
     });
 
@@ -135,8 +133,8 @@ describe("AnalyticsService", () => {
       const result = await service.computeUsagePerUserMetrics();
 
       expect(result.accountCount).toBe(0);
-      expect(result.avgDocumentsPerAccount).toBe(0);
-      expect(result.avgEventsPerAccount).toBe(0);
+      expect(result.avgUploadsPerAccount).toBe(0);
+      expect(result.avgItemsPerAccount).toBe(0);
     });
   });
 

@@ -15,8 +15,8 @@ async function seedJob(prisma: FakePrismaService, overrides: Partial<Record<stri
     data: {
       accountId: ACCOUNT_A,
       channel: "PUSH",
-      relatedEventId: null,
-      payloadSnapshot: { title: "Maths Exam", eventId: "event-1" },
+      relatedFamilyItemId: null,
+      payloadSnapshot: { title: "Maths Exam", familyItemId: "item-1" },
       status: "SENT",
       providerMessageId: null,
       scheduledFor: new Date(),
@@ -32,7 +32,6 @@ async function seedPreference(prisma: FakePrismaService, overrides: Partial<Reco
     data: {
       accountId: ACCOUNT_A,
       channel: "PUSH",
-      eventType: null,
       enabled: true,
       frequency: null,
       weeklySummaryOptIn: true,
@@ -132,21 +131,21 @@ describe("AdminNotificationsService", () => {
   });
 
   describe("getPreferenceAggregate", () => {
-    it("counts enabled/disabled per (channel, eventType) and weeklySummaryOptIn true/false overall", async () => {
+    it("counts enabled/disabled per channel and weeklySummaryOptIn true/false overall", async () => {
       const { service, prisma } = buildService();
-      await seedPreference(prisma, { accountId: ACCOUNT_A, channel: "PUSH", eventType: null, enabled: true, weeklySummaryOptIn: true });
-      await seedPreference(prisma, { accountId: ACCOUNT_B, channel: "PUSH", eventType: null, enabled: false, weeklySummaryOptIn: false });
-      await seedPreference(prisma, { accountId: ACCOUNT_A, channel: "WHATSAPP", eventType: "EXAM", enabled: true, weeklySummaryOptIn: true });
+      await seedPreference(prisma, { accountId: ACCOUNT_A, channel: "PUSH", enabled: true, weeklySummaryOptIn: true });
+      await seedPreference(prisma, { accountId: ACCOUNT_B, channel: "PUSH", enabled: false, weeklySummaryOptIn: false });
+      await seedPreference(prisma, { accountId: ACCOUNT_A, channel: "WHATSAPP", enabled: true, weeklySummaryOptIn: true });
 
       const result = await service.getPreferenceAggregate();
 
-      const pushAll = result.breakdown.find((row) => row.channel === "PUSH" && row.eventType === null)!;
-      expect(pushAll.enabledCount).toBe(1);
-      expect(pushAll.disabledCount).toBe(1);
+      const push = result.breakdown.find((row) => row.channel === "PUSH")!;
+      expect(push.enabledCount).toBe(1);
+      expect(push.disabledCount).toBe(1);
 
-      const whatsappExam = result.breakdown.find((row) => row.channel === "WHATSAPP" && row.eventType === "EXAM")!;
-      expect(whatsappExam.enabledCount).toBe(1);
-      expect(whatsappExam.disabledCount).toBe(0);
+      const whatsapp = result.breakdown.find((row) => row.channel === "WHATSAPP")!;
+      expect(whatsapp.enabledCount).toBe(1);
+      expect(whatsapp.disabledCount).toBe(0);
 
       expect(result.weeklySummaryOptIn).toEqual({ optedIn: 2, optedOut: 1 });
     });
