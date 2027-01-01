@@ -401,6 +401,39 @@ A document whose events were all deleted shows "No events left" and offers **Upl
 | Uploads treated as one circular | Within 5 minutes of each other |
 | Original file kept | 30 days |
 
+**Syllabus and dates:**
+
+- If a document gives a syllabus, portion or chapters for an event, all of it goes into the
+  event's details, as written.
+- A one-day event has no end date. A rescheduled event takes the new date, and its details
+  mention the old one.
+- These rules are version `doc-engine-v3` of the AI instructions. Changing the instructions
+  needs a new version, or a re-uploaded document gets its old reading back.
+
+**Categories.** The AI picks one from what the document says, or none if nothing clearly fits.
+The app shows an event without a category as "Other".
+
+| Category | Used for | Offered on Add and Edit event |
+|---|---|---|
+| Exam | Any school test, assessment or exam, including a rescheduled one | Yes |
+| Olympiad | An olympiad | Yes |
+| Homework | Everyday work to do at home | Yes |
+| Project | A project, model or exhibit to make | Yes |
+| Competition | A debate, quiz, drawing competition and so on | Yes |
+| PTM | A parent-teacher meeting, open house or report card collection | Yes |
+| School event | Any other function at school | Yes |
+| Holiday | School closed | Yes |
+| Other | School-related, but none of these | Yes |
+| Competitive exam | An entrance, scholarship or talent-search exam by an outside body | No, use Exam |
+| Assignment | Set work to hand in by a date | No, use Homework |
+| Sports | A sports day, match or trial | No, use School event |
+| Field trip | A trip outside school | No, use School event |
+| Study activity | A workshop, extra class or reading activity | No, use Other |
+| Deadline | A last date that nothing above covers, such as a fee or a form | No, use Other |
+
+An event that already has one of the last six keeps it: Edit event shows that category as well.
+The Timeline's Type filter lists all 15.
+
 ## 12. Sharing into EduBell, notifications and the sign-in email
 
 **Sharing.** EduBell appears in the share sheet of other apps for one PDF or photo at a time.
@@ -460,6 +493,13 @@ when the parent returns to the app.
 **Mascot and icon.** The bell mascot fills empty screens. The app icon and splash screen use
 the same drawing.
 
+**Forms:**
+
+- Title, Description and Location on Add and Edit event have no example text. Parents read the
+  old "Room 4" example as a location taken from the circular.
+- On iPhone, the page moves up so the line being typed stays above the keyboard.
+- Event details shows a deadline only if it is a different day from the event.
+
 ## 14. Loading and errors
 
 | Situation | What the parent sees |
@@ -508,7 +548,10 @@ Run on 1 and 2 January 2027 against this version of the code:
 - Android on a real phone.
 - The new notification wording and what tapping opens, on a real phone.
 - Reduce Motion, and the iPhone's Clear/Tinted setting.
+- The category and syllabus rules in §11 with Claude. They were checked with a local test model.
+- Typing in the forms with the keyboard open, on Android.
 - The loading screens, and the fixes to dates described in §9 and §13, on a real iPhone.
 
 **Released:** TestFlight build 14 (2 January 2027) has everything here except the app's part of
-those date fixes and the smaller text sizes in §13. They need the next build.
+those date fixes, the category list in §11, and the smaller text sizes and form changes in
+§13. They need the next build.
