@@ -35,6 +35,11 @@ Regards,
 Administration Office`,
   },
   {
+    id: "rescheduled-test-with-syllabus",
+    description: "A moved test whose syllabus sits in a table. The text is as a PDF gives it: cells run together, no time, no venue.",
+    text: `GREENWOOD VALLEY SCHOOL NOTICE Date: 24 December 2026 Dear Parent Greetings of the day! The Continuous Comprehensive Evaluation - 04 (CCE-04) is rescheduled as given hereunder: Regards Greenwood Valley School Class Assessment Scheduled Day & Date as per the Almanac Rescheduled Day & Date Subject & Syllabus Class - I CCE 4 Monday, 18 January 2027 Tuesday, 5 January 2027 Mathematics Ch. 6. Measurement Ch. 7. Shapes Ch. 9. Money`,
+  },
+  {
     id: "teacher-note-nothing-actionable",
     description: "Academic in nature but carries no date, deadline, or parent action — should produce zero items (D21).",
     text: `Note from Class Teacher — Class 4B

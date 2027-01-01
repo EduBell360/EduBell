@@ -7,7 +7,7 @@
 /// by id, run by hand before investing in the full eval set. Makes real,
 /// paid Anthropic API calls — not part of `pnpm test`.
 ///
-/// Run with: pnpm --filter api run eval:extraction
+/// Run with: pnpm --filter api run eval:extraction [fixture id]
 import * as path from "path";
 import * as dotenv from "dotenv";
 
@@ -46,6 +46,17 @@ const CHECKS: Record<string, (result: DocumentExtractionResponse) => CheckResult
     check(
       "debate item's audience mentions grade 5",
       r.items.some((i) => i.audience.grades.some((g) => g.includes("5"))),
+    ),
+  ],
+  "rescheduled-test-with-syllabus": (r) => [
+    check("one item", r.items.length === 1, `got ${r.items.length}`),
+    check("on the new date", r.items[0]?.date_start === "2027-01-05", String(r.items[0]?.date_start)),
+    check("no end date or time made up", r.items.length > 0 && !r.items[0]?.time && [null, "2027-01-05"].includes(r.items[0]?.date_end ?? null), `${r.items[0]?.date_end} ${r.items[0]?.time}`),
+    check("category EXAM", r.items[0]?.category === "EXAM", String(r.items[0]?.category)),
+    check(
+      "whole syllabus in details",
+      ["Measurement", "Shapes", "Money"].every((chapter) => r.items[0]?.details?.includes(chapter)),
+      String(r.items[0]?.details),
     ),
   ],
   "teacher-note-nothing-actionable": (r) => [
@@ -91,7 +102,8 @@ async function main(): Promise<void> {
   let passedChecks = 0;
   let escalationFlags = 0;
 
-  for (const fixture of PHASE0_FIXTURES) {
+  const only = process.argv[2];
+  for (const fixture of PHASE0_FIXTURES.filter((f) => !only || f.id === only)) {
     console.log(`\n=== ${fixture.id} ===`);
     console.log(fixture.description);
 
