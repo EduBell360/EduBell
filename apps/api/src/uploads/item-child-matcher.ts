@@ -116,3 +116,24 @@ export function matchChildForItem(
   }
   return { kind: "ambiguous_child", reason: "no child's grade/section matches this item's audience" };
 }
+
+/// D24: the child the parent picked when uploading settles every item the
+/// document itself leaves open. An item that names another child's grade keeps
+/// its own match, and one that names a grade other than the picked child's is
+/// still asked about.
+export function matchChildForItemWithHint(
+  audience: ItemAudienceLite,
+  children: FamilyChildLite[],
+  sectionDefault: SchoolSectionDefault | null,
+  childIdHint: string | null,
+): ItemChildMatchResult {
+  const match = matchChildForItem(audience, children, sectionDefault);
+  const hinted = children.find((child) => child.id === childIdHint);
+  if (!hinted || match.kind === "matched") return match;
+
+  const namesGrade = audience.grades.length > 0 || sectionDefault !== null;
+  if (match.kind === "ambiguous_child" && hinted.grade && namesGrade) {
+    if (matchChildForItem(audience, [hinted], sectionDefault).kind !== "matched") return match;
+  }
+  return { kind: "matched", childId: hinted.id, confidence: 1 };
+}

@@ -61,6 +61,6 @@ export class UploadsController {
   @ApiOkResponse({ type: UploadResponseDto })
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   uploadText(@CurrentAccount() account: AccountContext, @Body() dto: CreateTextUploadDto): Promise<UploadResponseDto> {
-    return this.uploadsService.uploadText(account.id, dto.text);
+    return this.uploadsService.uploadText(account.id, dto.text, dto.childIdHint);
   }
 }

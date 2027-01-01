@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { FamilyItemReviewStatus, ReviewQuestionStatus } from "@edubell/shared-types";
+import { FamilyItemReviewStatus, ReviewQuestionStatus, ReviewQuestionType } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { EXTRACTION_PROMPT_VERSION } from "../providers/ai/prompts/extraction-prompt";
 import { CanonicalReuseService } from "../uploads/canonical-reuse.service";
@@ -163,6 +163,26 @@ export class FamilyItemsService {
     }
 
     return this.findOneForAccount(accountId, id);
+  }
+
+  /// Sets one child on several items at once. That also settles each item's
+  /// open CHILD or SECTION_LABEL question, since both only exist to find the
+  /// child; a DATE question stays open.
+  async assignChild(accountId: string, itemIds: string[], childId: string): Promise<FamilyItemResponseDto[]> {
+    await this.assertChildOwnedByAccount(accountId, childId);
+    // Reject the whole request before changing anything if one id is wrong.
+    for (const id of itemIds) await this.findOwned(accountId, id);
+
+    for (const id of itemIds) await this.update(accountId, id, { childId });
+    await this.prisma.reviewQuestion.updateMany({
+      where: {
+        familyItemId: { in: itemIds },
+        questionType: { in: [ReviewQuestionType.CHILD, ReviewQuestionType.SECTION_LABEL] },
+        status: ReviewQuestionStatus.OPEN,
+      },
+      data: { status: ReviewQuestionStatus.ANSWERED, answer: { childId }, answeredAt: new Date() },
+    });
+    return Promise.all(itemIds.map((id) => this.findOneForAccount(accountId, id)));
   }
 
   async reject(accountId: string, id: string, reason: string): Promise<FamilyItemResponseDto> {

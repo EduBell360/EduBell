@@ -16,7 +16,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { extractWithEscalation } from "./extraction-orchestrator";
 import { extractPdfTextLayer } from "./pdf-text-extractor";
 import { maskPii } from "./pii-masker";
-import { matchChildForItem, type FamilyChildLite, type SchoolSectionDefault } from "./item-child-matcher";
+import { matchChildForItemWithHint, type FamilyChildLite, type SchoolSectionDefault } from "./item-child-matcher";
 import { deriveAccountSchoolId } from "./account-school";
 import { CanonicalReuseService } from "./canonical-reuse.service";
 import { titleSimilarity } from "./title-similarity";
@@ -123,7 +123,7 @@ export class UploadExtractionListener implements OnModuleInit {
         this.logger.log(`[upload ${uploadId}] Cross-family reuse match — copying ${match.items.length} canonical item(s), skipping Claude.`);
         await this.prisma.upload.update({ where: { id: uploadId }, data: { canonicalDocumentId: match.canonicalDocumentId } });
         const copiedItems = match.items.map((ci) => ({ item: canonicalItemToExtractionItem(ci), canonicalItemId: ci.id }));
-        await this.finishWithItems(upload.id, upload.accountId, upload.groupId, copiedItems, match.possiblyCutOff, children, schoolId);
+        await this.finishWithItems(upload.id, upload.accountId, upload.groupId, copiedItems, match.possiblyCutOff, children, schoolId, upload.childIdHint);
         return;
       }
     }
@@ -201,6 +201,7 @@ export class UploadExtractionListener implements OnModuleInit {
       finalResult.possibly_cut_off,
       children,
       schoolId,
+      upload.childIdHint,
     );
 
     // Brief §5 stage 7.2 / §9 write path — only for a document this family
@@ -228,8 +229,9 @@ export class UploadExtractionListener implements OnModuleInit {
     possiblyCutOff: boolean,
     children: FamilyChildLite[],
     schoolId: string | null,
+    childIdHint: string | null,
   ): Promise<number> {
-    const createdCount = await this.createFamilyItems(uploadId, accountId, items, possiblyCutOff, children, schoolId);
+    const createdCount = await this.createFamilyItems(uploadId, accountId, items, possiblyCutOff, children, schoolId, childIdHint);
 
     await this.prisma.upload.update({ where: { id: uploadId }, data: { status: UploadStatus.REVIEW_REQUIRED } });
 
@@ -303,11 +305,12 @@ export class UploadExtractionListener implements OnModuleInit {
     possiblyCutOff: boolean,
     children: FamilyChildLite[],
     schoolId: string | null,
+    childIdHint: string | null,
   ): Promise<number> {
     let created = 0;
     for (const { item, canonicalItemId } of items) {
       const sectionDefault = await this.lookupSectionDefault(schoolId, item.audience.school_section_label);
-      const match = matchChildForItem(item.audience, children, sectionDefault);
+      const match = matchChildForItemWithHint(item.audience, children, sectionDefault, childIdHint);
       const childId = match.kind === "matched" ? match.childId : null;
 
       const duplicateOfId = await this.findPossibleDuplicate(accountId, childId, item);
