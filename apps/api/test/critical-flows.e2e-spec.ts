@@ -377,6 +377,41 @@ describe("Critical end-to-end flows (Document Engine)", () => {
       await request(app.getHttpServer()).post(`/api/v1/family-items/${otherGrade.id}/confirm`).set(auth).expect(201);
     });
 
+    it("a document whose events were all deleted is read again when re-sent, and a deleted document leaves the Inbox", async () => {
+      const auth = { Authorization: `Bearer ${parentToken}` };
+      const server = app.getHttpServer();
+      const answer = () => testApp.queueAiExtraction(buildExtractionResponse({ items: [buildExtractionItem({ title: "Kite Festival", date_start: futureDateString(41) })] }));
+      const send = async (): Promise<string> => {
+        const sent = await request(server).post("/api/v1/uploads/text").set(auth).send({ text: "Kite Festival on the school ground.", childIdHint: amitId }).expect(201);
+        await waitFor(async () => {
+          const got = await request(server).get(`/api/v1/uploads/${sent.body.id}`).set(auth);
+          return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
+        });
+        return sent.body.id;
+      };
+      const itemsOf = async (id: string) => (await request(server).get(`/api/v1/family-items?uploadId=${id}`).set(auth).expect(200)).body;
+
+      answer();
+      const first = await send();
+      const [approved] = await itemsOf(first);
+      await request(server).post("/api/v1/family-items/review").set(auth).send({ itemIds: [approved.id], decision: "approve" }).expect(201);
+
+      await request(server).delete(`/api/v1/family-items/${approved.id}`).set(auth);
+      answer();
+      const second = await send();
+      expect(second).not.toBe(first);
+      expect(await itemsOf(second)).toHaveLength(1);
+
+      await request(server).delete(`/api/v1/uploads/${second}`).set(auth).expect(204);
+      const inbox = (await request(server).get("/api/v1/uploads").set(auth).expect(200)).body.map((u: { id: string }) => u.id);
+      expect(inbox).not.toContain(first);
+      expect(inbox).not.toContain(second);
+      expect(await itemsOf(second)).toHaveLength(0);
+      answer();
+      const third = await send();
+      expect([first, second]).not.toContain(third);
+    });
+
     it("an item whose audience doesn't resolve to any child is ambiguous (childId null) and blocks confirm until a CHILD review question is answered", async () => {
       testApp.queueAiExtraction(
         buildExtractionResponse({

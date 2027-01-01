@@ -75,14 +75,15 @@ export class UploadsService {
     // than a calendar-day boundary, same "simpler and equally correct"
     // precedent as NotificationsService's weekly-summary dedup window.
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const uploadsToday = await this.prisma.upload.count({ where: { accountId, createdAt: { gte: since }, deletedAt: null } });
+    // Deleted ones count too, or deleting would be a way around the limit.
+    const uploadsToday = await this.prisma.upload.count({ where: { accountId, createdAt: { gte: since } } });
     if (uploadsToday >= this.config.get("UPLOAD_DAILY_QUOTA_PER_FAMILY")) {
       throw new BadRequestException("This family has reached its daily upload limit — try again tomorrow.");
     }
 
     // L1 exact-hash dedup, family-scoped (brief §8 stage 3) — re-requesting
     // the same bytes reuses the existing upload instead of a new one.
-    const existing = await this.prisma.upload.findFirst({ where: { accountId, contentHash: dto.contentHash, deletedAt: null } });
+    const existing = await this.findReusable(accountId, dto.contentHash);
     if (existing) {
       if (dto.childIdHint) await this.applyChildHint(accountId, existing.id, dto.childIdHint);
       return { uploadId: existing.id, uploadUrl: "", groupId: existing.groupId, expiresInSeconds: 0, alreadyUploaded: true };
@@ -213,7 +214,7 @@ export class UploadsService {
     const trimmed = text.trim();
     const contentHash = createHash("sha256").update(trimmed, "utf8").digest("hex");
 
-    const existing = await this.prisma.upload.findFirst({ where: { accountId, contentHash, deletedAt: null } });
+    const existing = await this.findReusable(accountId, contentHash);
     if (existing) return this.toResponseDto(existing);
 
     const windowStart = new Date(Date.now() - this.config.get("UPLOAD_GROUPING_WINDOW_SECONDS") * 1000);
@@ -251,6 +252,51 @@ export class UploadsService {
     const upload = await this.findOwned(accountId, uploadId);
     const updated = await this.prisma.upload.update({ where: { id: upload.id }, data: { groupId: randomUUID() } });
     return this.toResponseDto(updated);
+  }
+
+  /// Takes a document out of the Inbox along with its events that were never
+  /// approved. Approved events are the parent's calendar, so they stay.
+  async remove(accountId: string, uploadId: string): Promise<void> {
+    const upload = await this.findOwned(accountId, uploadId);
+    await this.prisma.familyItem.updateMany({
+      where: { accountId, uploadId, deletedAt: null, reviewStatus: { not: FamilyItemReviewStatus.CONFIRMED } },
+      data: { deletedAt: new Date() },
+    });
+    await this.retire(upload);
+  }
+
+  /// The earlier upload of the same content, if it still has something to
+  /// show. One that failed, or whose events were all deleted since, is retired
+  /// so that sending the file again reads it again.
+  private async findReusable(accountId: string, contentHash: string): Promise<UploadRow | null> {
+    const existing = await this.prisma.upload.findFirst({ where: { accountId, contentHash, deletedAt: null } });
+    if (!existing) return null;
+    const finished = ([UploadStatus.REVIEW_REQUIRED, UploadStatus.COMPLETED, UploadStatus.FAILED, UploadStatus.REJECTED] as string[]).includes(existing.status);
+    if (!finished || (await this.prisma.familyItem.findFirst({ where: { uploadId: existing.id, deletedAt: null } }))) return existing;
+    await this.retire(existing);
+    return null;
+  }
+
+  /// (accountId, contentHash) is unique in the database for deleted rows too,
+  /// so the hash is released for the next upload of the same content.
+  private async retire(upload: UploadRow): Promise<void> {
+    for (const key of [upload.storageKeyQuarantine, upload.storageKeyProcessing]) {
+      if (!key) continue;
+      // eslint-disable-next-line no-await-in-loop -- at most two
+      await this.storage.delete(key).catch((error) => {
+        this.logger.warn(`Failed to delete blob ${key} for removed upload ${upload.id}: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
+    await this.prisma.upload.update({
+      where: { id: upload.id },
+      data: {
+        deletedAt: new Date(),
+        contentHash: `${upload.contentHash}:deleted:${upload.id}`,
+        rawText: null,
+        storageKeyQuarantine: null,
+        storageKeyProcessing: null,
+      },
+    });
   }
 
   /// Account deletion (brief §5 stage 8.2: "delete all family data (files,
