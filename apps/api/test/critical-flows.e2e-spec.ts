@@ -340,6 +340,43 @@ describe("Critical end-to-end flows (Document Engine)", () => {
       expect(confirmed.body.childId).toBeNull();
     });
 
+    it("the child picked at upload gets whole-school items, and assign-child sets and unblocks several at once", async () => {
+      const auth = { Authorization: `Bearer ${parentToken}` };
+      testApp.queueAiExtraction(
+        buildExtractionResponse({
+          items: [
+            buildExtractionItem({ title: "Founders Day", audience: { school_section_label: null, grades: [], sections: [] }, date_start: futureDateString(31) }),
+            buildExtractionItem({ title: "Class Eleven Trek", audience: { school_section_label: null, grades: ["11"], sections: [] }, date_start: futureDateString(32) }),
+          ],
+        }),
+      );
+      const upload = await request(app.getHttpServer())
+        .post("/api/v1/uploads/text")
+        .set(auth)
+        .send({ text: "Founders Day holiday, and the Class Eleven trek the day after.", childIdHint: amitId })
+        .expect(201);
+      const uploadId = upload.body.uploadId ?? upload.body.id;
+      await waitFor(async () => {
+        const got = await request(app.getHttpServer()).get(`/api/v1/uploads/${uploadId}`).set(auth);
+        return got.body.status === "REVIEW_REQUIRED" ? got.body : undefined;
+      });
+
+      const items = (await request(app.getHttpServer()).get(`/api/v1/family-items?uploadId=${uploadId}`).set(auth).expect(200)).body;
+      const wholeSchool = items.find((i: { title: string }) => i.title === "Founders Day");
+      const otherGrade = items.find((i: { title: string }) => i.title === "Class Eleven Trek");
+      expect(wholeSchool).toMatchObject({ childId: amitId, hasOpenQuestions: false });
+      expect(otherGrade).toMatchObject({ childId: null, hasOpenQuestions: true });
+
+      const assigned = await request(app.getHttpServer())
+        .post("/api/v1/family-items/assign-child")
+        .set(auth)
+        .send({ itemIds: [wholeSchool.id, otherGrade.id], childId: amitId })
+        .expect(201);
+      expect(assigned.body).toHaveLength(2);
+      expect(assigned.body[1]).toMatchObject({ childId: amitId, hasOpenQuestions: false });
+      await request(app.getHttpServer()).post(`/api/v1/family-items/${otherGrade.id}/confirm`).set(auth).expect(201);
+    });
+
     it("an item whose audience doesn't resolve to any child is ambiguous (childId null) and blocks confirm until a CHILD review question is answered", async () => {
       testApp.queueAiExtraction(
         buildExtractionResponse({

@@ -4,6 +4,7 @@ import { CurrentAccount, type AccountContext } from "../common/decorators/curren
 import { FamilyItemsService } from "./family-items.service";
 import { ReviewQuestionsService } from "./review-questions.service";
 import { CreateFamilyItemDto } from "./dto/create-family-item.dto";
+import { AssignChildDto } from "./dto/assign-child.dto";
 import { UpdateFamilyItemDto } from "./dto/update-family-item.dto";
 import { RejectFamilyItemDto } from "./dto/reject-family-item.dto";
 import { MergeFamilyItemDto } from "./dto/merge-family-item.dto";
@@ -41,6 +42,12 @@ export class FamilyItemsController {
   @ApiOkResponse({ type: FamilyItemResponseDto })
   create(@CurrentAccount() account: AccountContext, @Body() dto: CreateFamilyItemDto): Promise<FamilyItemResponseDto> {
     return this.familyItemsService.create(account.id, dto);
+  }
+
+  @Post("family-items/assign-child")
+  @ApiOkResponse({ type: FamilyItemResponseDto, isArray: true })
+  assignChild(@CurrentAccount() account: AccountContext, @Body() dto: AssignChildDto): Promise<FamilyItemResponseDto[]> {
+    return this.familyItemsService.assignChild(account.id, dto.itemIds, dto.childId);
   }
 
   @Patch("family-items/:id")

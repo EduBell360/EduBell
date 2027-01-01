@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { UploadStatus } from "@edubell/shared-types";
+import { FamilyItemReviewStatus, ReviewQuestionStatus, UploadStatus } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { AppConfigService } from "../config/app-config.service";
 import { STORAGE_PREFIXES, STORAGE_PROVIDER, type StorageProvider } from "../providers/storage/storage-provider.interface";
@@ -60,6 +60,8 @@ export class UploadsService {
   /// URL. Declared metadata is never trusted past this point: confirmUpload()
   /// re-derives everything from the real bytes.
   async requestUpload(accountId: string, dto: RequestUploadDto): Promise<RequestUploadResponseDto> {
+    await this.assertChildOwned(accountId, dto.childIdHint);
+
     const maxBytes = this.config.get("UPLOAD_MAX_FILE_SIZE_BYTES");
     if (dto.sizeBytes > maxBytes) {
       throw new BadRequestException(`File exceeds the maximum allowed size of ${Math.floor(maxBytes / (1024 * 1024))} MB.`);
@@ -82,6 +84,7 @@ export class UploadsService {
     // the same bytes reuses the existing upload instead of a new one.
     const existing = await this.prisma.upload.findFirst({ where: { accountId, contentHash: dto.contentHash, deletedAt: null } });
     if (existing) {
+      if (dto.childIdHint) await this.applyChildHint(accountId, existing.id, dto.childIdHint);
       return { uploadId: existing.id, uploadUrl: "", groupId: existing.groupId, expiresInSeconds: 0, alreadyUploaded: true };
     }
 
@@ -204,7 +207,9 @@ export class UploadsService {
   /// Paste-text entry point — mirrors DocumentsService.uploadText() exactly,
   /// just against the new model. No file, no scan stage, straight to
   /// PROCESSING and the extraction queue.
-  async uploadText(accountId: string, text: string): Promise<UploadResponseDto> {
+  async uploadText(accountId: string, text: string, childIdHint?: string): Promise<UploadResponseDto> {
+    await this.assertChildOwned(accountId, childIdHint);
+
     const trimmed = text.trim();
     const contentHash = createHash("sha256").update(trimmed, "utf8").digest("hex");
 
@@ -226,6 +231,7 @@ export class UploadsService {
         contentHash,
         rawText: trimmed,
         status: UploadStatus.PROCESSING,
+        childIdHint: childIdHint ?? null,
         ...(recent ? { groupId: recent.groupId } : {}),
         deletedAt: null,
       },
@@ -282,6 +288,30 @@ export class UploadsService {
       where: { id: uploadId },
       data: { status: UploadStatus.REJECTED, rejectionReason: reason, storageKeyQuarantine: null },
     });
+  }
+
+  /// The same file sent again, now with a child picked: give that child the
+  /// events still waiting for review that have none. Events with an open
+  /// question keep it, and confirmed events are never touched.
+  private async applyChildHint(accountId: string, uploadId: string, childId: string): Promise<void> {
+    await this.prisma.upload.update({ where: { id: uploadId }, data: { childIdHint: childId } });
+    const items = await this.prisma.familyItem.findMany({
+      where: { accountId, uploadId, childId: null, reviewStatus: FamilyItemReviewStatus.PENDING_REVIEW, deletedAt: null },
+    });
+    const open = await this.prisma.reviewQuestion.findMany({
+      where: { familyItemId: { in: items.map((i) => i.id) }, status: ReviewQuestionStatus.OPEN },
+    });
+    const blocked = new Set(open.map((q) => q.familyItemId));
+    const ids = items.map((i) => i.id).filter((id) => !blocked.has(id));
+    await this.prisma.familyItem.updateMany({ where: { id: { in: ids } }, data: { childId } });
+  }
+
+  private async assertChildOwned(accountId: string, childId: string | undefined): Promise<void> {
+    if (!childId) return;
+    const child = await this.prisma.child.findUnique({ where: { id: childId } });
+    if (!child || child.accountId !== accountId || child.deletedAt) {
+      throw new NotFoundException("childIdHint does not reference a child you own.");
+    }
   }
 
   private async findOwned(accountId: string, uploadId: string): Promise<UploadRow> {

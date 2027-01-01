@@ -1,5 +1,5 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { IsString, MaxLength, MinLength } from "class-validator";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 
 /// Paste-text entry point for the Document Engine pipeline — mirrors
 /// CreateTextDocumentDto (legacy documents module) exactly.
@@ -9,4 +9,9 @@ export class CreateTextUploadDto {
   @MinLength(10)
   @MaxLength(20000)
   text!: string;
+
+  @ApiPropertyOptional({ format: "uuid", description: "D24: the child the parent picked for this message" })
+  @IsOptional()
+  @IsUUID()
+  childIdHint?: string;
 }
