@@ -7,7 +7,8 @@ import { PrismaService } from "../database/prisma.service";
 import { EMAIL_PROVIDER, type EmailProvider } from "../providers/email/email-provider.interface";
 import { PUSH_PROVIDER, type PushNotificationProvider } from "../providers/push/push-provider.interface";
 import { WHATSAPP_PROVIDER, type WhatsAppProvider } from "../providers/whatsapp/whatsapp-provider.interface";
-import { buildWeeklySummaryMessage } from "./weekly-summary-builder";
+import { buildWeeklySummaryMessage, weeklySummarySubject } from "./weekly-summary-builder";
+import { reminderBody, reviewPushCopy } from "./push-copy";
 import { effectiveDueAt } from "./due-at";
 
 interface FamilyItemRow {
@@ -81,11 +82,11 @@ export class NotificationsService implements OnModuleInit {
     });
     if (preference && !preference.enabled) return;
 
+    const upload = await this.prisma.upload.findUnique({ where: { id: uploadId } });
     const result = await this.pushProvider.send({
       deviceToken: account.pushToken,
       platform: account.pushPlatform as "ios" | "android",
-      title: "New events to review",
-      body: `${pendingCount} event${pendingCount === 1 ? "" : "s"} found — tap to review.`,
+      ...reviewPushCopy(pendingCount, upload?.originalFilename ?? null),
       data: { uploadId },
     });
 
@@ -173,11 +174,12 @@ export class NotificationsService implements OnModuleInit {
         continue;
       }
 
+      const child = item.childId ? await this.prisma.child.findUnique({ where: { id: item.childId } }) : null;
       const result = await this.pushProvider.send({
         deviceToken: account.pushToken,
         platform: account.pushPlatform as "ios" | "android",
         title: item.title,
-        body: item.itemType === "deadline" ? "Due soon" : "Coming up soon",
+        body: reminderBody(item, child?.firstName ?? null, new Date()),
         data: { familyItemId: item.id },
       });
 
@@ -258,7 +260,7 @@ export class NotificationsService implements OnModuleInit {
         where: { accountId, channel: NotificationChannel.EMAIL },
       });
       if (!emailPreference || emailPreference.weeklySummaryOptIn) {
-        const result = await this.emailProvider.sendMessage({ to: account.email, subject: "EduBell Weekly Summary", text });
+        const result = await this.emailProvider.sendMessage({ to: account.email, subject: weeklySummarySubject(upcoming.length), text });
         await this.recordWeeklySummaryJob(accountId, NotificationChannel.EMAIL, text, upcoming.length, result.providerMessageId);
         sentChannels.push(NotificationChannel.EMAIL);
       }

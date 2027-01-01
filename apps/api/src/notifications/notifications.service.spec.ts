@@ -224,8 +224,8 @@ describe("NotificationsService — document ready for review nudge (async Inbox 
 
     expect(pushSent).toHaveLength(1);
     expect(pushSent[0].deviceToken).toBe("expo-token-1");
-    expect(pushSent[0].title).toBe("New events to review");
-    expect(pushSent[0].body).toBe("3 events found — tap to review.");
+    expect(pushSent[0].title).toBe("3 events found");
+    expect(pushSent[0].body).toBe("Review them to add them to your calendar.");
     expect(pushSent[0].data).toEqual({ uploadId: "upload-1" });
     const [job] = prisma.notificationJob._all();
     expect(job.channel).toBe("PUSH");
@@ -239,7 +239,7 @@ describe("NotificationsService — document ready for review nudge (async Inbox 
 
     await service.notifyDocumentReadyForReview(account.id, "upload-1", 1);
 
-    expect(pushSent[0].body).toBe("1 event found — tap to review.");
+    expect(pushSent[0].title).toBe("1 event found");
   });
 
   it("skips when the account has no push token registered", async () => {
@@ -319,7 +319,7 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
 
     await service.sendWeeklySummary(account.id);
 
-    expect(whatsAppSent[0].text).toContain("No upcoming events this week");
+    expect(whatsAppSent[0].text).toContain("Nothing scheduled.");
   });
 
   it("also mirrors the summary to email when the account has one", async () => {
@@ -336,7 +336,7 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     expect(whatsAppSent).toHaveLength(1);
     expect(emailSent).toHaveLength(1);
     expect(emailSent[0].to).toBe("priya@example.com");
-    expect(emailSent[0].subject).toBe("EduBell Weekly Summary");
+    expect(emailSent[0].subject).toBe("1 school event in the next 7 days");
     expect(emailSent[0].text).toBe(whatsAppSent[0].text); // same deterministic content on both channels
     const jobs = prisma.notificationJob._all();
     expect(jobs.map((j) => j.channel).sort()).toEqual(["EMAIL", "WHATSAPP"]);

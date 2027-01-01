@@ -28,8 +28,13 @@ function formatWhen(when: Date): string {
   return IST_DATE_FORMAT.format(when);
 }
 
+export function weeklySummarySubject(eventCount: number): string {
+  if (eventCount === 0) return "No school events in the next 7 days";
+  return `${eventCount} school event${eventCount === 1 ? "" : "s"} in the next 7 days`;
+}
+
 export function buildWeeklySummaryMessage(children: WeeklySummaryChild[], events: WeeklySummaryEvent[]): string {
-  const lines = ["EduBell Weekly Summary", ""];
+  const lines = [`EduBell: ${weeklySummarySubject(events.length)}`, ""];
 
   for (const child of children) {
     lines.push(`${child.firstName}:`);
@@ -38,7 +43,7 @@ export function buildWeeklySummaryMessage(children: WeeklySummaryChild[], events
       .sort((a, b) => a.dueAt!.getTime() - b.dueAt!.getTime());
 
     if (childEvents.length === 0) {
-      lines.push("  No upcoming events this week.");
+      lines.push("  Nothing scheduled.");
     } else {
       for (const event of childEvents) {
         const label = event.itemType === "deadline" ? `Due ${formatWhen(event.dueAt!)}` : formatWhen(event.dueAt!);
