@@ -62,6 +62,7 @@ export class SmtpEmailProvider implements EmailProvider {
       replyTo: message.replyTo,
       subject: message.subject,
       text: message.text,
+      html: message.html,
       attachments: message.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
     });
     return { providerMessageId: info.messageId };

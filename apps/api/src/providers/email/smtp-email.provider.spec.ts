@@ -67,7 +67,7 @@ describe("SmtpEmailProvider", () => {
 
   it("sends with the configured from address and the message's to/subject/text", async () => {
     const provider = buildProvider();
-    const result = await provider.sendMessage({ to: "parent@example.com", subject: "Your EduBell code", text: "123456" });
+    const result = await provider.sendMessage({ to: "parent@example.com", subject: "Your EduBell code", text: "123456", html: "<p>123456</p>" });
 
     expect(sendMailCalls).toEqual([
       {
@@ -75,6 +75,7 @@ describe("SmtpEmailProvider", () => {
         to: "parent@example.com",
         subject: "Your EduBell code",
         text: "123456",
+        html: "<p>123456</p>",
       },
     ]);
     expect(result).toEqual({ providerMessageId: "<fake-message-id@edubell360.com>" });
