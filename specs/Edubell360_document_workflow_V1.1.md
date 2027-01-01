@@ -429,7 +429,8 @@ recognise it. Gmail decides whether to show "Copy code"; there is no setting for
 
 **Layout**
 
-- Four text sizes only: 32, 20, 16 and 13.
+- Four text sizes only: 24 for page titles, 18 for section titles and the title on Event
+  details, 16 for text and the "Up next" title, and 13 for small print.
 - Spacing on an 8-point grid, plus 4 inside a component.
 - Home opens with a full-width hero showing what is next, with soft ambient light behind
   every screen.
@@ -510,4 +511,4 @@ Run on 1 and 2 January 2027 against this version of the code:
 - The loading screens, and the fixes to dates described in §9 and §13, on a real iPhone.
 
 **Released:** TestFlight build 14 (2 January 2027) has everything here except the app's part of
-those date fixes. They need the next build.
+those date fixes and the smaller text sizes in §13. They need the next build.
