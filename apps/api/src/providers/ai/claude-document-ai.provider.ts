@@ -115,6 +115,18 @@ function isRetryableAnthropicError(error: unknown): boolean {
   return error instanceof Anthropic.APIConnectionError;
 }
 
+/// Anthropic-compatible local servers (Ollama, via ANTHROPIC_BASE_URL) ignore a
+/// forced tool_choice and answer with the tool input as JSON text instead.
+function parseToolInputFromText(content: Anthropic.Messages.ContentBlock[]): unknown {
+  const text = content.find((block): block is Anthropic.Messages.TextBlock => block.type === "text")?.text;
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  } catch {
+    return undefined;
+  }
+}
+
 /// Real DocumentAIProvider implementation (brief §10). The only class in
 /// apps/api allowed to import the Anthropic SDK directly — this is now the
 /// document-pipeline's call site (Phase 0 decision: Node/TypeScript, not
@@ -186,7 +198,7 @@ export class ClaudeDocumentAiProvider implements DocumentAIProvider {
     }
 
     const toolUse = response.content.find((block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use");
-    const raw = toolUse?.input ?? {
+    const raw = toolUse?.input ?? parseToolInputFromText(response.content) ?? {
       is_academic: false,
       language: request.context.language ?? "en",
       doc_type: "not_academic",
