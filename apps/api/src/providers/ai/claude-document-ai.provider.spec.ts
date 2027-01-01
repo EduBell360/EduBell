@@ -34,4 +34,12 @@ describe("ClaudeDocumentAiProvider", () => {
     const result = await providerReturning([{ type: "text", text: "sorry" }]).extract(request);
     expect(result.needs_escalation_reason).toBe("no tool_use block in response");
   });
+
+  // Sonnet 5.5 (the escalation model) answers a forced tool_choice with a 400.
+  it("does not force the tool call", async () => {
+    const provider = providerReturning([{ type: "tool_use", input: payload }]);
+    await provider.extract(request);
+    const { create } = (provider as unknown as { client: { messages: { create: jest.Mock } } }).client.messages;
+    expect(create.mock.calls[0][0].tool_choice).toEqual({ type: "auto" });
+  });
 });

@@ -16,6 +16,8 @@ const MAX_TOKENS = 16000;
 
 const TOOL_NAME = "record_extraction";
 
+const TOOL_INSTRUCTION = `Always answer with exactly one ${TOOL_NAME} tool call, including when the document is not academic or has no items. Do not answer in text.`;
+
 /// Hand-authored JSON Schema mirroring document-extraction-schema.ts's Zod
 /// schema exactly, same convention as the Python worker's schema.py (a
 /// parallel hand-authored dict, not derived via a codegen dependency).
@@ -177,7 +179,7 @@ export class ClaudeDocumentAiProvider implements DocumentAIProvider {
         client.messages.create({
           model,
           max_tokens: MAX_TOKENS,
-          system: [{ type: "text", text: EXTRACTION_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+          system: [{ type: "text", text: `${EXTRACTION_SYSTEM_PROMPT}\n\n${TOOL_INSTRUCTION}`, cache_control: { type: "ephemeral" } }],
           tools: [
             {
               name: TOOL_NAME,
@@ -186,7 +188,9 @@ export class ClaudeDocumentAiProvider implements DocumentAIProvider {
               cache_control: { type: "ephemeral" },
             },
           ],
-          tool_choice: { type: "tool", name: TOOL_NAME },
+          // Current Sonnet and Opus models reject a forced tool with a 400, so
+          // TOOL_INSTRUCTION asks for the call instead.
+          tool_choice: { type: "auto" },
           messages: [{ role: "user", content }],
         }),
       { isRetryableError: isRetryableAnthropicError },
