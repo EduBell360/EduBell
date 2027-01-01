@@ -11,6 +11,14 @@ import type { ReviewQuestionResponseDto } from "./dto/review-question-response.d
 // tunable threshold like the Q2 dedup thresholds.
 const SCHOOL_DEFAULT_MATCHING_ANSWER_THRESHOLD = 3;
 
+const IST_ISO_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+
+/// App builds up to 14 answer with the picked moment in UTC, which before
+/// 5:30 AM in India is still the previous day.
+function calendarDate(date: string): Date {
+  return new Date(date.includes("T") ? IST_ISO_DATE.format(new Date(date)) : date);
+}
+
 function sameStringSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const setB = new Set(b);
@@ -65,7 +73,7 @@ export class ReviewQuestionsService {
       await this.prisma.familyItem.update({ where: { id: familyItem.id }, data: { childId: dto.childId } });
     } else if (question.questionType === ReviewQuestionType.DATE) {
       if (!dto.date) throw new BadRequestException("date is required to answer a DATE review question.");
-      await this.prisma.familyItem.update({ where: { id: familyItem.id }, data: { dateStart: new Date(dto.date) } });
+      await this.prisma.familyItem.update({ where: { id: familyItem.id }, data: { dateStart: calendarDate(dto.date), ...(dto.time ? { time: dto.time } : {}) } });
     } else if (question.questionType === ReviewQuestionType.SECTION_LABEL) {
       if (!dto.resolvedGrades || dto.resolvedGrades.length === 0) {
         throw new BadRequestException("resolvedGrades is required to answer a SECTION_LABEL review question.");

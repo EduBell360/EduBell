@@ -66,3 +66,11 @@ describe("FamilyItemsService.review", () => {
     expect((await prisma.familyItem.findUnique({ where: { id: mine.id } }))?.reviewStatus).toBe("PENDING_REVIEW");
   });
 });
+
+describe("FamilyItemsService.create", () => {
+  it("keeps what to bring and what the parent must do", async () => {
+    const { service } = await setup();
+    const created = await service.create("me", { itemType: "event", title: "Trip", requirements: ["Water bottle"], parentAction: "Sign the form" });
+    expect(created).toMatchObject({ requirements: ["Water bottle"], parentAction: "Sign the form", reviewStatus: "CONFIRMED", uploadId: null });
+  });
+});
