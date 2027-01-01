@@ -51,12 +51,20 @@ export class OtpChallengeService {
       }),
     ]);
 
+    const expiry = `This code expires in ${Math.round(ttlSeconds / 60)} minutes. If you did not request it, you can safely ignore this email.`;
     await Promise.all([
       this.otpProvider.sendOTP(phoneNumber, code),
       this.emailProvider.sendMessage({
         to: email,
-        subject: "Your EduBell verification code",
-        text: `Your EduBell verification code is ${code}. It expires in ${Math.round(ttlSeconds / 60)} minutes.`,
+        // Gmail offers "Copy code" by spotting the code itself (there is no
+        // markup for it), so keep it in the subject and alone on its line.
+        subject: `Your EduBell verification code: ${code}`,
+        text: `Your EduBell verification code is:\n\n${code}\n\n${expiry}`,
+        html:
+          `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:24px;color:#1f2937">` +
+          `<p>Your EduBell verification code is:</p>` +
+          `<p style="font-size:32px;line-height:40px;font-weight:bold;letter-spacing:4px">${code}</p>` +
+          `<p>${expiry}</p></div>`,
       }),
     ]);
   }

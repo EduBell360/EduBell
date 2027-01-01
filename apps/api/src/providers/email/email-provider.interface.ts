@@ -8,6 +8,8 @@ export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
+  /// Optional HTML version; `text` stays the fallback.
+  html?: string;
   /// Set by the Support module so support@edubell360.com can reply straight
   /// to the parent's given contact email — never the sole recipient.
   replyTo?: string;
