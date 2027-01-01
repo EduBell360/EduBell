@@ -20,6 +20,7 @@ process.env.WHATSAPP_PROVIDER = "console";
 process.env.PUSH_PROVIDER = "console";
 process.env.AUTH_MODE = "local";
 process.env.NODE_ENV = "test";
+process.env.RATE_LIMIT_MAX = "1000"; // waitFor() polls far faster than a real client
 // The "Admin access" critical flow (spec §61 #19) needs a known allow-
 // listed email — the e2e spec registers an account with exactly this
 // address to exercise AdminGuard for real, rather than mocking it out.

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
-import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post } from "@nestjs/common";
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
 import { UploadsService } from "./uploads.service";
@@ -28,6 +28,13 @@ export class UploadsController {
   @ApiOkResponse({ type: UploadResponseDto })
   findOne(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<UploadResponseDto> {
     return this.uploadsService.findOneForAccount(account.id, id);
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  remove(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<void> {
+    return this.uploadsService.remove(account.id, id);
   }
 
   @Post("request")

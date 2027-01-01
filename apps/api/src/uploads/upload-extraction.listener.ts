@@ -231,6 +231,10 @@ export class UploadExtractionListener implements OnModuleInit {
     schoolId: string | null,
     childIdHint: string | null,
   ): Promise<number> {
+    // The parent may have deleted the document while it was being read.
+    const current = await this.prisma.upload.findUnique({ where: { id: uploadId } });
+    if (!current || current.deletedAt) return 0;
+
     const createdCount = await this.createFamilyItems(uploadId, accountId, items, possiblyCutOff, children, schoolId, childIdHint);
 
     await this.prisma.upload.update({ where: { id: uploadId }, data: { status: UploadStatus.REVIEW_REQUIRED } });
