@@ -6,8 +6,8 @@ async function setup() {
   const prisma = new FakePrismaService();
   const service = new FamilyItemsService(prisma as never, {} as never);
   const child = await prisma.child.create({ data: { accountId: "me", deletedAt: null } as never });
-  const item = (accountId = "me") =>
-    prisma.familyItem.create({ data: { accountId, childId: null, canonicalItemId: null, reviewStatus: "PENDING_REVIEW", deletedAt: null } as never });
+  const item = (accountId = "me", reviewStatus = "PENDING_REVIEW") =>
+    prisma.familyItem.create({ data: { accountId, childId: null, canonicalItemId: null, mergedIntoId: null, reviewStatus, deletedAt: null } as never });
   const ask = (familyItemId: string, questionType: string) =>
     prisma.reviewQuestion.create({ data: { familyItemId, questionType, status: "OPEN" } as never });
   return { prisma, service, child, item, ask };
@@ -39,5 +39,30 @@ describe("FamilyItemsService.assignChild", () => {
     const { prisma, service, item } = await setup();
     const stranger = await prisma.child.create({ data: { accountId: "other", deletedAt: null } as never });
     await expect(service.assignChild("me", [(await item()).id], stranger.id)).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe("FamilyItemsService.review", () => {
+  it("approves waiting and rejected items, but not one with an open question", async () => {
+    const { service, item, ask } = await setup();
+    const [waiting, rejected, questioned] = [await item(), await item("me", "REJECTED"), await item()];
+    await ask(questioned.id, "DATE");
+
+    const result = await service.review("me", [waiting.id, rejected.id, questioned.id], "approve");
+    expect(result.map((i) => i.reviewStatus)).toEqual(["CONFIRMED", "CONFIRMED", "PENDING_REVIEW"]);
+  });
+
+  it("rejects waiting items, never an approved one", async () => {
+    const { service, item } = await setup();
+    const [waiting, approved] = [await item(), await item("me", "CONFIRMED")];
+    const result = await service.review("me", [waiting.id, approved.id], "reject");
+    expect(result.map((i) => i.reviewStatus)).toEqual(["REJECTED", "CONFIRMED"]);
+  });
+
+  it("changes nothing when one item belongs to another family", async () => {
+    const { prisma, service, item } = await setup();
+    const [mine, theirs] = [await item(), await item("other")];
+    await expect(service.review("me", [mine.id, theirs.id], "approve")).rejects.toThrow(NotFoundException);
+    expect((await prisma.familyItem.findUnique({ where: { id: mine.id } }))?.reviewStatus).toBe("PENDING_REVIEW");
   });
 });
