@@ -185,6 +185,32 @@ export class FamilyItemsService {
     return Promise.all(itemIds.map((id) => this.findOneForAccount(accountId, id)));
   }
 
+  /// Approves or rejects several items at once. An item with an open question
+  /// can't be approved and is left as it is, like confirm(). Approving also
+  /// brings back an item rejected by mistake; an approved one is never rejected.
+  async review(accountId: string, itemIds: string[], decision: "approve" | "reject"): Promise<FamilyItemResponseDto[]> {
+    const items: FamilyItemRow[] = [];
+    for (const id of itemIds) items.push(await this.findOwned(accountId, id));
+
+    if (decision === "approve") {
+      const ready = (await this.attachOpenQuestionFlags(items)).filter((i) => !i.hasOpenQuestions).map((i) => i.id);
+      await this.prisma.familyItem.updateMany({
+        where: {
+          id: { in: ready },
+          reviewStatus: { in: [FamilyItemReviewStatus.PENDING_REVIEW, FamilyItemReviewStatus.REJECTED] },
+          mergedIntoId: null,
+        },
+        data: { reviewStatus: FamilyItemReviewStatus.CONFIRMED, rejectionReason: null },
+      });
+    } else {
+      await this.prisma.familyItem.updateMany({
+        where: { id: { in: itemIds }, reviewStatus: FamilyItemReviewStatus.PENDING_REVIEW },
+        data: { reviewStatus: FamilyItemReviewStatus.REJECTED, rejectionReason: "Not relevant" },
+      });
+    }
+    return Promise.all(itemIds.map((id) => this.findOneForAccount(accountId, id)));
+  }
+
   async reject(accountId: string, id: string, reason: string): Promise<FamilyItemResponseDto> {
     await this.findOwned(accountId, id);
     await this.prisma.familyItem.update({
