@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { IsArray, IsISO8601, IsOptional, IsString, IsUUID } from "class-validator";
+import { IsArray, IsISO8601, IsOptional, IsString, IsUUID, Matches } from "class-validator";
 
 /// One DTO covering all three brief §16/D26 review-question types (CHILD,
 /// DATE, SECTION_LABEL) — only the field matching the question's own
@@ -16,6 +16,11 @@ export class AnswerReviewQuestionDto {
   @IsOptional()
   @IsISO8601()
   date?: string;
+
+  @ApiPropertyOptional({ example: "09:30", description: "Time for a DATE question, if the parent gave one." })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "time must be HH:mm" })
+  time?: string;
 
   @ApiPropertyOptional({ type: [String], description: "Required to answer a SECTION_LABEL question." })
   @IsOptional()

@@ -132,9 +132,10 @@ export class UploadExtractionListener implements OnModuleInit {
     try {
       // L5 result cache (brief §8): same bytes + prompt version + model
       // already extracted once — reuse it rather than calling Claude again.
+      // The second reading wins: it exists because the first wasn't good enough.
       const cached = await this.prisma.extractionRun.findFirst({
-        where: { contentHash: upload.contentHash, promptVersion: EXTRACTION_PROMPT_VERSION, model: this.config.get("CLAUDE_MODEL"), escalated: false },
-        orderBy: { createdAt: "desc" },
+        where: { contentHash: upload.contentHash, promptVersion: EXTRACTION_PROMPT_VERSION, model: { in: [this.config.get("CLAUDE_MODEL"), this.config.get("CLAUDE_ESCALATION_MODEL")] } },
+        orderBy: { escalated: "desc" },
       });
 
       if (cached) {

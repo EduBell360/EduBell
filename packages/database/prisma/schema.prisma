@@ -520,8 +520,8 @@ model ExtractionRun {
 
   @@index([uploadId])
   @@index([canonicalDocumentId])
-  // L5 cache lookup (brief §8): reuse the most recent non-escalated run for
-  // the same bytes + prompt + model instead of calling Claude again.
+  // L5 cache lookup (brief §8): reuse the escalated run if there is one, else
+  // the first, for the same bytes + prompt + model instead of calling Claude again.
   @@index([contentHash, promptVersion, model])
   @@map("extraction_runs")
 }
