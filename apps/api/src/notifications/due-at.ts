@@ -9,7 +9,7 @@ const TIME_PATTERN = /(\d{1,2}):(\d{2})\s*(am|pm)?/i;
 // if it were the circular's own stated time.
 const DEFAULT_HOUR = 8;
 
-function parseTimeOfDay(time: string | null): { hours: number; minutes: number } | null {
+export function parseTimeOfDay(time: string | null): { hours: number; minutes: number } | null {
   if (!time) return null;
   const match = TIME_PATTERN.exec(time);
   if (!match) return null;
