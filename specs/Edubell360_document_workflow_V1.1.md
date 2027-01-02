@@ -515,7 +515,7 @@ the same drawing.
 | Document being read, or shared file uploading | The ringing bell |
 | Saving with a button | A small ring spinner inside the button |
 | Home, Inbox, Calendar, History or the review list can't load | A message and **Try again**, never an empty list |
-| The server can't be reached when opening the app | After 30 seconds, a message with **Try again** and **Log out** |
+| The server can't be reached when opening the app | After 30 seconds, a message with **Try again** and **Log out**. The app keeps trying and opens by itself once the server answers |
 
 Only the server rejecting the session signs a parent out; a slow or missing connection never
 does. With Reduce Motion on, the bell and skeletons stay still and the ring spinner shows that
@@ -559,4 +559,4 @@ Run on 1 and 2 January 2027 against this version of the code:
 - The shared event card (§13) on Android.
 - The loading screens, and the fixes to dates described in §9 and §13, on a real iPhone.
 
-**Released:** TestFlight build 16 (2 January 2027) has everything here.
+**Released:** TestFlight build 17 (2 January 2027) has everything here.

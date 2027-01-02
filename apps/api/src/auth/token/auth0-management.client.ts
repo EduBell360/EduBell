@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { Injectable, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
 import * as jwt from "jsonwebtoken";
 import jwksClient from "jwks-rsa";
@@ -182,6 +182,11 @@ export class Auth0ManagementClient {
         client_secret: this.config.get("AUTH0_CLIENT_SECRET"),
       }),
     });
+    // The app signs the parent out on a 401, so an Auth0 outage or rate limit
+    // must not look like a refused token.
+    if (response.status >= 500 || response.status === 429) {
+      throw new ServiceUnavailableException("Sign-in service is unavailable. Please try again.");
+    }
     if (!response.ok) {
       throw new UnauthorizedException("Invalid or expired refresh token.");
     }
