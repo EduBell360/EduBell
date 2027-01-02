@@ -1,0 +1,19 @@
+# Findings checked by hand on 2 January 2027; none is a secret. Each line silences
+# one finding in one commit, so the same mistake elsewhere still fails.
+
+# A test's made-up key; its content is the word "fake".
+564bdd496f7bcdf5368fdbab28afa672eba911ff:apps/api/src/providers/push/fcm-apns.provider.spec.ts:private-key:41
+114deeea01edfd4f4a739273f15d5538e6351cd3:apps/api/src/providers/push/fcm-apns.provider.spec.ts:private-key:41
+
+# Auth0 native client ID: public, it ships inside the app.
+564bdd496f7bcdf5368fdbab28afa672eba911ff:apps/mobile/app.json:generic-api-key:46
+40e9e3fcdde242f900a12ac1e218647667b40e26:apps/mobile/app.json:generic-api-key:45
+f4d8077e0e9eb244ccf58b0f16969848e2493aca:apps/mobile/app.json:generic-api-key:32
+
+# App Store Connect issuer ID: names the account, useless without the key file.
+564bdd496f7bcdf5368fdbab28afa672eba911ff:apps/mobile/eas.json:generic-api-key:34
+40e9e3fcdde242f900a12ac1e218647667b40e26:apps/mobile/eas.json:generic-api-key:33
+
+# Azure's built-in "Key Vault Secrets User" role ID, the same for every customer.
+564bdd496f7bcdf5368fdbab28afa672eba911ff:infrastructure/azure/main.bicep:generic-api-key:387
+8e2363fe67498e27154fc65ba3853f0a2f0e481b:infrastructure/azure/main.bicep:generic-api-key:160

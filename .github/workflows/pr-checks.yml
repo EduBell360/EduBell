@@ -78,7 +78,7 @@ jobs:
   e2e-tests:
     runs-on: ubuntu-latest
     # Integration tests (spec §60/§61) — the one job that genuinely needs a
-    # live Postgres, provided as a service container rather than a
+    # live Postgres and virus scanner, provided as service containers rather than a
     # dependency on any external environment (spec §62: "do not require
     # developers to deploy to Azure for local development" applies just as
     # much to CI as to a laptop).
@@ -93,6 +93,13 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U edubell"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      # Uploads are scanned for real. Same image as docker-compose.yml.
+      clamav:
+        image: clamav/clamav:1.4-debian
+        ports: ["3310:3310"]
+        options: >-
+          --health-cmd clamdcheck.sh
+          --health-interval 5s --health-timeout 10s --health-retries 36
     env:
       DATABASE_URL: postgresql://edubell:edubell@localhost:5432/edubell_e2e
       JWT_DEV_SECRET: ci-e2e-secret-never-used-outside-this-job
@@ -106,7 +113,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @edubell/database exec prisma generate --schema=prisma/schema.prisma
       - run: pnpm --filter @edubell/database exec prisma migrate deploy --schema=prisma/schema.prisma
-      - run: pnpm --filter api build
+      # Builds the workspace packages the API imports too; `pnpm --filter` doesn't.
+      - run: pnpm exec turbo run build --filter=@edubell/api
       - run: pnpm --filter api test:e2e
 
   security-scan:
@@ -115,11 +123,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # Secret scanning (spec §60) — scans the PR's diff for hardcoded
-      # credentials before they ever reach main.
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Secret scanning (spec §60), over the whole history. The gitleaks GitHub
+      # Action needs a paid licence for organisations; the CLI does not.
+      # Checked false alarms are listed in .gitleaksignore.
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact --verbose
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
