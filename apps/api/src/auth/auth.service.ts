@@ -104,16 +104,10 @@ export class AuthService {
       await this.prisma.accountMember.create({
         data: { accountId: account.id, role: "PRIMARY_GUARDIAN" },
       });
-    } else {
-      // Keeps a pre-existing account's email current if it was ever
-      // changed, and syncs auth0UserId the one time a pre-existing
-      // local-mode account authenticates for real.
-      const data: { auth0UserId?: string; email?: string } = {};
-      if (existingAccount.auth0UserId !== externalUserId) data.auth0UserId = externalUserId;
-      if (existingAccount.email !== resolved.email) data.email = resolved.email;
-      if (Object.keys(data).length > 0) {
-        await this.prisma.account.update({ where: { id: existingAccount.id }, data });
-      }
+    } else if (existingAccount.auth0UserId !== externalUserId) {
+      // Syncs auth0UserId the one time a pre-existing local-mode account
+      // authenticates for real.
+      await this.prisma.account.update({ where: { id: existingAccount.id }, data: { auth0UserId: externalUserId } });
     }
 
     return { accessToken, refreshToken, tokenType: "Bearer", expiresIn };
@@ -198,23 +192,19 @@ export class AuthService {
     }
   }
 
-  /// Both identifiers given (first-time signup that already supplied
-  /// both, or a returning parent being explicit) → used as-is. Only one
-  /// given → looked up against the existing account so the other side
-  /// doesn't need to be typed. No account found for a single identifier →
-  /// null, meaning the caller must ask for the missing one.
+  /// If either identifier belongs to an account, that account's own phone and
+  /// email are used, whatever else was typed: the same code goes to both, so
+  /// sending it to a typed email would let anyone who knows a parent's phone
+  /// number sign in as them. Identifiers are used as typed only for a new
+  /// account. Null means no account and only one identifier, so the caller
+  /// must ask for the other.
   private async resolveIdentifiers(phoneNumber?: string, email?: string): Promise<ResolvedIdentifiers | null> {
-    if (phoneNumber && email) {
-      return { phoneNumber, email };
+    const existing =
+      (phoneNumber && (await this.prisma.account.findUnique({ where: { phoneNumber } }))) ||
+      (email && (await this.prisma.account.findUnique({ where: { email } })));
+    if (existing) {
+      return { phoneNumber: existing.phoneNumber, email: existing.email };
     }
-    const existing = phoneNumber
-      ? await this.prisma.account.findUnique({ where: { phoneNumber } })
-      : email
-        ? await this.prisma.account.findUnique({ where: { email } })
-        : null;
-    if (!existing) {
-      return null;
-    }
-    return { phoneNumber: existing.phoneNumber, email: existing.email };
+    return phoneNumber && email ? { phoneNumber, email } : null;
   }
 }

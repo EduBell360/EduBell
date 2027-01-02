@@ -69,10 +69,11 @@ export class OtpChallengeService {
     ]);
   }
 
-  /// Verifies `code` against whichever of the (phoneNumber, EMAIL email)
-  /// challenge pair is still valid — a parent who only checked their email
-  /// (or only their SMS) still succeeds, since both rows share the same
-  /// code. Throws UnauthorizedException with a deliberately generic message
+  /// Verifies `code` against the latest (phoneNumber, email) challenge pair. A
+  /// parent who only checked their email (or only their SMS) still succeeds,
+  /// since both rows share the same code. Both rows must come from one request:
+  /// otherwise the code for this phone was also sent to some other email.
+  /// Throws UnauthorizedException with a deliberately generic message
   /// on any failure (unknown identifier, expired, wrong code, too many
   /// attempts) — never reveal which case it was. On success, both rows are
   /// consumed together so the other channel's copy can't be replayed later.
@@ -91,33 +92,23 @@ export class OtpChallengeService {
       }),
     ]);
 
-    const candidates = [phoneChallenge, emailChallenge].filter((c): c is OtpChallengeRow => c !== null);
-    if (candidates.length === 0) {
+    if (!phoneChallenge || !emailChallenge || phoneChallenge.codeHash !== emailChallenge.codeHash) {
+      throw genericError();
+    }
+    const pair: OtpChallengeRow[] = [phoneChallenge, emailChallenge];
+    if (pair.some((c) => c.attemptCount >= maxAttempts)) {
       throw genericError();
     }
 
-    const unlocked = candidates.filter((c) => c.attemptCount < maxAttempts);
-    if (unlocked.length === 0) {
-      throw genericError();
-    }
-
-    let matched = false;
-    for (const candidate of unlocked) {
-      if (await bcrypt.compare(code, candidate.codeHash)) {
-        matched = true;
-        break;
-      }
-    }
-
-    if (!matched) {
+    if (!(await bcrypt.compare(code, phoneChallenge.codeHash))) {
       await Promise.all(
-        unlocked.map((c) => this.prisma.otpChallenge.update({ where: { id: c.id }, data: { attemptCount: { increment: 1 } } })),
+        pair.map((c) => this.prisma.otpChallenge.update({ where: { id: c.id }, data: { attemptCount: { increment: 1 } } })),
       );
       throw genericError();
     }
 
     await Promise.all(
-      candidates.map((c) => this.prisma.otpChallenge.update({ where: { id: c.id }, data: { consumedAt: new Date() } })),
+      pair.map((c) => this.prisma.otpChallenge.update({ where: { id: c.id }, data: { consumedAt: new Date() } })),
     );
   }
 

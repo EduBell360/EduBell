@@ -461,6 +461,10 @@ The Timeline's Type filter lists all 15.
 A time appears only if the circular gave one. Several pages of one circular send one
 "events ready" notification while earlier pages still wait for review.
 
+**Who gets the code.** If the phone or email typed belongs to an account, the code goes only to
+that account's own phone and email, whatever else was typed. Signing in never changes an
+account's email. A code opens an account only if its phone and email were sent it together.
+
 **Sign-in email.** The code is in the subject and alone on its own line, so Gmail can
 recognise it. Gmail decides whether to show "Copy code"; there is no setting for it.
 
