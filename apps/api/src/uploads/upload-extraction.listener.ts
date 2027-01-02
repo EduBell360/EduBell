@@ -15,6 +15,7 @@ import { EXTRACTION_PROMPT_VERSION } from "../providers/ai/prompts/extraction-pr
 import { NotificationsService } from "../notifications/notifications.service";
 import { extractWithEscalation } from "./extraction-orchestrator";
 import { extractPdfTextLayer } from "./pdf-text-extractor";
+import { familyParents } from "../common/family-parents";
 import { maskPii } from "./pii-masker";
 import { matchChildForItemWithHint, type FamilyChildLite, type SchoolSectionDefault } from "./item-child-matcher";
 import { deriveAccountSchoolId } from "./account-school";
@@ -98,8 +99,12 @@ export class UploadExtractionListener implements OnModuleInit {
     // an active, granted consent record rather than assumed. Checked here
     // (not earlier at requestUpload/confirmUpload) so a parent who withdraws
     // consent between confirming an upload and it reaching this queue still
-    // has it honored.
-    if (!(await this.consent.hasActiveConsent(upload.accountId, DOCUMENT_AI_PROCESSING_CONSENT_TYPE))) {
+    // has it honored. Either parent withdrawing stops it for the family.
+    const parents = await familyParents(this.prisma, upload.accountId);
+    const consents = await Promise.all(
+      [upload.accountId, ...parents.map((p) => p.id)].map((id) => this.consent.hasActiveConsent(id, DOCUMENT_AI_PROCESSING_CONSENT_TYPE)),
+    );
+    if (consents.includes(false)) {
       this.logger.warn(`[upload ${uploadId}] Account has no active AI-processing consent — not processing.`);
       await this.prisma.upload.update({
         where: { id: uploadId },
@@ -108,7 +113,6 @@ export class UploadExtractionListener implements OnModuleInit {
       return;
     }
 
-    const account = await this.prisma.account.findUnique({ where: { id: upload.accountId } });
     const childRows = await this.prisma.child.findMany({ where: { accountId: upload.accountId, deletedAt: null } });
     const children: FamilyChildLite[] = childRows.map((c) => ({ id: c.id, grade: c.grade, section: c.section }));
     const schoolId = deriveAccountSchoolId(childRows);
@@ -142,7 +146,7 @@ export class UploadExtractionListener implements OnModuleInit {
         this.logger.log(`[upload ${uploadId}] L5 cache hit (contentHash ${upload.contentHash.slice(0, 8)}…).`);
         finalResult = cached.resultJson as unknown as DocumentExtractionResponse;
       } else {
-        const request = await this.buildExtractionRequest(upload, childRows, account?.displayName ?? null);
+        const request = await this.buildExtractionRequest(upload, childRows, parents.flatMap((p) => p.displayName ?? []));
         const { final, runs } = await extractWithEscalation(this.aiProvider, request, this.config.get("EXTRACTION_CONFIDENCE_ESCALATION_MIN"));
         for (const run of runs) {
           // eslint-disable-next-line no-await-in-loop -- at most 2 runs (base + one escalation), order matters for audit trail
@@ -265,12 +269,12 @@ export class UploadExtractionListener implements OnModuleInit {
   private async buildExtractionRequest(
     upload: { id: string; rawText: string | null; storageKeyProcessing: string | null; mimeType: string | null },
     children: Array<{ firstName: string; lastName: string | null }>,
-    parentDisplayName: string | null,
+    parentNames: string[],
   ): Promise<DocumentExtractionRequest> {
     const context = { knownChildren: children.map((c) => c.firstName) };
 
     if (upload.rawText) {
-      return { promptVersion: EXTRACTION_PROMPT_VERSION, text: maskPii(upload.rawText, children, parentDisplayName), context };
+      return { promptVersion: EXTRACTION_PROMPT_VERSION, text: maskPii(upload.rawText, children, parentNames), context };
     }
 
     if (!upload.storageKeyProcessing) {
@@ -282,7 +286,7 @@ export class UploadExtractionListener implements OnModuleInit {
     if (upload.mimeType === "application/pdf") {
       const pdfText = await extractPdfTextLayer(buffer);
       if (pdfText.hasUsableTextLayer) {
-        return { promptVersion: EXTRACTION_PROMPT_VERSION, text: maskPii(pdfText.text, children, parentDisplayName), context };
+        return { promptVersion: EXTRACTION_PROMPT_VERSION, text: maskPii(pdfText.text, children, parentNames), context };
       }
       // No usable text layer — brief §5 stage 4's "render to images / use
       // image directly" branch; Claude reads the PDF bytes natively

@@ -1,5 +1,6 @@
 import {
   AccountStatus,
+  FamilyRelation,
   ChildStatus,
   FamilyItemCategory,
   FamilyItemReviewStatus,
@@ -20,6 +21,7 @@ export interface Account {
   id: string;
   phoneNumber: string;
   displayName: string | null;
+  relation: FamilyRelation | null;
   email: string;
   status: AccountStatus;
   createdAt: string;

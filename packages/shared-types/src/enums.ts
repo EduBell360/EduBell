@@ -12,6 +12,18 @@ export enum ChildStatus {
   ARCHIVED = "ARCHIVED",
 }
 
+/// What an adult is to the family's children.
+export enum FamilyRelation {
+  FATHER = "FATHER",
+  MOTHER = "MOTHER",
+  GRANDFATHER = "GRANDFATHER",
+  GRANDMOTHER = "GRANDMOTHER",
+  UNCLE = "UNCLE",
+  AUNT = "AUNT",
+  GUARDIAN = "GUARDIAN",
+  OTHER = "OTHER",
+}
+
 export enum AccountStatus {
   ACTIVE = "ACTIVE",
   SUSPENDED = "SUSPENDED",

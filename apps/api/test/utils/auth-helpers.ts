@@ -26,8 +26,8 @@ export async function verifyAlreadyRequestedOtp(
   phoneNumber: string,
   email: string,
 ): Promise<{ accessToken: string }> {
-  const code = otpCodes.get(phoneNumber);
-  if (!code) throw new Error(`No OTP code captured for ${phoneNumber}`);
+  const code = otpCodes.get(email);
+  if (!code) throw new Error(`No OTP code captured for ${email}`);
 
   const verifyResponse = await request(app.getHttpServer())
     .post("/api/v1/auth/otp/verify")

@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { AccountStatus } from "@edubell/shared-types";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { AccountStatus, type FamilyRelation } from "@edubell/shared-types";
 import { PrismaService } from "../database/prisma.service";
 import { ChildrenService } from "../children/children.service";
 import { UploadsService } from "../uploads/uploads.service";
+import { OtpChallengeService } from "../auth/otp/otp-challenge.service";
 import { AuditLogService } from "../audit/audit-log.service";
 import type { UpdateParentDto } from "./dto/update-parent.dto";
 import type { ParentProfileDto } from "./dto/parent-profile.dto";
@@ -19,6 +20,7 @@ export class ParentsService {
     private readonly childrenService: ChildrenService,
     private readonly uploadsService: UploadsService,
     private readonly auditLog: AuditLogService,
+    private readonly otpChallenges: OtpChallengeService,
   ) {}
 
   async getSelf(accountId: string): Promise<ParentProfileDto> {
@@ -39,16 +41,20 @@ export class ParentsService {
     }
 
     // Only build keys the DTO actually supplied — a PATCH that omits
-    // displayName/email must leave them untouched, not overwrite with
-    // undefined. Only fields present on UpdateParentDto can ever be written
+    // displayName must leave it untouched, not overwrite with undefined. Only fields present on UpdateParentDto can ever be written
     // here — phoneNumber/status/auth0UserId are not settable via this
     // endpoint, by construction of the DTO (spec §51, Business Rule 14).
-    const data: { displayName?: string; email?: string } = {};
+    const data: { displayName?: string; relation?: FamilyRelation } = {};
     if (dto.displayName !== undefined) {
       data.displayName = dto.displayName;
     }
-    if (dto.email !== undefined) {
-      data.email = dto.email;
+    if (dto.relation !== undefined) {
+      data.relation = dto.relation;
+    }
+    // The email signs the parent in, so a new one has to be proved first. App
+    // versions up to build 18 send the current email along with the name.
+    if (dto.email !== undefined && dto.email !== account.email) {
+      throw new BadRequestException(["To change your email, update EduBell to the latest version."]);
     }
 
     const updated = await this.prisma.account.update({
@@ -96,10 +102,30 @@ export class ParentsService {
     });
   }
 
+  async requestEmailChange(email: string): Promise<void> {
+    await this.otpChallenges.requestEmailChallenge(email);
+  }
+
+  /// Says an email is taken only to someone who has proved they can read it.
+  async confirmEmailChange(accountId: string, email: string, code: string): Promise<ParentProfileDto> {
+    // Not a 401: the app answers those by renewing the session and trying again.
+    await this.otpChallenges.verifyEmailChallenge(email, code).catch(() => {
+      throw new BadRequestException(["That code is wrong or has expired."]);
+    });
+    const holder = await this.prisma.account.findUnique({ where: { email } });
+    if (holder && holder.id !== accountId) {
+      throw new BadRequestException(["Another EduBell account already uses this email."]);
+    }
+    const updated = await this.prisma.account.update({ where: { id: accountId }, data: { email } });
+    await this.auditLog.record({ actorType: "PARENT", actorId: accountId, action: "EMAIL_CHANGED", entityType: "Account", entityId: accountId });
+    return this.toProfileDto(updated);
+  }
+
   private toProfileDto(account: {
     id: string;
     phoneNumber: string;
     displayName: string | null;
+    relation?: string | null;
     email: string | null;
     status: string;
     createdAt: Date;
@@ -108,6 +134,7 @@ export class ParentsService {
       id: account.id,
       phoneNumber: account.phoneNumber,
       displayName: account.displayName,
+      relation: (account.relation ?? null) as FamilyRelation | null,
       email: account.email,
       status: account.status,
       createdAt: account.createdAt,

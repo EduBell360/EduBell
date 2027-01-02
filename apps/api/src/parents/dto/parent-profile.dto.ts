@@ -1,4 +1,5 @@
 import { ApiProperty } from "@nestjs/swagger";
+import { FamilyRelation } from "@edubell/shared-types";
 
 /// The only shape a parent's own profile ever leaves the API as — never the
 /// raw Prisma `Account` row (spec §51: "Do not expose database entities
@@ -14,6 +15,9 @@ export class ParentProfileDto {
 
   @ApiProperty({ example: "Priya Sharma", nullable: true })
   displayName!: string | null;
+
+  @ApiProperty({ enum: FamilyRelation, nullable: true })
+  relation!: FamilyRelation | null;
 
   @ApiProperty({ example: "priya@example.com", nullable: true })
   email!: string | null;

@@ -43,6 +43,7 @@ export class JwtAuthGuard implements CanActivate {
 
     request.account = {
       id: account.id,
+      familyId: account.familyId ?? account.id,
       auth0UserId: account.auth0UserId,
       phoneNumber: account.phoneNumber,
       email: account.email,

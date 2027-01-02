@@ -28,13 +28,13 @@ export class FamilyItemsController {
   @Get("family-items")
   @ApiOkResponse({ type: FamilyItemResponseDto, isArray: true })
   findAll(@CurrentAccount() account: AccountContext, @Query("uploadId") uploadId?: string): Promise<FamilyItemResponseDto[]> {
-    return this.familyItemsService.findAllForAccount(account.id, uploadId);
+    return this.familyItemsService.findAllForAccount(account.familyId, uploadId);
   }
 
   @Get("family-items/:id")
   @ApiOkResponse({ type: FamilyItemResponseDto })
   findOne(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.findOneForAccount(account.id, id);
+    return this.familyItemsService.findOneForAccount(account.familyId, id);
   }
 
   /// EduBell-Mobile's manual "Add Event" form — the one creation path with
@@ -42,19 +42,19 @@ export class FamilyItemsController {
   @Post("family-items")
   @ApiOkResponse({ type: FamilyItemResponseDto })
   create(@CurrentAccount() account: AccountContext, @Body() dto: CreateFamilyItemDto): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.create(account.id, dto);
+    return this.familyItemsService.create(account.familyId, dto);
   }
 
   @Post("family-items/assign-child")
   @ApiOkResponse({ type: FamilyItemResponseDto, isArray: true })
   assignChild(@CurrentAccount() account: AccountContext, @Body() dto: AssignChildDto): Promise<FamilyItemResponseDto[]> {
-    return this.familyItemsService.assignChild(account.id, dto.itemIds, dto.childId);
+    return this.familyItemsService.assignChild(account.familyId, dto.itemIds, dto.childId);
   }
 
   @Post("family-items/review")
   @ApiOkResponse({ type: FamilyItemResponseDto, isArray: true })
   review(@CurrentAccount() account: AccountContext, @Body() dto: ReviewFamilyItemsDto): Promise<FamilyItemResponseDto[]> {
-    return this.familyItemsService.review(account.id, dto.itemIds, dto.decision);
+    return this.familyItemsService.review(account.familyId, dto.itemIds, dto.decision);
   }
 
   @Patch("family-items/:id")
@@ -64,7 +64,7 @@ export class FamilyItemsController {
     @Param("id") id: string,
     @Body() dto: UpdateFamilyItemDto,
   ): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.update(account.id, id, dto);
+    return this.familyItemsService.update(account.familyId, id, dto);
   }
 
   /// Hard delete from the parent's point of view — EduBell-Mobile's
@@ -75,13 +75,13 @@ export class FamilyItemsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
   remove(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<void> {
-    return this.familyItemsService.remove(account.id, id);
+    return this.familyItemsService.remove(account.familyId, id);
   }
 
   @Post("family-items/:id/confirm")
   @ApiOkResponse({ type: FamilyItemResponseDto })
   confirm(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.confirm(account.id, id);
+    return this.familyItemsService.confirm(account.familyId, id);
   }
 
   @Post("family-items/:id/reject")
@@ -91,7 +91,7 @@ export class FamilyItemsController {
     @Param("id") id: string,
     @Body() dto: RejectFamilyItemDto,
   ): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.reject(account.id, id, dto.reason);
+    return this.familyItemsService.reject(account.familyId, id, dto.reason);
   }
 
   @Post("family-items/:id/merge")
@@ -101,19 +101,19 @@ export class FamilyItemsController {
     @Param("id") id: string,
     @Body() dto: MergeFamilyItemDto,
   ): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.merge(account.id, id, dto.mergeIntoId);
+    return this.familyItemsService.merge(account.familyId, id, dto.mergeIntoId);
   }
 
   @Post("family-items/:id/report-reuse")
   @ApiOkResponse({ type: FamilyItemResponseDto })
   reportReuse(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<FamilyItemResponseDto> {
-    return this.familyItemsService.reportReuse(account.id, id);
+    return this.familyItemsService.reportReuse(account.familyId, id);
   }
 
   @Get("review-questions")
   @ApiOkResponse({ type: ReviewQuestionResponseDto, isArray: true })
   findOpenQuestions(@CurrentAccount() account: AccountContext): Promise<ReviewQuestionResponseDto[]> {
-    return this.reviewQuestionsService.findOpenForAccount(account.id);
+    return this.reviewQuestionsService.findOpenForAccount(account.familyId);
   }
 
   @Patch("review-questions/:id")
@@ -123,6 +123,6 @@ export class FamilyItemsController {
     @Param("id") id: string,
     @Body() dto: AnswerReviewQuestionDto,
   ): Promise<ReviewQuestionResponseDto> {
-    return this.reviewQuestionsService.answer(account.id, id, dto);
+    return this.reviewQuestionsService.answer(account.familyId, id, dto);
   }
 }

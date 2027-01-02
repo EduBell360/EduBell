@@ -3,6 +3,7 @@ import { SchedulerRegistry } from "@nestjs/schedule";
 import { CronJob } from "cron";
 import { FamilyItemReviewStatus, NotificationChannel, NotificationJobStatus } from "@edubell/shared-types";
 import { AppConfigService } from "../config/app-config.service";
+import { familyParents } from "../common/family-parents";
 import { PrismaService } from "../database/prisma.service";
 import { EMAIL_PROVIDER, type EmailProvider } from "../providers/email/email-provider.interface";
 import { PUSH_PROVIDER, type PushNotificationProvider } from "../providers/push/push-provider.interface";
@@ -73,48 +74,54 @@ export class NotificationsService implements OnModuleInit {
   /// thing that tells them to. Reuses the same general PUSH-channel
   /// preference toggle as reminders, rather than adding a separate
   /// preference dimension for one more notification kind.
-  async notifyDocumentReadyForReview(accountId: string, uploadId: string, pendingCount: number): Promise<void> {
-    const account = await this.prisma.account.findUnique({ where: { id: accountId } });
-    if (!account || account.deletedAt || !account.pushToken || !account.pushPlatform) return;
-
-    const preference = await this.prisma.notificationPreference.findFirst({
-      where: { accountId, channel: NotificationChannel.PUSH },
-    });
-    if (preference && !preference.enabled) return;
-
+  async notifyDocumentReadyForReview(familyId: string, uploadId: string, pendingCount: number): Promise<void> {
     const upload = await this.prisma.upload.findUnique({ where: { id: uploadId } });
-    const result = await this.pushProvider.send({
-      deviceToken: account.pushToken,
-      platform: account.pushPlatform as "ios" | "android",
-      ...reviewPushCopy(pendingCount, upload?.originalFilename ?? null),
-      data: { uploadId },
-    });
+    for (const account of await this.pushRecipients(familyId)) {
+      const result = await this.pushProvider.send({
+        deviceToken: account.pushToken,
+        platform: account.pushPlatform,
+        ...reviewPushCopy(pendingCount, upload?.originalFilename ?? null),
+        data: { uploadId },
+      });
 
-    await this.prisma.notificationJob.create({
-      data: {
-        accountId,
-        channel: NotificationChannel.PUSH,
-        relatedFamilyItemId: null,
-        payloadSnapshot: { uploadId, pendingCount },
-        status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
-        providerMessageId: result.providerMessageId ?? null,
-        scheduledFor: new Date(),
-        sentAt: result.success ? new Date() : null,
-        errorMessage: result.success ? null : (result.error ?? "unknown error"),
-      },
-    });
+      await this.prisma.notificationJob.create({
+        data: {
+          accountId: account.id,
+          channel: NotificationChannel.PUSH,
+          relatedFamilyItemId: null,
+          payloadSnapshot: { uploadId, pendingCount },
+          status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
+          providerMessageId: result.providerMessageId ?? null,
+          scheduledFor: new Date(),
+          sentAt: result.success ? new Date() : null,
+          errorMessage: result.success ? null : (result.error ?? "unknown error"),
+        },
+      });
+    }
+  }
+
+  /// The family's parents who have a device registered and push turned on.
+  private async pushRecipients(familyId: string): Promise<Array<{ id: string; pushToken: string; pushPlatform: "ios" | "android" }>> {
+    const recipients = [];
+    for (const { id, pushToken, pushPlatform } of await familyParents(this.prisma, familyId)) {
+      if (!pushToken || !pushPlatform) continue;
+      const preference = await this.prisma.notificationPreference.findFirst({ where: { accountId: id, channel: NotificationChannel.PUSH } });
+      if (preference && !preference.enabled) continue;
+      recipients.push({ id, pushToken, pushPlatform: pushPlatform as "ios" | "android" });
+    }
+    return recipients;
   }
 
   async scanAllAccountsForReminders(): Promise<{ sent: number; skipped: number }> {
     return this.processReminders(await this.findDueFamilyItems());
   }
 
-  /// Account-scoped, synchronous variant of the cron scan — lets a parent
+  /// Family-scoped, synchronous variant of the cron scan — lets a parent
   /// (or a manual test) trigger reminder delivery for just their own items
   /// without waiting for REMINDER_SCAN_CRON to tick, mirroring the existing
   /// weekly-summary send-now endpoint.
-  async sendRemindersForAccount(accountId: string): Promise<{ sent: number; skipped: number }> {
-    return this.processReminders(await this.findDueFamilyItems([accountId]));
+  async sendRemindersForFamily(familyId: string): Promise<{ sent: number; skipped: number }> {
+    return this.processReminders(await this.findDueFamilyItems([familyId]));
   }
 
   private async findDueFamilyItems(accountIds?: string[]): Promise<FamilyItemRow[]> {
@@ -143,61 +150,55 @@ export class NotificationsService implements OnModuleInit {
     });
   }
 
-  /// One reminder attempt per item, ever (MVP scope discipline — no retry/
+  /// One reminder attempt per item and parent, ever (MVP scope discipline — no retry/
   /// backoff policy) — a NotificationJob already existing for
-  /// (relatedFamilyItemId, PUSH), success or failure, is what makes this
+  /// (accountId, relatedFamilyItemId, PUSH), success or failure, is what makes this
   /// idempotent across overlapping cron runs (spec §54).
   private async processReminders(items: FamilyItemRow[]): Promise<{ sent: number; skipped: number }> {
     let sent = 0;
     let skipped = 0;
 
     for (const item of items) {
-      const alreadyNotified = await this.prisma.notificationJob.findFirst({
-        where: { relatedFamilyItemId: item.id, channel: NotificationChannel.PUSH },
-      });
-      if (alreadyNotified) {
+      const recipients = await this.pushRecipients(item.accountId);
+      if (recipients.length === 0) {
         skipped += 1;
         continue;
       }
-
-      const account = await this.prisma.account.findUnique({ where: { id: item.accountId } });
-      if (!account || account.deletedAt || !account.pushToken || !account.pushPlatform) {
-        skipped += 1;
-        continue;
-      }
-
-      const preference = await this.prisma.notificationPreference.findFirst({
-        where: { accountId: account.id, channel: NotificationChannel.PUSH },
-      });
-      if (preference && !preference.enabled) {
-        skipped += 1;
-        continue;
-      }
-
       const child = item.childId ? await this.prisma.child.findUnique({ where: { id: item.childId } }) : null;
-      const result = await this.pushProvider.send({
-        deviceToken: account.pushToken,
-        platform: account.pushPlatform as "ios" | "android",
-        title: item.title,
-        body: reminderBody(item, child?.firstName ?? null, new Date()),
-        data: { familyItemId: item.id },
-      });
 
-      await this.prisma.notificationJob.create({
-        data: {
-          accountId: account.id,
-          channel: NotificationChannel.PUSH,
-          relatedFamilyItemId: item.id,
-          payloadSnapshot: { title: item.title, familyItemId: item.id },
-          status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
-          providerMessageId: result.providerMessageId ?? null,
-          scheduledFor: new Date(),
-          sentAt: result.success ? new Date() : null,
-          errorMessage: result.success ? null : (result.error ?? "unknown error"),
-        },
-      });
-      if (result.success) sent += 1;
-      else skipped += 1;
+      for (const account of recipients) {
+        const alreadyNotified = await this.prisma.notificationJob.findFirst({
+          where: { accountId: account.id, relatedFamilyItemId: item.id, channel: NotificationChannel.PUSH },
+        });
+        if (alreadyNotified) {
+          skipped += 1;
+          continue;
+        }
+
+        const result = await this.pushProvider.send({
+          deviceToken: account.pushToken,
+          platform: account.pushPlatform,
+          title: item.title,
+          body: reminderBody(item, child?.firstName ?? null, new Date()),
+          data: { familyItemId: item.id },
+        });
+
+        await this.prisma.notificationJob.create({
+          data: {
+            accountId: account.id,
+            channel: NotificationChannel.PUSH,
+            relatedFamilyItemId: item.id,
+            payloadSnapshot: { title: item.title, familyItemId: item.id },
+            status: result.success ? NotificationJobStatus.SENT : NotificationJobStatus.FAILED,
+            providerMessageId: result.providerMessageId ?? null,
+            scheduledFor: new Date(),
+            sentAt: result.success ? new Date() : null,
+            errorMessage: result.success ? null : (result.error ?? "unknown error"),
+          },
+        });
+        if (result.success) sent += 1;
+        else skipped += 1;
+      }
     }
 
     return { sent, skipped };
@@ -233,11 +234,12 @@ export class NotificationsService implements OnModuleInit {
     });
     if (alreadySent) return { sent: false, reason: "already sent this week" };
 
-    const children = await this.prisma.child.findMany({ where: { accountId, deletedAt: null } });
+    const familyId = account.familyId ?? account.id;
+    const children = await this.prisma.child.findMany({ where: { accountId: familyId, deletedAt: null } });
     const now = new Date();
     const weekEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const items = await this.prisma.familyItem.findMany({
-      where: { accountId, reviewStatus: FamilyItemReviewStatus.CONFIRMED, deletedAt: null },
+      where: { accountId: familyId, reviewStatus: FamilyItemReviewStatus.CONFIRMED, deletedAt: null },
     });
     const upcoming = (items as FamilyItemRow[])
       .map((item) => ({ childId: item.childId, itemType: item.itemType, title: item.title, dueAt: effectiveDueAt(item) }))

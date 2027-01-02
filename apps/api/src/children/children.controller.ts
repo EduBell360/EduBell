@@ -15,13 +15,13 @@ export class ChildrenController {
   @Get()
   @ApiOkResponse({ type: ChildResponseDto, isArray: true })
   findAll(@CurrentAccount() account: AccountContext): Promise<ChildResponseDto[]> {
-    return this.childrenService.findAllForAccount(account.id);
+    return this.childrenService.findAllForAccount(account.familyId);
   }
 
   @Post()
   @ApiOkResponse({ type: ChildResponseDto })
   create(@CurrentAccount() account: AccountContext, @Body() dto: CreateChildDto): Promise<ChildResponseDto> {
-    return this.childrenService.create(account.id, dto);
+    return this.childrenService.create(account.familyId, dto);
   }
 
   @Patch(":id")
@@ -31,12 +31,12 @@ export class ChildrenController {
     @Param("id") id: string,
     @Body() dto: UpdateChildDto,
   ): Promise<ChildResponseDto> {
-    return this.childrenService.update(account.id, id, dto);
+    return this.childrenService.update(account.familyId, id, dto);
   }
 
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@CurrentAccount() account: AccountContext, @Param("id") id: string): Promise<void> {
-    return this.childrenService.remove(account.id, id);
+    return this.childrenService.remove(account.familyId, id);
   }
 }

@@ -192,6 +192,7 @@ class FakeModel<T extends { id: string }> {
 function matchesWhere<T>(row: T, where?: Record<string, unknown>): boolean {
   if (!where) return true;
   return Object.entries(where).every(([key, expected]) => {
+    if (key === "OR") return (expected as Array<Record<string, unknown>>).some((option) => matchesWhere(row, option));
     // Real Prisma applies schema-level defaults (e.g. attemptCount @default(0),
     // consumedAt nullable-with-no-default) at insert time; this fake only
     // stores what create() was actually given, so an unset field reads as
@@ -264,6 +265,7 @@ export interface FakeAccount {
   status: string;
   pushToken?: string | null;
   pushPlatform?: string | null;
+  familyId?: string | null;
   // Admin console (Phase 1, Module 2): denormalized current-suspension cache
   // — see schema.prisma's Account model doc comment.
   statusReason?: string | null;
