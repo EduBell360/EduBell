@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { AccountStatus, type FamilyRelation } from "@edubell/shared-types";
+import { familyParents } from "../common/family-parents";
+import { moveFamilyData } from "../common/move-family-data";
 import { PrismaService } from "../database/prisma.service";
 import { ChildrenService } from "../children/children.service";
 import { UploadsService } from "../uploads/uploads.service";
@@ -84,6 +86,9 @@ export class ParentsService {
       throw new NotFoundException("Parent profile not found.");
     }
 
+    const [heir] = (await familyParents(this.prisma, accountId)).filter((a) => a.id !== accountId);
+    if (heir) return this.deleteSelfAndHandOver(accountId, heir.id);
+
     const childrenArchived = await this.childrenService.removeAllForAccount(accountId);
     const uploadsArchived = await this.uploadsService.removeAllForAccount(accountId);
 
@@ -102,6 +107,26 @@ export class ParentsService {
     });
   }
 
+  /// Other adults still share this family, so only the login goes: the first
+  /// of them takes over the children, events and documents.
+  private async deleteSelfAndHandOver(accountId: string, heirId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await moveFamilyData(tx, accountId, heirId);
+      await tx.account.update({ where: { id: heirId }, data: { familyId: null } });
+      await tx.account.updateMany({ where: { familyId: accountId }, data: { familyId: heirId } });
+      await tx.familyInvite.updateMany({ where: { familyId: accountId, acceptedAt: null, cancelledAt: null }, data: { cancelledAt: new Date() } });
+      await tx.account.update({ where: { id: accountId }, data: { status: AccountStatus.DELETED, deletedAt: new Date() } });
+    });
+    await this.auditLog.record({
+      actorType: "PARENT",
+      actorId: accountId,
+      action: "ACCOUNT_DELETED",
+      entityType: "Account",
+      entityId: accountId,
+      metadata: { familyHandedTo: heirId },
+    });
+  }
+
   async requestEmailChange(email: string): Promise<void> {
     await this.otpChallenges.requestEmailChallenge(email);
   }
@@ -116,7 +141,7 @@ export class ParentsService {
     if (holder && holder.id !== accountId) {
       throw new BadRequestException(["Another EduBell account already uses this email."]);
     }
-    const updated = await this.prisma.account.update({ where: { id: accountId }, data: { email } });
+    const updated = await this.prisma.account.update({ where: { id: accountId }, data: { email, emailVerifiedAt: new Date() } });
     await this.auditLog.record({ actorType: "PARENT", actorId: accountId, action: "EMAIL_CHANGED", entityType: "Account", entityId: accountId });
     return this.toProfileDto(updated);
   }

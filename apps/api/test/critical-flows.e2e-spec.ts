@@ -173,6 +173,62 @@ describe("Critical end-to-end flows (Document Engine)", () => {
       await owner.get("/parents/me").expect((res) => expect(res.body.email).toBe(parentEmail));
       await request(app.getHttpServer()).delete(`/api/v1/family-items/${item.body.id}`).set("Authorization", `Bearer ${strangerToken}`).expect(204);
     });
+
+    it("inviting, joining, removing and leaving", async () => {
+      const call = (token: string) => (method: "get" | "post" | "delete", path: string, body?: object) =>
+        request(app.getHttpServer())[method](`/api/v1${path}`).set("Authorization", `Bearer ${token}`).send(body);
+      const [owner, spouse] = [call(parentToken), call(strangerToken)];
+      const prisma = app.get(PrismaService);
+      const { email, id: spouseId } = (await spouse("get", "/parents/me")).body as { email: string; id: string };
+      const invite = async () => {
+        const res = await owner("post", "/family/invites", { email: email.toUpperCase() }).expect(201);
+        return res.body.invites[0].id as string;
+      };
+
+      await owner("post", "/family/leave").expect(400);
+      await spouse("post", "/family/invites", { email: uniqueEmail("friend") }).expect(403);
+      await spouse("post", "/family/leave").expect(204);
+      const own = (await spouse("get", "/children")).body as { id: string; firstName: string }[];
+      expect(own).toMatchObject([{ firstName: "NotYours" }]);
+
+      // An account with children of its own can't join yet.
+      let id = await invite();
+      expect((await spouse("get", "/family/invitations")).body).toMatchObject([{ id, needsCode: false, blockedReason: expect.any(String) }]);
+      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(409);
+      await spouse("delete", `/children/${own[0].id}`).expect(204);
+
+      // Only the invited email can see or use an invite.
+      expect((await owner("get", "/family/invitations")).body).toEqual([]);
+      await owner("post", `/family/invitations/${id}/accept`, {}).expect(404);
+
+      // An email that was never proved needs the code sent to it.
+      await prisma.account.update({ where: { id: spouseId }, data: { emailVerifiedAt: null } });
+      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(400);
+      await spouse("post", `/family/invitations/${id}/code`).expect(202);
+      await spouse("post", `/family/invitations/${id}/accept`, { code: "000000" }).expect(400);
+      const joined = await spouse("post", `/family/invitations/${id}/accept`, { code: testApp.otpCodes.get(email) }).expect(200);
+      expect(joined.body).toMatchObject({ adults: [{ isOwner: true, isYou: false }, { isOwner: false, isYou: true }], invites: [] });
+      expect((await spouse("get", "/children")).body).toHaveLength(2);
+      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(404);
+
+      // Removed: access ends with the next request.
+      await spouse("delete", `/family/adults/${spouseId}`).expect(403);
+      await owner("delete", `/family/adults/${spouseId}`).expect(204);
+      expect((await spouse("get", "/children")).body).toEqual([]);
+      await spouse("get", `/children/${amitId}`).expect(404);
+
+      // Cancelled, replaced and expired invites don't work.
+      id = await invite();
+      await owner("delete", `/family/invites/${id}`).expect(204);
+      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(404);
+      const replaced = await invite();
+      id = await invite();
+      await spouse("post", `/family/invitations/${replaced}/accept`, {}).expect(404);
+      await prisma.familyInvite.update({ where: { id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(404);
+
+      await spouse("post", `/family/invitations/${await invite()}/accept`, {}).expect(200);
+    });
   });
 
   // ── 4-6: Upload intake (brief §5 stages 1-3) ─────────────────────────
@@ -709,6 +765,29 @@ describe("Critical end-to-end flows (Document Engine)", () => {
         .send({ name: "Greenfield Public School" })
         .expect(201);
       await request(app.getHttpServer()).get("/api/v1/schools").set("Authorization", `Bearer ${parentToken}`).expect(200);
+    });
+  });
+
+  describe("Deleting the account a family is kept in", () => {
+    it("hands the children, events and documents to the other adult", async () => {
+      const as = (token: string) => (path: string) => request(app.getHttpServer()).get(`/api/v1${path}`).set("Authorization", `Bearer ${token}`);
+      const spouse = as(strangerToken);
+      const before = await Promise.all(["/children", "/family-items", "/uploads"].map(async (path) => (await spouse(path).expect(200)).body as { id: string }[]));
+      expect(before.every((list) => list.length > 0)).toBe(true);
+
+      // A document the spouse once deleted must not block the same one moving in.
+      const prisma = app.get(PrismaService);
+      const spouseId = (await spouse("/parents/me")).body.id as string;
+      const upload = (await prisma.upload.findFirst({ where: { id: before[2][0].id } }))!;
+      await prisma.upload.create({ data: { ...upload, id: undefined, accountId: spouseId, deletedAt: new Date() } });
+
+      await request(app.getHttpServer()).delete("/api/v1/parents/me").set("Authorization", `Bearer ${parentToken}`).expect(204);
+
+      await as(parentToken)("/children").expect(401);
+      const after = await Promise.all(["/children", "/family-items", "/uploads"].map(async (path) => (await spouse(path).expect(200)).body as { id: string }[]));
+      const ids = (lists: { id: string }[][]) => lists.map((list) => list.map((row) => row.id).sort());
+      expect(ids(after)).toEqual(ids(before));
+      expect((await spouse("/family")).body.adults).toMatchObject([{ isYou: true, isOwner: true }]);
     });
   });
 });

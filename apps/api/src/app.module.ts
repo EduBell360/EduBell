@@ -30,6 +30,7 @@ import { AnalyticsModule } from "./analytics/analytics.module";
 import { AdminTrustSafetyModule } from "./admin/trust-safety/admin-trust-safety.module";
 import { AdminConfigModule } from "./admin/config/admin-config.module";
 import { SupportModule } from "./support/support.module";
+import { FamilyModule } from "./family/family.module";
 import { UploadsModule } from "./uploads/uploads.module";
 import { FamilyItemsModule } from "./family-items/family-items.module";
 import { PipelineHealthModule } from "./pipeline-health/pipeline-health.module";
@@ -58,6 +59,7 @@ import { PipelineHealthModule } from "./pipeline-health/pipeline-health.module";
 
     AuthModule,
     ParentsModule,
+    FamilyModule,
     ChildrenModule,
     SchoolsModule,
     NotificationsModule,
