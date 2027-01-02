@@ -16,7 +16,7 @@ const PHONE_RE = /(?:\+?91[-\s]?|0)?[6-9]\d{9}\b/g;
 /// Python worker's own PII provider is a documented no-op stub and is left
 /// untouched (dead code, removed only once the legacy pipeline itself is in
 /// step 4's removal pass).
-export function maskPii(text: string, children: MaskableChild[], parentDisplayName: string | null): string {
+export function maskPii(text: string, children: MaskableChild[], parentNames: string[]): string {
   let masked = text;
 
   for (const child of children) {
@@ -28,8 +28,8 @@ export function maskPii(text: string, children: MaskableChild[], parentDisplayNa
     }
   }
 
-  if (parentDisplayName) {
-    masked = masked.replace(new RegExp(`\\b${escapeRegExp(parentDisplayName)}\\b`, "gi"), "[parent]");
+  for (const name of parentNames) {
+    masked = masked.replace(new RegExp(`\\b${escapeRegExp(name)}\\b`, "gi"), "[parent]");
   }
 
   masked = masked.replace(PHONE_RE, "[phone]");

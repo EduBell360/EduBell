@@ -34,13 +34,10 @@ export class OtpChallengeService {
     @Inject(EMAIL_PROVIDER) private readonly emailProvider: EmailProvider,
   ) {}
 
-  async requestSharedChallenge(phoneNumber: string, email: string): Promise<void> {
-    const codeLength = this.config.get("OTP_CODE_LENGTH");
-    const ttlSeconds = this.config.get("OTP_TTL_SECONDS");
-
-    const code = this.generateCode(codeLength);
-    const codeHash = await bcrypt.hash(code, BCRYPT_ROUNDS);
-    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+  /// `emailOnly` is for a new account: a code that also went to the phone would
+  /// let someone sign up with an email that isn't theirs.
+  async requestSharedChallenge(phoneNumber: string, email: string, { emailOnly = false } = {}): Promise<void> {
+    const { code, codeHash, expiresAt } = await this.newCode();
 
     await Promise.all([
       this.prisma.otpChallenge.create({
@@ -51,22 +48,43 @@ export class OtpChallengeService {
       }),
     ]);
 
-    const expiry = `This code expires in ${Math.round(ttlSeconds / 60)} minutes. If you did not request it, you can safely ignore this email.`;
-    await Promise.all([
-      this.otpProvider.sendOTP(phoneNumber, code),
-      this.emailProvider.sendMessage({
-        to: email,
-        // Gmail offers "Copy code" by spotting the code itself (there is no
-        // markup for it), so keep it in the subject and alone on its line.
-        subject: `Your EduBell verification code: ${code}`,
-        text: `Your EduBell verification code is:\n\n${code}\n\n${expiry}`,
-        html:
-          `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:24px;color:#1f2937">` +
-          `<p>Your EduBell verification code is:</p>` +
-          `<p style="font-size:32px;line-height:40px;font-weight:bold;letter-spacing:4px">${code}</p>` +
-          `<p>${expiry}</p></div>`,
-      }),
-    ]);
+    await Promise.all([emailOnly ? undefined : this.otpProvider.sendOTP(phoneNumber, code), this.emailCode(email, code)]);
+  }
+
+  /// A code for the email alone, proving that whoever enters it can read that
+  /// inbox. It never opens an account: that takes a phone and email pair.
+  async requestEmailChallenge(email: string): Promise<void> {
+    const { code, codeHash, expiresAt } = await this.newCode();
+    await this.prisma.otpChallenge.create({
+      data: { identifier: email, channel: OtpChannel.EMAIL, codeHash, attemptCount: 0, consumedAt: null, expiresAt },
+    });
+    await this.emailCode(email, code);
+  }
+
+  async verifyEmailChallenge(email: string, code: string): Promise<void> {
+    const challenge = await this.latest(email, OtpChannel.EMAIL);
+    await this.consume(challenge ? [challenge] : [], code);
+  }
+
+  private async newCode() {
+    const code = this.generateCode(this.config.get("OTP_CODE_LENGTH"));
+    return { code, codeHash: await bcrypt.hash(code, BCRYPT_ROUNDS), expiresAt: new Date(Date.now() + this.config.get("OTP_TTL_SECONDS") * 1000) };
+  }
+
+  private async emailCode(email: string, code: string): Promise<void> {
+    const expiry = `This code expires in ${Math.round(this.config.get("OTP_TTL_SECONDS") / 60)} minutes. If you did not request it, you can safely ignore this email.`;
+    await this.emailProvider.sendMessage({
+      to: email,
+      // Gmail offers "Copy code" by spotting the code itself (there is no
+      // markup for it), so keep it in the subject and alone on its line.
+      subject: `Your EduBell verification code: ${code}`,
+      text: `Your EduBell verification code is:\n\n${code}\n\n${expiry}`,
+      html:
+        `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:24px;color:#1f2937">` +
+        `<p>Your EduBell verification code is:</p>` +
+        `<p style="font-size:32px;line-height:40px;font-weight:bold;letter-spacing:4px">${code}</p>` +
+        `<p>${expiry}</p></div>`,
+    });
   }
 
   /// Verifies `code` against the latest (phoneNumber, email) challenge pair. A
@@ -78,38 +96,27 @@ export class OtpChallengeService {
   /// attempts) — never reveal which case it was. On success, both rows are
   /// consumed together so the other channel's copy can't be replayed later.
   async verifySharedChallenge(phoneNumber: string, email: string, code: string): Promise<void> {
-    const maxAttempts = this.config.get("OTP_MAX_ATTEMPTS");
-    const genericError = () => new UnauthorizedException("Invalid or expired code.");
+    const [phoneChallenge, emailChallenge] = await Promise.all([this.latest(phoneNumber, OtpChannel.PHONE), this.latest(email, OtpChannel.EMAIL)]);
+    const samePair = phoneChallenge && emailChallenge && phoneChallenge.codeHash === emailChallenge.codeHash;
+    await this.consume(samePair ? [phoneChallenge, emailChallenge] : [], code);
+  }
 
-    const [phoneChallenge, emailChallenge] = await Promise.all([
-      this.prisma.otpChallenge.findFirst({
-        where: { identifier: phoneNumber, channel: OtpChannel.PHONE, consumedAt: null, expiresAt: { gt: new Date() } },
-        orderBy: { createdAt: "desc" },
-      }),
-      this.prisma.otpChallenge.findFirst({
-        where: { identifier: email, channel: OtpChannel.EMAIL, consumedAt: null, expiresAt: { gt: new Date() } },
-        orderBy: { createdAt: "desc" },
-      }),
-    ]);
+  private latest(identifier: string, channel: OtpChannel): Promise<OtpChallengeRow | null> {
+    return this.prisma.otpChallenge.findFirst({
+      where: { identifier, channel, consumedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: "desc" },
+    });
+  }
 
-    if (!phoneChallenge || !emailChallenge || phoneChallenge.codeHash !== emailChallenge.codeHash) {
-      throw genericError();
+  /// Checks `code` against rows that share one hash, and uses them up.
+  private async consume(rows: OtpChallengeRow[], code: string): Promise<void> {
+    const locked = rows.some((row) => row.attemptCount >= this.config.get("OTP_MAX_ATTEMPTS"));
+    const matched = rows.length > 0 && !locked && (await bcrypt.compare(code, rows[0]!.codeHash));
+    if (!locked) {
+      const data = matched ? { consumedAt: new Date() } : { attemptCount: { increment: 1 } };
+      await Promise.all(rows.map((row) => this.prisma.otpChallenge.update({ where: { id: row.id }, data })));
     }
-    const pair: OtpChallengeRow[] = [phoneChallenge, emailChallenge];
-    if (pair.some((c) => c.attemptCount >= maxAttempts)) {
-      throw genericError();
-    }
-
-    if (!(await bcrypt.compare(code, phoneChallenge.codeHash))) {
-      await Promise.all(
-        pair.map((c) => this.prisma.otpChallenge.update({ where: { id: c.id }, data: { attemptCount: { increment: 1 } } })),
-      );
-      throw genericError();
-    }
-
-    await Promise.all(
-      pair.map((c) => this.prisma.otpChallenge.update({ where: { id: c.id }, data: { consumedAt: new Date() } })),
-    );
+    if (!matched) throw new UnauthorizedException("Invalid or expired code.");
   }
 
   /// Uniformly distributed via crypto.randomInt (spec §11 — this is a

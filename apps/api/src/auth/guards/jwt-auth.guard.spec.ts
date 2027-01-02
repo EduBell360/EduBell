@@ -75,6 +75,16 @@ describe("JwtAuthGuard", () => {
     const context = buildContext({ authorization: "Bearer sometoken" }, request);
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(request.account).toEqual({ id: account.id, auth0UserId: account.auth0UserId, phoneNumber: account.phoneNumber, email: account.email });
+    expect(request.account).toEqual({ id: account.id, familyId: account.id, auth0UserId: account.auth0UserId, phoneNumber: account.phoneNumber, email: account.email });
+  });
+
+  it("points a parent who joined another's family at that family, while staying themselves", async () => {
+    const prisma = new FakePrismaService();
+    const account = await prisma.account.create({
+      data: { auth0UserId: "auth0|spouse", phoneNumber: "+919876543211", email: "spouse@example.com", displayName: null, status: "ACTIVE", deletedAt: null, familyId: "family" },
+    });
+    const request: { account?: unknown } = {};
+    await buildGuard(false, jest.fn().mockResolvedValue({ sub: "auth0|spouse" }), prisma).canActivate(buildContext({ authorization: "Bearer t" }, request));
+    expect(request.account).toMatchObject({ id: account.id, familyId: "family" });
   });
 });

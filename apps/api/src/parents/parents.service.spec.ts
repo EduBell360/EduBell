@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { FakePrismaService } from "../database/test-prisma.helper";
 import { ChildrenService } from "../children/children.service";
 import type { UploadsService } from "../uploads/uploads.service";
@@ -15,7 +15,13 @@ function buildService() {
   const children = new ChildrenService(prisma as never);
   const uploads = { removeAllForAccount: jest.fn().mockResolvedValue(0) } as unknown as UploadsService;
   const auditLog = new AuditLogService(prisma as never);
-  const service = new ParentsService(prisma as never, children, uploads, auditLog);
+  const otpChallenges = {
+    requestEmailChallenge: jest.fn(),
+    verifyEmailChallenge: jest.fn(async (_email: string, code: string) => {
+      if (code !== "123456") throw new UnauthorizedException();
+    }),
+  };
+  const service = new ParentsService(prisma as never, children, uploads, auditLog, otpChallenges as never);
   return { service, prisma, uploads, auditLog };
 }
 
@@ -44,6 +50,7 @@ describe("ParentsService", () => {
       id: account.id,
       phoneNumber: "+919876543210",
       displayName: "Priya Sharma",
+      relation: null,
       status: "ACTIVE",
       createdAt: account.createdAt,
     });
@@ -80,6 +87,21 @@ describe("ParentsService", () => {
     expect(updated.phoneNumber).toBe("+919876543210"); // untouched
     const [stored] = prisma.account._all();
     expect(stored.displayName).toBe("Priya S.");
+  });
+
+  it("changes the email only with the code sent to it, and only if no other account has it", async () => {
+    const { service, prisma } = buildService();
+    const account = await seedAccount(prisma, { email: "old@example.com" });
+    await seedAccount(prisma, { auth0UserId: "local|other", phoneNumber: "+919999999999", email: "taken@example.com" });
+
+    await expect(service.updateSelf(account.id, { email: "new@example.com" })).rejects.toThrow(BadRequestException);
+    await expect(service.confirmEmailChange(account.id, "new@example.com", "000000")).rejects.toThrow(BadRequestException);
+    await expect(service.confirmEmailChange(account.id, "taken@example.com", "123456")).rejects.toThrow(BadRequestException);
+    expect((await service.getSelf(account.id)).email).toBe("old@example.com");
+
+    // Older app versions send the unchanged email with every save.
+    await expect(service.updateSelf(account.id, { displayName: "P", email: "old@example.com" })).resolves.toMatchObject({ displayName: "P" });
+    await expect(service.confirmEmailChange(account.id, "new@example.com", "123456")).resolves.toMatchObject({ email: "new@example.com" });
   });
 
   it("updateSelf leaves displayName untouched when the DTO omits it", async () => {

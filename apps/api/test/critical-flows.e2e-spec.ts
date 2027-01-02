@@ -73,6 +73,9 @@ describe("Critical end-to-end flows (Document Engine)", () => {
   });
 
   // ── Unauthorized access ───────────────────────────────────────────────
+  const strangerEmail = uniqueEmail("stranger");
+  let strangerToken: string;
+
   describe("Unauthorized access", () => {
     it("rejects a protected route with no bearer token at all", async () => {
       await request(app.getHttpServer()).get("/api/v1/parents/me").expect(401);
@@ -84,8 +87,7 @@ describe("Critical end-to-end flows (Document Engine)", () => {
 
     it("never leaks another account's child by id — 404, not 403 (Business Rule 14)", async () => {
       const strangerPhone = uniquePhoneNumber();
-      const strangerEmail = uniqueEmail("stranger");
-      const { accessToken: strangerToken } = await registerAndLogin(app, testApp.otpCodes, strangerPhone, strangerEmail);
+      strangerToken = (await registerAndLogin(app, testApp.otpCodes, strangerPhone, strangerEmail)).accessToken;
 
       const child = await request(app.getHttpServer())
         .post("/api/v1/children")
@@ -129,6 +131,47 @@ describe("Critical end-to-end flows (Document Engine)", () => {
     it("lists both children back for the account", async () => {
       const res = await request(app.getHttpServer()).get("/api/v1/children").set("Authorization", `Bearer ${parentToken}`).expect(200);
       expect(res.body.map((c: { firstName: string }) => c.firstName).sort()).toEqual(["Amit", "Priya"]);
+    });
+  });
+
+  describe("Two parents, one family", () => {
+    it("a parent who joined sees and edits the family's children, but keeps their own profile and settings", async () => {
+      const email = strangerEmail;
+      const as = (token: string) => ({
+        get: (path: string) => request(app.getHttpServer()).get(`/api/v1${path}`).set("Authorization", `Bearer ${token}`).expect(200),
+        patch: (path: string, body: object) => request(app.getHttpServer()).patch(`/api/v1${path}`).set("Authorization", `Bearer ${token}`).send(body),
+        post: (path: string, body: object) => request(app.getHttpServer()).post(`/api/v1${path}`).set("Authorization", `Bearer ${token}`).send(body),
+      });
+      const [owner, spouse] = [as(parentToken), as(strangerToken)];
+      expect((await spouse.get("/children")).body).toMatchObject([{ firstName: "NotYours" }]);
+
+      const prisma = app.get(PrismaService);
+      const ownerId = (await owner.get("/parents/me")).body.id as string;
+      await prisma.account.update({ where: { email }, data: { familyId: ownerId } });
+
+      expect((await spouse.get("/children")).body.map((c: { id: string }) => c.id).sort()).toEqual([amitId, priyaId].sort());
+      await spouse.patch(`/children/${amitId}`, { grade: "5" }).expect(200);
+      const item = await spouse.post("/family-items", { itemType: "event", title: "Added by the spouse" }).expect(201);
+      await owner.get(`/family-items/${item.body.id}`);
+
+      await spouse.patch("/preferences", { pushEnabled: false }).expect(200);
+      expect((await owner.get("/preferences")).body.pushEnabled).toBe(true);
+      expect((await spouse.get("/parents/me")).body.email).toBe(email);
+
+      await spouse.patch("/parents/me", { relation: "GRANDMOTHER" }).expect(200);
+      expect((await spouse.get("/parents/me")).body.relation).toBe("GRANDMOTHER");
+      expect((await owner.get("/parents/me")).body.relation).toBeNull();
+      await spouse.patch("/parents/me", { relation: "ROBOT" }).expect(400);
+
+      // A new email takes the code sent to it.
+      const newEmail = uniqueEmail("spouse-new");
+      await spouse.patch("/parents/me", { email: newEmail }).expect(400);
+      await spouse.post("/parents/me/email", { email: newEmail }).expect(202);
+      await spouse.post("/parents/me/email/confirm", { email: newEmail, code: testApp.otpCodes.get(newEmail) }).expect(200);
+      expect((await spouse.get("/parents/me")).body.email).toBe(newEmail);
+
+      await owner.get("/parents/me").expect((res) => expect(res.body.email).toBe(parentEmail));
+      await request(app.getHttpServer()).delete(`/api/v1/family-items/${item.body.id}`).set("Authorization", `Bearer ${strangerToken}`).expect(204);
     });
   });
 

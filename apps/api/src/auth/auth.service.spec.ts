@@ -25,12 +25,15 @@ function buildService(prisma = new FakePrismaService()) {
   const otpProvider: OTPProvider = {
     sendOTP: async (phone, code) => {
       sentTo.push(phone);
-      sentCodes.push(code);
+      if (!sentCodes.includes(code)) sentCodes.push(code);
     },
   };
   const emailProvider: EmailProvider = {
     sendMessage: async (message: EmailMessage) => {
       sentTo.push(message.to);
+      // A new account's code goes to the email alone.
+      const code = /\d{6}/.exec(message.text)![0];
+      if (!sentCodes.includes(code)) sentCodes.push(code);
       return { providerMessageId: undefined };
     },
   };
@@ -230,6 +233,12 @@ describe("AuthService — a code only ever opens the account whose own phone and
     await prisma.account.create({ data: { ...OWNER, auth0UserId: "local|owner", displayName: null, status: "ACTIVE", deletedAt: null } });
 
     await expect(authService.verifyOtp({ phoneNumber: OWNER.phoneNumber, email: STRANGER.email, code: sentCodes[0]! })).rejects.toThrow(UnauthorizedException);
+  });
+
+  it("sends a new account's code only to the email, so nobody signs up with an email they can't read", async () => {
+    const { authService, sentTo } = buildService();
+    await authService.requestOtp(OWNER);
+    expect(sentTo).toEqual([OWNER.email]);
   });
 
   it("still signs up a new parent, and signs a returning one in with just one of the two", async () => {

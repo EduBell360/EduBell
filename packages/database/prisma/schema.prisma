@@ -29,6 +29,18 @@ enum OtpChannel {
   EMAIL
 }
 
+/// What an adult is to the family's children.
+enum FamilyRelation {
+  FATHER
+  MOTHER
+  GRANDFATHER
+  GRANDMOTHER
+  UNCLE
+  AUNT
+  GUARDIAN
+  OTHER
+}
+
 enum ChildStatus {
   ACTIVE
   ARCHIVED
@@ -59,6 +71,7 @@ model Account {
   auth0UserId String        @unique @map("auth0_user_id")
   phoneNumber String        @unique @map("phone_number")
   displayName String?       @map("display_name")
+  relation    FamilyRelation?
   status      AccountStatus @default(ACTIVE)
   // Required (auth architecture change): every signup now verifies an
   // email OTP alongside the phone OTP, so every account has one. Phone
@@ -85,6 +98,13 @@ model Account {
   statusUpdatedAt DateTime? @map("status_updated_at")
   statusUpdatedBy String?   @map("status_updated_by")
 
+  // Set when this parent has joined another parent's family: that account
+  // then holds the children, events and documents both of them see. Login,
+  // notification settings and consent always stay with each parent's own row.
+  familyId      String?   @map("family_id") @db.Uuid
+  family        Account?  @relation("Family", fields: [familyId], references: [id])
+  joinedParents Account[] @relation("Family")
+
   members                  AccountMember[]
   children                 Child[]
   notificationPreferences  NotificationPreference[]
@@ -98,6 +118,7 @@ model Account {
   // common query shapes.
   @@index([status])
   @@index([createdAt])
+  @@index([familyId])
   @@map("accounts")
 }
 

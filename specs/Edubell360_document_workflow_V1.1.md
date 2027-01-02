@@ -465,6 +465,17 @@ A time appears only if the circular gave one. Several pages of one circular send
 that account's own phone and email, whatever else was typed. Signing in never changes an
 account's email. A code opens an account only if its phone and email were sent it together.
 
+A new account's code goes only to its email, which proves the email is theirs. The phone number
+isn't proved until text messages are switched on. Changing the email in Edit profile takes a
+code sent to the new address.
+
+**Families.** Each adult signs in with their own phone and email, and keeps their own
+notification settings. Adults in one family share its children, events and documents, and can
+all edit them. Each gets their own reminders and weekly summary. Inviting someone is not built
+yet. Every adult can say what they are to the children: mother, father, grandmother,
+grandfather, aunt, uncle, guardian or other. It is one answer for all the children, is optional,
+and doesn't change what they can do.
+
 **Sign-in email.** The code is in the subject and alone on its own line, so Gmail can
 recognise it. Gmail decides whether to show "Copy code"; there is no setting for it.
 

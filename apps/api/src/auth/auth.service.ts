@@ -23,6 +23,7 @@ interface PendingGoogleSignupTicket {
 interface ResolvedIdentifiers {
   phoneNumber: string;
   email: string;
+  isNew: boolean;
 }
 
 /// Account.displayName stays a single free-text field (matches the
@@ -69,7 +70,7 @@ export class AuthService {
       return { status: "NEEDS_SECOND_IDENTIFIER", missing: dto.phoneNumber ? "email" : "phoneNumber" };
     }
 
-    await this.otpChallengeService.requestSharedChallenge(resolved.phoneNumber, resolved.email);
+    await this.otpChallengeService.requestSharedChallenge(resolved.phoneNumber, resolved.email, { emailOnly: resolved.isNew });
     return { status: "OTP_SENT" };
   }
 
@@ -203,8 +204,8 @@ export class AuthService {
       (phoneNumber && (await this.prisma.account.findUnique({ where: { phoneNumber } }))) ||
       (email && (await this.prisma.account.findUnique({ where: { email } })));
     if (existing) {
-      return { phoneNumber: existing.phoneNumber, email: existing.email };
+      return { phoneNumber: existing.phoneNumber, email: existing.email, isNew: false };
     }
-    return phoneNumber && email ? { phoneNumber, email } : null;
+    return phoneNumber && email ? { phoneNumber, email, isNew: true } : null;
   }
 }

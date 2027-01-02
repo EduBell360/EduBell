@@ -4,6 +4,7 @@ import type { INestApplication } from "@nestjs/common";
 import { AppModule } from "../../src/app.module";
 import { configureApp } from "../../src/bootstrap";
 import { OTP_PROVIDER, type OTPProvider } from "../../src/providers/otp/otp-provider.interface";
+import { EMAIL_PROVIDER, type EmailProvider } from "../../src/providers/email/email-provider.interface";
 import { STORAGE_PROVIDER, type StorageProvider } from "../../src/providers/storage/storage-provider.interface";
 import {
   DOCUMENT_AI_PROVIDER,
@@ -13,12 +14,9 @@ import {
 
 export interface TestApp {
   app: INestApplication;
-  /// Keyed by phone number — captured straight from the DI-overridden
-  /// OTPProvider rather than scraped from log output, so a test never
-  /// depends on log formatting. The shared-OTP flow (AuthService/
-  /// OtpChallengeService.requestSharedChallenge) sends the exact same code
-  /// to both the phone and email channel, so capturing it here is enough
-  /// regardless of which identifier a given flow logs in with.
+  /// Keyed by phone number and by email — captured straight from the DI-overridden
+  /// providers rather than scraped from log output, so a test never
+  /// depends on log formatting. A new account's code goes only to the email.
   otpCodes: Map<string, string>;
   /// FIFO queue backing the DOCUMENT_AI_PROVIDER override — UploadExtractionListener
   /// calls `extract()` exactly once per upload (as long as the queued
@@ -48,6 +46,14 @@ export async function createTestApp(): Promise<TestApp> {
     },
   };
 
+  const testEmailProvider: EmailProvider = {
+    sendMessage: async ({ to, text }) => {
+      const code = /^\d{6}$/m.exec(text);
+      if (code) otpCodes.set(to, code[0]);
+      return {};
+    },
+  };
+
   const aiExtractionQueue: DocumentExtractionResponse[] = [];
   const testAiProvider: DocumentAIProvider = {
     extract: async () => {
@@ -60,6 +66,8 @@ export async function createTestApp(): Promise<TestApp> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(OTP_PROVIDER)
     .useValue(testOtpProvider)
+    .overrideProvider(EMAIL_PROVIDER)
+    .useValue(testEmailProvider)
     .overrideProvider(DOCUMENT_AI_PROVIDER)
     .useValue(testAiProvider)
     .compile();

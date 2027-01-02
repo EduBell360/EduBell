@@ -119,6 +119,19 @@ describe("OtpChallengeService", () => {
     await expect(service.verifySharedChallenge(PHONE, EMAIL, code)).rejects.toThrow(UnauthorizedException);
   });
 
+  it("an email-only code proves the email once, and never opens an account", async () => {
+    const { service, emailsSent, sentCodes } = buildService();
+    await service.requestSharedChallenge(PHONE, EMAIL);
+    await service.requestEmailChallenge(EMAIL);
+    expect(sentCodes).toHaveLength(1);
+    const code = extractEmailCode(emailsSent[1]);
+
+    await expect(service.verifySharedChallenge(PHONE, EMAIL, code)).rejects.toThrow(UnauthorizedException);
+    await expect(service.verifyEmailChallenge("other@example.com", code)).rejects.toThrow(UnauthorizedException);
+    await expect(service.verifyEmailChallenge(EMAIL, code)).resolves.toBeUndefined();
+    await expect(service.verifyEmailChallenge(EMAIL, code)).rejects.toThrow(UnauthorizedException);
+  });
+
   it("locks out further attempts once OTP_MAX_ATTEMPTS wrong guesses have been made", async () => {
     const { service, sentCodes } = buildService({ maxAttempts: 2 });
     await service.requestSharedChallenge(PHONE, EMAIL);

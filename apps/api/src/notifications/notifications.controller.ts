@@ -24,7 +24,7 @@ export class NotificationsController {
   @Post("reminders/run-now")
   @HttpCode(HttpStatus.OK)
   runRemindersNow(@CurrentAccount() account: AccountContext) {
-    return this.notificationsService.sendRemindersForAccount(account.id);
+    return this.notificationsService.sendRemindersForFamily(account.familyId);
   }
 
   @Post("weekly-summary/send-now")

@@ -119,7 +119,7 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const soon = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2h from now
     await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
-    const result = await service.sendRemindersForAccount(account.id);
+    const result = await service.sendRemindersForFamily(account.id);
 
     expect(result).toEqual({ sent: 1, skipped: 0 });
     expect(pushSent).toHaveLength(1);
@@ -136,7 +136,7 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const farFuture = new Date(Date.now() + 30 * 60 * 60 * 1000); // 30h > 24h default lead time
     await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(farFuture), time: timeOfDay(farFuture) });
 
-    const result = await service.sendRemindersForAccount(account.id);
+    const result = await service.sendRemindersForFamily(account.id);
 
     expect(result).toEqual({ sent: 0, skipped: 0 });
     expect(pushSent).toHaveLength(0);
@@ -149,7 +149,7 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const soon = new Date(Date.now() + 60 * 60 * 1000);
     await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
-    const result = await service.sendRemindersForAccount(account.id);
+    const result = await service.sendRemindersForFamily(account.id);
 
     expect(result).toEqual({ sent: 0, skipped: 1 });
     expect(pushSent).toHaveLength(0);
@@ -165,7 +165,7 @@ describe("NotificationsService — push reminders (Part 26)", () => {
       data: { accountId: account.id, channel: "PUSH", enabled: false, frequency: null, weeklySummaryOptIn: true },
     });
 
-    const result = await service.sendRemindersForAccount(account.id);
+    const result = await service.sendRemindersForFamily(account.id);
 
     expect(result).toEqual({ sent: 0, skipped: 1 });
     expect(pushSent).toHaveLength(0);
@@ -178,11 +178,27 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const soon = new Date(Date.now() + 60 * 60 * 1000);
     await seedFamilyItem(prisma, account.id, child.id, { dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
-    await service.sendRemindersForAccount(account.id);
-    const second = await service.sendRemindersForAccount(account.id);
+    await service.sendRemindersForFamily(account.id);
+    const second = await service.sendRemindersForFamily(account.id);
 
     expect(second).toEqual({ sent: 0, skipped: 1 });
     expect(pushSent).toHaveLength(1);
+  });
+
+  it("reminds each parent in the family once, by their own settings", async () => {
+    const { service, prisma, pushSent } = buildService();
+    const owner = await seedAccount(prisma, { pushToken: "owner" });
+    const spouse = await seedAccount(prisma, { pushToken: "spouse", familyId: owner.id });
+    const muted = await seedAccount(prisma, { pushToken: "muted", familyId: owner.id });
+    await prisma.notificationPreference.create({ data: { accountId: muted.id, channel: "PUSH", enabled: false, frequency: null, weeklySummaryOptIn: true } as never });
+    await seedAccount(prisma, { pushToken: "stranger" });
+    const dueSoon = new Date(Date.now() + 60 * 60 * 1000);
+    await seedFamilyItem(prisma, owner.id, null, { dateStart: dateOnly(dueSoon), time: timeOfDay(dueSoon) });
+
+    await service.sendRemindersForFamily(spouse.familyId!);
+    await service.sendRemindersForFamily(owner.id);
+
+    expect(pushSent.map((p) => p.deviceToken).sort()).toEqual(["owner", "spouse"]);
   });
 
   it("reminds based on itemType=deadline as well as itemType=event", async () => {
@@ -192,7 +208,7 @@ describe("NotificationsService — push reminders (Part 26)", () => {
     const soon = new Date(Date.now() + 60 * 60 * 1000);
     await seedFamilyItem(prisma, account.id, child.id, { itemType: "deadline", dateStart: dateOnly(soon), time: timeOfDay(soon) });
 
-    const result = await service.sendRemindersForAccount(account.id);
+    const result = await service.sendRemindersForFamily(account.id);
 
     expect(result).toEqual({ sent: 1, skipped: 0 });
     expect(pushSent).toHaveLength(1);
@@ -320,6 +336,18 @@ describe("NotificationsService — WhatsApp weekly summary (Part 27)", () => {
     await service.sendWeeklySummary(account.id);
 
     expect(whatsAppSent[0].text).toContain("Nothing scheduled.");
+  });
+
+  it("sends a parent who joined a family that family's events", async () => {
+    const { service, prisma, whatsAppSent } = buildService();
+    const owner = await seedAccount(prisma);
+    await seedChild(prisma, owner.id);
+    const spouse = await seedAccount(prisma, { familyId: owner.id });
+
+    await service.sendWeeklySummary(spouse.id);
+
+    expect(whatsAppSent).toHaveLength(1);
+    expect(whatsAppSent[0]).toMatchObject({ to: spouse.phoneNumber, text: expect.stringContaining("Amit") });
   });
 
   it("also mirrors the summary to email when the account has one", async () => {

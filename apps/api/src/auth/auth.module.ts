@@ -15,6 +15,6 @@ import { JwtAuthGuard } from "./guards/jwt-auth.guard";
   // AuthTokenService + JwtAuthGuard are consumed by app.module.ts's global
   // APP_GUARD registration, and will be needed again once admin auth
   // (Part 29) has its own guard to build on the same token verification.
-  exports: [AuthService, AuthTokenService, JwtAuthGuard],
+  exports: [AuthService, AuthTokenService, OtpChallengeService, JwtAuthGuard],
 })
 export class AuthModule {}
