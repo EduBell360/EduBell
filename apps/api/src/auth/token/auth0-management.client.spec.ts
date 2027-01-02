@@ -86,6 +86,16 @@ describe("Auth0ManagementClient", () => {
     await expect(client.authenticate("+919876543210")).rejects.toThrow(/Password.*grant type/s);
   });
 
+  it.each([
+    [403, 401],
+    [429, 503],
+    [500, 503],
+  ])("turns Auth0's %i on refresh into %i, so only a refused token ends the session", async (auth0Status, status) => {
+    const client = new Auth0ManagementClient(fakeAppConfigService(CONFIGURED_ENV));
+    fetchMock.mockImplementationOnce(() => jsonResponse({}, auth0Status));
+    await expect(client.refreshTokens("refresh-jwt")).rejects.toMatchObject({ status });
+  });
+
   describe("verifyAccessToken", () => {
     it("validates a real RS256 token against a self-hosted JWKS server, proving the verification logic without a live Auth0 tenant", async () => {
       const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
