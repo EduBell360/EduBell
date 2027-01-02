@@ -486,12 +486,29 @@ and doesn't change what they can do.
 - Only someone signed in with the invited email sees the invitation. If that email was never
   proved with a code, joining takes a code sent to it. Someone new can join instead of adding a
   child.
-- An account that has children, events or documents of its own, or that already shares a family,
-  can't join. Merging two accounts is not built yet.
+- An account that already shares a family can't join another. It has to leave, or remove the
+  others, first.
+- An account with children, events or documents of its own is merged into the family it joins.
 - The owner gets an email when someone joins.
 
+**Merging two accounts.** Before anything moves, the person joining sees how many children,
+events and documents each account has, and that merging can't be undone.
+
+- A child is suggested as the same when the first name and date of birth match. The person joining
+  answers for each one. Nothing is combined without a yes, and there is no default answer. The
+  family's details for the child are kept, and blanks are filled from the other account.
+- Two events become one when the child, date and title are the same and no other field disagrees.
+  Blanks are filled from the other. If the time, place, end date or notes differ, both stay. Notes
+  that differ only because one document was read twice don't count. Rejected events and events
+  without a date are never combined. An approved event is kept over one waiting for review.
+- A document both accounts sent is kept once, with the events from both.
+- Merging waits while either account has a document being read. One stuck for over an hour doesn't
+  hold it up.
+- Everything moves, or nothing does. A record of what moved and what was combined is kept in the
+  audit log. Each adult keeps their own login, phone, email and settings.
+
 **Leaving.** Anyone but the owner can leave at any time. Someone who leaves or is removed keeps
-their login and loses the family's children, events and documents at once. If the owner deletes
+their login and loses the family's children, events and documents at once, including any they brought by merging. If the owner deletes
 their account, the adult who has had an account the longest becomes the owner and keeps
 everything. If no other adult shares the family, its data is deleted with the account.
 

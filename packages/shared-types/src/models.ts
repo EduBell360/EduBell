@@ -47,7 +47,25 @@ export interface FamilyInvitation {
   id: string;
   invitedBy: string | null;
   needsCode: boolean;
+  /// This account has data of its own, so joining merges it into the family.
+  needsMerge: boolean;
   blockedReason: string | null;
+}
+
+export interface MergeSide {
+  children: string[];
+  events: number;
+  documents: number;
+}
+
+/// Shown before an account with data of its own joins a family.
+export interface MergeSummary {
+  invitedBy: string | null;
+  yours: MergeSide;
+  theirs: MergeSide;
+  /// Yours, each with the same first name and date of birth as one of theirs.
+  sameChildren: { id: string; name: string; dateOfBirth: string }[];
+  readingDocuments: boolean;
 }
 
 export interface Child {

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPi
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { CurrentAccount, type AccountContext } from "../common/decorators/current-account.decorator";
-import { AcceptInvitationDto, FamilyDto, FamilyInvitationDto, InviteAdultDto } from "./dto/family.dto";
+import { AcceptInvitationDto, FamilyDto, FamilyInvitationDto, InviteAdultDto, MergeSummaryDto, VerifyInvitationDto } from "./dto/family.dto";
 import { FamilyService } from "./family.service";
 
 @ApiTags("family")
@@ -55,11 +55,24 @@ export class FamilyController {
     return this.familyService.sendInvitationCode(account, id);
   }
 
-  @Post("invitations/:id/accept")
+  @Post("invitations/:id/verify")
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  verifyInvitation(@CurrentAccount() account: AccountContext, @Param("id", ParseUUIDPipe) id: string, @Body() dto: VerifyInvitationDto): Promise<void> {
+    return this.familyService.verifyInvitation(account, id, dto.code);
+  }
+
+  /// What joining would bring together, to show before it happens.
+  @Get("invitations/:id/merge-summary")
+  @ApiOkResponse({ type: MergeSummaryDto })
+  getMergeSummary(@CurrentAccount() account: AccountContext, @Param("id", ParseUUIDPipe) id: string): Promise<MergeSummaryDto> {
+    return this.familyService.getMergeSummary(account, id);
+  }
+
+  @Post("invitations/:id/accept")
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: FamilyDto })
   acceptInvitation(@CurrentAccount() account: AccountContext, @Param("id", ParseUUIDPipe) id: string, @Body() dto: AcceptInvitationDto): Promise<FamilyDto> {
-    return this.familyService.acceptInvitation(account, id, dto.code);
+    return this.familyService.acceptInvitation(account, id, dto.mergeSameChildIds);
   }
 }
