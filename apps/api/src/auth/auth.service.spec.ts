@@ -21,18 +21,25 @@ const CONFIG = fakeAppConfigService({
 
 function buildService(prisma = new FakePrismaService()) {
   const sentCodes: string[] = [];
+  const sentTo: string[] = [];
   const otpProvider: OTPProvider = {
-    sendOTP: async (_phone, code) => {
+    sendOTP: async (phone, code) => {
+      sentTo.push(phone);
       sentCodes.push(code);
     },
   };
-  const emailProvider: EmailProvider = { sendMessage: async (_m: EmailMessage) => ({ providerMessageId: undefined }) };
+  const emailProvider: EmailProvider = {
+    sendMessage: async (message: EmailMessage) => {
+      sentTo.push(message.to);
+      return { providerMessageId: undefined };
+    },
+  };
   const otpChallengeService = new OtpChallengeService(prisma as never, CONFIG, otpProvider, emailProvider);
   const localToken = new LocalTokenService(CONFIG);
   const auth0 = new Auth0ManagementClient(CONFIG);
   const authTokenService = new AuthTokenService(CONFIG, localToken, auth0);
   const authService = new AuthService(prisma as never, CONFIG, otpChallengeService, authTokenService, auth0);
-  return { authService, prisma, auth0, sentCodes };
+  return { authService, prisma, auth0, sentCodes, sentTo };
 }
 
 describe("AuthService — Google sign-in (loginWithGoogle / completeGoogleSignup)", () => {
@@ -179,5 +186,59 @@ describe("AuthService — verifyOtp name collection on signup", () => {
 
     const account = await prisma.account.findUnique({ where: { phoneNumber: "+919876543210" } });
     expect(account?.displayName).toBe("Priya Sharma");
+  });
+});
+
+describe("AuthService — a code only ever opens the account whose own phone and email it was sent to", () => {
+  const OWNER = { phoneNumber: "+919876543210", email: "priya@example.com" };
+  const STRANGER = { phoneNumber: "+919000000000", email: "stranger@example.com" };
+
+  async function buildWithOwner() {
+    const built = buildService();
+    const owner = await built.prisma.account.create({
+      data: { ...OWNER, auth0UserId: "local|owner", displayName: "Priya", status: "ACTIVE", deletedAt: null },
+    });
+    return { ...built, owner };
+  }
+
+  it.each([
+    ["the owner's phone with a stranger's email", { phoneNumber: OWNER.phoneNumber, email: STRANGER.email }],
+    ["the owner's email with a stranger's phone", { phoneNumber: STRANGER.phoneNumber, email: OWNER.email }],
+  ])("sends the code only to the owner for %s, and changes nothing on the account", async (_name, mixed) => {
+    const { authService, prisma, owner, sentTo, sentCodes } = await buildWithOwner();
+
+    await authService.requestOtp(mixed);
+    expect(sentTo.sort()).toEqual([OWNER.phoneNumber, OWNER.email].sort());
+
+    // The owner, holding the code, still gets in.
+    await authService.verifyOtp({ ...mixed, code: sentCodes[0]! });
+    expect(await prisma.account.count()).toBe(1);
+    expect(await prisma.account.findUnique({ where: { id: owner.id } })).toMatchObject({ ...OWNER, auth0UserId: "local|owner" });
+  });
+
+  it("refuses a code from another account's request", async () => {
+    const { authService, prisma, sentCodes } = await buildWithOwner();
+    await prisma.account.create({ data: { ...STRANGER, auth0UserId: "local|stranger", displayName: null, status: "ACTIVE", deletedAt: null } });
+
+    await authService.requestOtp({ email: STRANGER.email });
+    await expect(authService.verifyOtp({ phoneNumber: OWNER.phoneNumber, email: STRANGER.email, code: sentCodes[0]! })).rejects.toThrow(UnauthorizedException);
+  });
+
+  it("refuses a code requested with someone's phone before they signed up", async () => {
+    const { authService, prisma, sentCodes } = buildService();
+    await authService.requestOtp({ phoneNumber: OWNER.phoneNumber, email: STRANGER.email });
+    await prisma.account.create({ data: { ...OWNER, auth0UserId: "local|owner", displayName: null, status: "ACTIVE", deletedAt: null } });
+
+    await expect(authService.verifyOtp({ phoneNumber: OWNER.phoneNumber, email: STRANGER.email, code: sentCodes[0]! })).rejects.toThrow(UnauthorizedException);
+  });
+
+  it("still signs up a new parent, and signs a returning one in with just one of the two", async () => {
+    const { authService, prisma, sentCodes } = buildService();
+    await authService.requestOtp(OWNER);
+    await authService.verifyOtp({ ...OWNER, code: sentCodes[0]! });
+    expect(await prisma.account.findUnique({ where: { phoneNumber: OWNER.phoneNumber } })).toMatchObject(OWNER);
+
+    await authService.requestOtp({ email: OWNER.email });
+    await expect(authService.verifyOtp({ email: OWNER.email, code: sentCodes[1]! })).resolves.toMatchObject({ tokenType: "Bearer" });
   });
 });
