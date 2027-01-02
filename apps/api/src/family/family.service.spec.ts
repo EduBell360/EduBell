@@ -8,7 +8,7 @@ import { FamilyService } from "./family.service";
 async function setup(displayName = "Priya Sharma") {
   const prisma = new FakePrismaService();
   const sendMessage = jest.fn().mockResolvedValue({});
-  const service = new FamilyService(prisma as never, {} as never, new AuditLogService(prisma as never), { sendMessage });
+  const service = new FamilyService(prisma as never, {} as never, new AuditLogService(prisma as never), { sendMessage }, {} as never);
   const owner = await prisma.account.create({ data: { email: "priya@example.com", displayName, familyId: null, deletedAt: null } as never });
   return { prisma, service, sendMessage, me: { id: owner.id, familyId: owner.id, email: "priya@example.com" } as AccountContext };
 }

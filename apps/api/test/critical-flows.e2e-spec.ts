@@ -191,9 +191,9 @@ describe("Critical end-to-end flows (Document Engine)", () => {
       const own = (await spouse("get", "/children")).body as { id: string; firstName: string }[];
       expect(own).toMatchObject([{ firstName: "NotYours" }]);
 
-      // An account with children of its own can't join yet.
+      // An account with children of its own can't join before seeing what will be merged.
       let id = await invite();
-      expect((await spouse("get", "/family/invitations")).body).toMatchObject([{ id, needsCode: false, blockedReason: expect.any(String) }]);
+      expect((await spouse("get", "/family/invitations")).body).toMatchObject([{ id, needsCode: false, needsMerge: true, blockedReason: null }]);
       await spouse("post", `/family/invitations/${id}/accept`, {}).expect(409);
       await spouse("delete", `/children/${own[0].id}`).expect(204);
 
@@ -203,10 +203,12 @@ describe("Critical end-to-end flows (Document Engine)", () => {
 
       // An email that was never proved needs the code sent to it.
       await prisma.account.update({ where: { id: spouseId }, data: { emailVerifiedAt: null } });
-      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(400);
+      await spouse("post", `/family/invitations/${id}/accept`, {}).expect(403);
+      await spouse("get", `/family/invitations/${id}/merge-summary`).expect(403);
       await spouse("post", `/family/invitations/${id}/code`).expect(202);
-      await spouse("post", `/family/invitations/${id}/accept`, { code: "000000" }).expect(400);
-      const joined = await spouse("post", `/family/invitations/${id}/accept`, { code: testApp.otpCodes.get(email) }).expect(200);
+      await spouse("post", `/family/invitations/${id}/verify`, { code: "000000" }).expect(400);
+      await spouse("post", `/family/invitations/${id}/verify`, { code: testApp.otpCodes.get(email) }).expect(204);
+      const joined = await spouse("post", `/family/invitations/${id}/accept`, {}).expect(200);
       expect(joined.body).toMatchObject({ adults: [{ isOwner: true, isYou: false }, { isOwner: false, isYou: true }], invites: [] });
       expect((await spouse("get", "/children")).body).toHaveLength(2);
       await spouse("post", `/family/invitations/${id}/accept`, {}).expect(404);
@@ -765,6 +767,69 @@ describe("Critical end-to-end flows (Document Engine)", () => {
         .send({ name: "Greenfield Public School" })
         .expect(201);
       await request(app.getHttpServer()).get("/api/v1/schools").set("Authorization", `Bearer ${parentToken}`).expect(200);
+    });
+  });
+
+  describe("Merging two accounts", () => {
+    it("shows what will be merged, then combines the same children, documents and events and moves the rest", async () => {
+      const call = (token: string) => (method: "get" | "post" | "patch", path: string, body?: object) =>
+        request(app.getHttpServer())[method](`/api/v1${path}`).set("Authorization", `Bearer ${token}`).send(body);
+      const [owner, spouse] = [call(parentToken), call(strangerToken)];
+      const prisma = app.get(PrismaService);
+      const [ownerId, { id: spouseId, email }] = [(await owner("get", "/parents/me")).body.id as string, (await spouse("get", "/parents/me")).body as { id: string; email: string }];
+      const add = async (who: typeof owner, path: string, body: object) => (await who("post", path, body).expect(201)).body.id as string;
+      const list = async (who: typeof owner, path: string) => (await who("get", path).expect(200)).body as { id: string; childId: string | null }[];
+
+      await spouse("post", "/family/leave").expect(204);
+      await owner("patch", `/children/${amitId}`, { dateOfBirth: "2016-03-04" }).expect(200);
+      const sportsDay = { itemType: "event", title: "House sports day", dateStart: "2027-11-05" };
+      const ownerSports = await add(owner, "/family-items", { ...sportsDay, childId: amitId });
+
+      const amitAgain = await add(spouse, "/children", { firstName: "amit", lastName: "Rao", dateOfBirth: "2016-03-04" });
+      const zoya = await add(spouse, "/children", { firstName: "Zoya", dateOfBirth: "2019-01-01" });
+      const spouseSports = await add(spouse, "/family-items", { ...sportsDay, title: "house Sports Day", childId: amitAgain, time: "09:30" });
+      const amitOnly = await add(spouse, "/family-items", { itemType: "event", title: "Dentist", dateStart: "2027-11-06", childId: amitAgain });
+      const zoyaSports = await add(spouse, "/family-items", { ...sportsDay, childId: zoya });
+
+      // Both have the same document, and the spouse's copy gave one more event.
+      const shared = (await prisma.upload.findFirst({ where: { accountId: ownerId, deletedAt: null, status: "REVIEW_REQUIRED" } }))!;
+      const copy = await prisma.upload.create({ data: { ...shared, id: undefined, accountId: spouseId, status: "PROCESSING", updatedAt: undefined } });
+      await prisma.familyItem.update({ where: { id: zoyaSports }, data: { uploadId: copy.id } });
+
+      const [ownerItems, ownerUploads] = [await list(owner, "/family-items"), await list(owner, "/uploads")];
+      const invite = (await owner("post", "/family/invites", { email }).expect(201)).body.invites[0].id as string;
+      const accept = (mergeSameChildIds?: string[]) => spouse("post", `/family/invitations/${invite}/accept`, { mergeSameChildIds });
+
+      const summary = (await spouse("get", `/family/invitations/${invite}/merge-summary`).expect(200)).body;
+      expect(summary).toMatchObject({
+        yours: { children: ["amit Rao", "Zoya"], events: 3, documents: 1 },
+        theirs: { documents: ownerUploads.length },
+        sameChildren: [{ id: amitAgain, name: "amit Rao" }],
+        readingDocuments: true,
+      });
+
+      // Nothing moves while a document is being read, unseen, or for a child that isn't a match.
+      await accept([amitAgain]).expect(409);
+      await prisma.upload.update({ where: { id: copy.id }, data: { status: "REVIEW_REQUIRED" } });
+      await accept().expect(409);
+      await accept([zoya]).expect(409);
+      expect(await list(spouse, "/family-items")).toHaveLength(3);
+      expect(await list(owner, "/family-items")).toHaveLength(ownerItems.length);
+
+      await accept([amitAgain]).expect(200);
+
+      expect((await list(owner, "/children")).map((c) => c.id).sort()).toEqual([amitId, priyaId, zoya].sort());
+      expect((await owner("get", "/children")).body.find((c: { id: string }) => c.id === amitId)).toMatchObject({ firstName: "Amit", lastName: "Rao" });
+      const items = await list(owner, "/family-items");
+      expect(items.map((i) => i.id).sort()).toEqual([...ownerItems.map((i) => i.id), amitOnly, zoyaSports].sort());
+      expect(items.find((i) => i.id === ownerSports)).toMatchObject({ childId: amitId, time: "09:30" });
+      expect(items.find((i) => i.id === amitOnly)).toMatchObject({ childId: amitId });
+      expect(items.find((i) => i.id === zoyaSports)).toMatchObject({ childId: zoya, uploadId: shared.id });
+      expect((await list(owner, "/uploads")).map((u) => u.id).sort()).toEqual(ownerUploads.map((u) => u.id).sort());
+      expect(await list(spouse, "/family-items")).toHaveLength(items.length);
+
+      const record = await prisma.auditLog.findFirst({ where: { action: "FAMILY_MERGED", actorId: spouseId } });
+      expect(record?.metadata).toMatchObject({ combinedChildren: [{ from: amitAgain, to: amitId }], combinedItems: [{ from: spouseSports, to: ownerSports }], combinedUploads: [{ from: copy.id, to: shared.id }] });
     });
   });
 
