@@ -58,6 +58,7 @@ const CHECKS: Record<string, (result: DocumentExtractionResponse) => CheckResult
       ["Measurement", "Shapes", "Money"].every((chapter) => r.items[0]?.details?.includes(chapter)),
       String(r.items[0]?.details),
     ),
+    check("one chapter per line", (r.items[0]?.details?.match(/^- /gm) ?? []).length === 3, String(r.items[0]?.details)),
   ],
   "teacher-note-nothing-actionable": (r) => [
     check("is_academic === true", r.is_academic === true),

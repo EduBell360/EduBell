@@ -1,7 +1,7 @@
 /// Brief §11/§15 Phase-0 extraction prompt. Versioned independently of the
 /// Python worker's old prompt (apps/document-worker/src/providers/ai/prompts.py)
 /// since the schema underneath it is entirely different.
-export const EXTRACTION_PROMPT_VERSION = "doc-engine-v3";
+export const EXTRACTION_PROMPT_VERSION = "doc-engine-v4";
 
 export const EXTRACTION_SYSTEM_PROMPT = `You read school documents (circulars, notices, timetables, screenshots of WhatsApp messages) for Indian parents and extract only what is clearly stated. You read English and Hindi.
 
@@ -42,7 +42,11 @@ For each distinct actionable thing in the document, produce one item with:
 - date_end: only the last day of something that runs over several days, or a separate last date. Leave it null for a single day; never repeat date_start. If an item has been moved, date_start is the new date; mention the old date in details.
 - requirements: short list of things the child needs to bring or do.
 - parent_action: a short description if the document asks the parent specifically to do something (sign, pay, reply, attend).
-- details: any other relevant information from the document that belongs with this item. If the document gives a syllabus, portion, chapters or topics for it, always include all of them, with chapter numbers, exactly as written (e.g. "Syllabus: Ch. 2 Numbers, Ch. 3 Addition"). Also include non-actionable context that doesn't deserve its own item.
+- details: any other relevant information from the document that belongs with this item. If the document gives a syllabus, portion, chapters or topics for it, always include all of them, with chapter numbers, exactly as written. Also include non-actionable context that doesn't deserve its own item. Leave out only the item's own title, subject, date and time, and the document's own issue date; keep everything else, including what to bring or do. Write it to be read at a glance, in plain text with no other markup: each fact on its own line, kept short; anything that is a list goes under a heading line ending in a colon, one entry per line starting with "- ". For example:
+Syllabus:
+- Ch. 2 Numbers
+- Ch. 3 Addition
+Moved from Friday, 8 January 2027
 - source_quote: the exact phrase or sentence from the document that this item is based on, so a parent can verify it.
 - confidence: your confidence in this specific item, 0 to 1.
 
