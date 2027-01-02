@@ -96,6 +96,7 @@ export class AuthService {
         data: {
           phoneNumber: resolved.phoneNumber,
           email: resolved.email,
+          emailVerifiedAt: new Date(),
           auth0UserId: externalUserId,
           displayName: combineDisplayName(dto.firstName, dto.lastName),
         },
@@ -162,6 +163,7 @@ export class AuthService {
       data: {
         phoneNumber: dto.phoneNumber,
         email,
+        emailVerifiedAt: new Date(),
         auth0UserId: externalUserId,
         displayName: combineDisplayName(dto.firstName, dto.lastName),
       },

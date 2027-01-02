@@ -27,6 +27,29 @@ export interface Account {
   createdAt: string;
 }
 
+export interface FamilyAdult {
+  id: string;
+  displayName: string | null;
+  relation: FamilyRelation | null;
+  isYou: boolean;
+  /// Started the family, and can invite and remove the others.
+  isOwner: boolean;
+}
+
+export interface Family {
+  adults: FamilyAdult[];
+  /// Waiting for an answer. Empty unless you are the owner.
+  invites: { id: string; email: string; expiresAt: string }[];
+}
+
+/// An invitation sent to the signed-in adult's email.
+export interface FamilyInvitation {
+  id: string;
+  invitedBy: string | null;
+  needsCode: boolean;
+  blockedReason: string | null;
+}
+
 export interface Child {
   id: string;
   accountId: string;

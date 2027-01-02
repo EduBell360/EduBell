@@ -266,6 +266,8 @@ export interface FakeAccount {
   pushToken?: string | null;
   pushPlatform?: string | null;
   familyId?: string | null;
+  relation?: string | null;
+  emailVerifiedAt?: Date | null;
   // Admin console (Phase 1, Module 2): denormalized current-suspension cache
   // — see schema.prisma's Account model doc comment.
   statusReason?: string | null;
@@ -474,7 +476,24 @@ export interface FakeQueueMessage {
   updatedAt: Date;
 }
 
+export interface FakeFamilyInvite {
+  id: string;
+  familyId: string;
+  email: string;
+  expiresAt: Date;
+  acceptedAt?: Date | null;
+  cancelledAt?: Date | null;
+  createdAt: Date;
+}
+
 export class FakePrismaService {
+  familyInvite = new FakeModel<FakeFamilyInvite>();
+
+  /// Nothing is rolled back: that is covered by the e2e tests, on Postgres.
+  $transaction<R>(run: (tx: this) => Promise<R>): Promise<R> {
+    return run(this);
+  }
+
   otpChallenge = new FakeModel<FakeOtpChallenge>();
   account = new FakeModel<FakeAccount>();
   accountMember = new FakeModel<FakeAccountMember>();

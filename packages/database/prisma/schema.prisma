@@ -79,6 +79,9 @@ model Account {
   // @unique — the smart single-identifier login (AuthService.
   // resolveIdentifiers) looks accounts up by either field.
   email       String        @unique @map("email")
+  // When a code sent to this email alone was last entered. Empty for accounts
+  // from before sign-up proved the email.
+  emailVerifiedAt DateTime? @map("email_verified_at")
   // Push delivery target (Part 26). MVP: one device per parent, matching
   // this app's single-session-per-phone-number simplicity elsewhere — a
   // fresh registration simply overwrites the previous token/platform pair.
@@ -104,6 +107,7 @@ model Account {
   familyId      String?   @map("family_id") @db.Uuid
   family        Account?  @relation("Family", fields: [familyId], references: [id])
   joinedParents Account[] @relation("Family")
+  familyInvites FamilyInvite[]
 
   members                  AccountMember[]
   children                 Child[]
@@ -120,6 +124,24 @@ model Account {
   @@index([createdAt])
   @@index([familyId])
   @@map("accounts")
+}
+
+/// An adult asked to share a family, found by the email they sign in with
+/// (stored in lower case). Open until accepted, cancelled or expired.
+model FamilyInvite {
+  id          String    @id @default(uuid()) @db.Uuid
+  familyId    String    @map("family_id") @db.Uuid
+  email       String
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  cancelledAt DateTime? @map("cancelled_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  family Account @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([email])
+  @@map("family_invites")
 }
 
 /// MVP: exactly one member per account (spec §12). Modeled as its own table

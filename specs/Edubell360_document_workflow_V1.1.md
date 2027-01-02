@@ -471,10 +471,29 @@ code sent to the new address.
 
 **Families.** Each adult signs in with their own phone and email, and keeps their own
 notification settings. Adults in one family share its children, events and documents, and can
-all edit them. Each gets their own reminders and weekly summary. Inviting someone is not built
-yet. Every adult can say what they are to the children: mother, father, grandmother,
+all edit them. Each gets their own reminders and weekly summary. Every adult can say what they are to the children: mother, father, grandmother,
 grandfather, aunt, uncle, guardian or other. It is one answer for all the children, is optional,
 and doesn't change what they can do.
+
+**Inviting and joining.**
+
+- The adult who started the family (the owner) invites others by email, from Profile. Only the
+  owner can invite, cancel an invite or remove someone. A family has at most 6 adults,
+  counting open invites, and at most 10 invites can be sent in a day.
+- An invite lasts 7 days. Inviting the same email again replaces the earlier invite. The email
+  gives the owner's name and how to sign in, and no child's name. The app also offers a message
+  to share, for example on WhatsApp.
+- Only someone signed in with the invited email sees the invitation. If that email was never
+  proved with a code, joining takes a code sent to it. Someone new can join instead of adding a
+  child.
+- An account that has children, events or documents of its own, or that already shares a family,
+  can't join. Merging two accounts is not built yet.
+- The owner gets an email when someone joins.
+
+**Leaving.** Anyone but the owner can leave at any time. Someone who leaves or is removed keeps
+their login and loses the family's children, events and documents at once. If the owner deletes
+their account, the adult who has had an account the longest becomes the owner and keeps
+everything. If no other adult shares the family, its data is deleted with the account.
 
 **Sign-in email.** The code is in the subject and alone on its own line, so Gmail can
 recognise it. Gmail decides whether to show "Copy code"; there is no setting for it.

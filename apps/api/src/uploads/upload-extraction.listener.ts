@@ -127,7 +127,7 @@ export class UploadExtractionListener implements OnModuleInit {
         this.logger.log(`[upload ${uploadId}] Cross-family reuse match — copying ${match.items.length} canonical item(s), skipping Claude.`);
         await this.prisma.upload.update({ where: { id: uploadId }, data: { canonicalDocumentId: match.canonicalDocumentId } });
         const copiedItems = match.items.map((ci) => ({ item: canonicalItemToExtractionItem(ci), canonicalItemId: ci.id }));
-        await this.finishWithItems(upload.id, upload.accountId, upload.groupId, copiedItems, match.possiblyCutOff, children, schoolId, upload.childIdHint);
+        await this.finishWithItems(upload.id, upload.groupId, copiedItems, match.possiblyCutOff, children, schoolId, upload.childIdHint);
         return;
       }
     }
@@ -200,7 +200,6 @@ export class UploadExtractionListener implements OnModuleInit {
     const freshItems = (finalResult.items as ExtractionItem[]).map((item) => ({ item, canonicalItemId: null }));
     const createdCount = await this.finishWithItems(
       upload.id,
-      upload.accountId,
       upload.groupId,
       freshItems,
       finalResult.possibly_cut_off,
@@ -228,7 +227,6 @@ export class UploadExtractionListener implements OnModuleInit {
   /// upload in the same D15 group already has a pending review card.
   private async finishWithItems(
     uploadId: string,
-    accountId: string,
     groupId: string,
     items: Array<{ item: ExtractionItem; canonicalItemId: string | null }>,
     possiblyCutOff: boolean,
@@ -239,6 +237,8 @@ export class UploadExtractionListener implements OnModuleInit {
     // The parent may have deleted the document while it was being read.
     const current = await this.prisma.upload.findUnique({ where: { id: uploadId } });
     if (!current || current.deletedAt) return 0;
+    // Or the family's documents may have moved to another account.
+    const { accountId } = current;
 
     const createdCount = await this.createFamilyItems(uploadId, accountId, items, possiblyCutOff, children, schoolId, childIdHint);
 
