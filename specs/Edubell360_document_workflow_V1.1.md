@@ -406,9 +406,14 @@ A document whose events were all deleted shows "No events left" and offers **Upl
 
 - If a document gives a syllabus, portion or chapters for an event, all of it goes into the
   event's details, as written.
+- Details are written to be read at a glance: one fact per line, and lists under a heading such
+  as "Syllabus:" with one entry per line. They leave out what the event already shows (title,
+  subject, date) and the notice's own date.
+- Event details shows headings in bold and lists as bullets. Details saved as one paragraph
+  before this are split into lines on screen; the saved text is not changed.
 - A one-day event has no end date. A rescheduled event takes the new date, and its details
   mention the old one.
-- These rules are version `doc-engine-v3` of the AI instructions. Changing the instructions
+- These rules are version `doc-engine-v4` of the AI instructions. Changing the instructions
   needs a new version, or a re-uploaded document gets its old reading back.
 
 **Categories.** The AI picks one from what the document says, or none if nothing clearly fits.
