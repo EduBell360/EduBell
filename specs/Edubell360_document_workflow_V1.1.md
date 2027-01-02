@@ -336,8 +336,9 @@ Calendar, Summary, History, the review list and Event details.
 
 **The review screen:**
 
-- One slim row per event, so about ten fit on a screen. A row shows only facts the event has:
-  date, type, child, location and details. An event without a date says "No date".
+- One row per event, looking like every other event (section 13). Tap a row for its location
+  and details. Rejected events and those waiting for an answer don't open, so the row shows
+  up to three lines of these.
 - Swipe right to approve, left to reject. Each row also has buttons for both.
 - **Approve all** and **Reject all** ask first. With events selected, the buttons act on the
   selection and show its size, such as "Approve 3".
@@ -463,7 +464,7 @@ recognise it. Gmail decides whether to show "Copy code"; there is no setting for
 **Layout**
 
 - Four text sizes only: 24 for page titles, 18 for section titles and the title on Event
-  details, 16 for text and the "Up next" title, and 13 for small print.
+  details, 16 for text and event titles, and 13 for small print.
 - Spacing on an 8-point grid, plus 4 inside a component.
 - Home opens with a full-width hero showing what is next, with soft ambient light behind
   every screen.
@@ -474,6 +475,11 @@ and later, and a translucent layer elsewhere.
 - The iPhone's own Clear/Tinted and Reduce Transparency settings apply. Never tint glass
   white, which would override them.
 - Never put glass on glass, and never fade glass or its parent with `opacity`.
+
+**Events look the same everywhere:** Home (with "Up next"), Timeline, Calendar, Summary, History and
+the review list. Each shows the type's icon and the title, then child · type · date, such as
+"Ivaan · Holiday · Tue, 26 Jan". An event without a date says "No date". In code this is one
+component, `EventCard.tsx`; don't add another for a new screen.
 
 **Home.** "Up next" is the first approved event still ahead, this week or later. An event with
 no time counts from the start of its day, so today's all-day events are not "up next". The
@@ -550,8 +556,7 @@ Run on 1 and 2 January 2027 against this version of the code:
 - Reduce Motion, and the iPhone's Clear/Tinted setting.
 - The category and syllabus rules in §11 with Claude. They were checked with a local test model.
 - Typing in the forms with the keyboard open, on Android.
+- The shared event card (§13) on Android.
 - The loading screens, and the fixes to dates described in §9 and §13, on a real iPhone.
 
-**Released:** TestFlight build 14 (2 January 2027) has everything here except the app's part of
-those date fixes, the category list in §11, and the smaller text sizes and form changes in
-§13. They need the next build.
+**Released:** TestFlight build 16 (2 January 2027) has everything here.
